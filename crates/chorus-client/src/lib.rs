@@ -1,16 +1,233 @@
-//! Chorus daemon 客户端：NDJSON over Unix socket。
+//! Chorus daemon 客户端：NDJSON 控制面，支持 Unix socket 与 TCP 两种传输。
 //!
-//! 控制命令与事件订阅使用**两条连接**，避免事件流阻塞命令响应；
-//! 订阅返回（历史回放，实时事件通道），与 daemon 的语义一致。
+//! - 控制命令与事件订阅使用**两条连接**（daemon 在订阅连接上只推送事件，不再接受命令）；
+//! - 逐字节读取一行，避免为“读 + 写”拆分同一连接（Windows 无 UnixStream 克隆语义）。
 
 #![forbid(unsafe_code)]
 
-#[cfg(unix)]
-mod unix;
-#[cfg(unix)]
-pub use unix::{DaemonClient, SessionRow};
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 
-#[cfg(not(unix))]
-mod stub;
-#[cfg(not(unix))]
-pub use stub::{DaemonClient, SessionRow};
+use chorus_proto::EventRecord;
+use serde_json::{Value, json};
+
+/// 传输抽象：UnixStream / TcpStream。
+pub trait Transport: Read + Write + Send {}
+impl<T: Read + Write + Send> Transport for T {}
+
+type Connector = Arc<dyn Fn() -> std::io::Result<Box<dyn Transport>> + Send + Sync>;
+
+/// 会话摘要（与 daemon `list` 返回一致）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    /// 会话 id。
+    pub id: String,
+    /// agent 标识。
+    pub agent: String,
+    /// 工作区。
+    pub workspace: String,
+    /// 进程 pid。
+    pub pid: u32,
+    /// 退出码（未退出为 None）。
+    pub exit_code: Option<i32>,
+}
+
+/// daemon 客户端。
+pub struct DaemonClient {
+    connector: Connector,
+    stream: Box<dyn Transport>,
+    buf: Vec<u8>,
+}
+
+impl DaemonClient {
+    /// 通过 Unix socket 连接（仅 Unix）。
+    #[cfg(unix)]
+    pub fn connect_unix(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        use std::os::unix::net::UnixStream;
+        let path = path.as_ref().to_path_buf();
+        let connector_path = path.clone();
+        let connector: Connector = Arc::new(move || {
+            let stream = UnixStream::connect(&connector_path)?;
+            Ok(Box::new(stream) as Box<dyn Transport>)
+        });
+        let stream = (connector)()?;
+        Ok(Self::from_parts(connector, stream))
+    }
+
+    /// 通过 TCP 连接（跨平台）。
+    pub fn connect_tcp(addr: impl Into<String>) -> std::io::Result<Self> {
+        use std::net::TcpStream;
+        let addr = addr.into();
+        let connector_addr = addr.clone();
+        let connector: Connector = Arc::new(move || {
+            let stream = TcpStream::connect(&connector_addr)?;
+            stream.set_nodelay(true).ok();
+            Ok(Box::new(stream) as Box<dyn Transport>)
+        });
+        let stream = (connector)()?;
+        Ok(Self::from_parts(connector, stream))
+    }
+
+    fn from_parts(connector: Connector, stream: Box<dyn Transport>) -> Self {
+        Self {
+            connector,
+            stream,
+            buf: Vec::with_capacity(256),
+        }
+    }
+
+    fn read_line(&mut self) -> std::io::Result<String> {
+        read_line(&mut self.stream, &mut self.buf)?
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "daemon closed"))
+    }
+
+    /// 发送一条命令并读取一行 JSON 响应。
+    pub fn call(&mut self, request: Value) -> std::io::Result<Value> {
+        writeln!(self.stream, "{request}")?;
+        self.stream.flush()?;
+        let line = self.read_line()?;
+        serde_json::from_str(&line)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+
+    /// 健康检查。
+    pub fn ping(&mut self) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"ping"}))?)
+    }
+
+    /// 创建会话，返回会话 id。
+    pub fn create(
+        &mut self,
+        program: &str,
+        args: &[String],
+        agent: &str,
+        workspace: &str,
+    ) -> std::io::Result<String> {
+        let reply = self.call(json!({
+            "cmd":"create","program":program,"args":args,"agent":agent,"workspace":workspace
+        }))?;
+        ensure_ok(&reply)?;
+        reply["session"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing session"))
+    }
+
+    /// 列出会话。
+    pub fn list(&mut self) -> std::io::Result<Vec<SessionRow>> {
+        let reply = self.call(json!({"cmd":"list"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["sessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|row| SessionRow {
+                id: row["id"].as_str().unwrap_or_default().to_string(),
+                agent: row["agent"].as_str().unwrap_or_default().to_string(),
+                workspace: row["workspace"].as_str().unwrap_or_default().to_string(),
+                pid: row["pid"].as_u64().unwrap_or(0) as u32,
+                exit_code: row["exit_code"].as_i64().map(|v| v as i32),
+            })
+            .collect())
+    }
+
+    /// 订阅会话：返回（回放，实时事件通道）。使用独立连接。
+    pub fn subscribe(
+        &mut self,
+        session: &str,
+        from: u64,
+    ) -> std::io::Result<(Vec<EventRecord>, Receiver<EventRecord>)> {
+        let mut stream = (self.connector)()?;
+        writeln!(
+            stream,
+            "{}",
+            json!({"cmd":"subscribe","session":session,"from":from})
+        )?;
+        stream.flush()?;
+        let mut buf = Vec::new();
+        let line = read_line(&mut stream, &mut buf)?
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "no reply"))?;
+        let reply: Value = serde_json::from_str(&line)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        ensure_ok(&reply)?;
+        let replay: Vec<EventRecord> = reply["replay"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            while let Ok(Some(line)) = read_line(&mut stream, &mut buf) {
+                let Ok(value) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                let Some(record) = value.get("record") else {
+                    continue;
+                };
+                let Ok(record) = serde_json::from_value::<EventRecord>(record.clone()) else {
+                    continue;
+                };
+                if tx.send(record).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok((replay, rx))
+    }
+
+    /// 写入输入。
+    pub fn input(&mut self, session: &str, data: &str) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"input","session":session,"data":data}))?)
+    }
+
+    /// 调整 PTY 尺寸。
+    pub fn resize(&mut self, session: &str, rows: u16, cols: u16) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"resize","session":session,"rows":rows,"cols":cols}))?)
+    }
+
+    /// 终止会话。
+    pub fn kill(&mut self, session: &str) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"kill","session":session}))?)
+    }
+}
+
+fn read_line<R: Read>(stream: &mut R, buf: &mut Vec<u8>) -> std::io::Result<Option<String>> {
+    loop {
+        let mut byte = [0u8; 1];
+        match stream.read(&mut byte) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {
+                if byte[0] == b'\n' {
+                    let line = String::from_utf8_lossy(buf).into_owned();
+                    buf.clear();
+                    return Ok(Some(line));
+                }
+                buf.push(byte[0]);
+                if buf.len() > 8 * 1024 * 1024 {
+                    return Err(std::io::Error::other("line too long"));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn ensure_ok(reply: &Value) -> std::io::Result<()> {
+    if reply["ok"].as_bool() == Some(true) {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(
+            reply["error"]
+                .as_str()
+                .unwrap_or("daemon error")
+                .to_string(),
+        ))
+    }
+}

@@ -179,6 +179,7 @@ dependencies = [
 name = "chorus-daemon"
 version = "0.1.0"
 dependencies = [
+ "chorus-client",
  "chorus-core",
  "chorus-host",
  "chorus-proto",
@@ -228,6 +229,7 @@ name = "chorus-tui"
 version = "0.1.0"
 dependencies = [
  "chorus-client",
+ "chorus-plugins-official",
  "chorus-proto",
  "crossterm",
  "ratatui",
