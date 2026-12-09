@@ -458,6 +458,18 @@
 - 结果：`CDP-PASS session echo_ok=true vault_masked=true`
 - 结论：Web 壳的「建会话/看输出/发输入/存凭据」全部真实点击验证；凭据值在页面不泄露
 
+## V-2026-12-10-53 · 浏览器端 WASM 客户端（S7）
+
+- 位置：`spikes/m0/s7-wasm-web`（RESULTS.md）
+- 做法：`wasm32-unknown-unknown` cdylib + 手写 JS 胶水（alloc/dealloc + WebSocket 收发），
+  Rust 侧状态机 hello→list，页面把会话数渲染成 `WASM-WEB-PASS`
+- 验证（CDP 驱动，避免 headless dump-dom 对 WS 的时序问题）：
+  ```
+  CDP-PASS dom value=true
+  ```
+- 附带：`cdp-drive.mjs` 增加通用 `dom` 模式（等待任意 JS 条件）
+- 结论：WASM 客户端可直接在浏览器里说 Chorus 协议（与原生/CLI/TUI/Web 共用控制面）；正式 WASM 壳待后续
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
