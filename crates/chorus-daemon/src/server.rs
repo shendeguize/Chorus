@@ -21,7 +21,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut bootstrap_token: Option<String> = None;
     let mut http: Option<String> = None;
     let mut ws: Option<String> = None;
-    let mut plugin_pubkey: Option<String> = None;
+    let mut plugin_pubkeys: Vec<String> = Vec::new();
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -32,7 +32,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--http" => http = Some(args.next().ok_or("--http 需要参数")?),
             "--ws" => ws = Some(args.next().ok_or("--ws 需要参数")?),
             "--plugin-pubkey" => {
-                plugin_pubkey = Some(args.next().ok_or("--plugin-pubkey 需要参数")?)
+                plugin_pubkeys.push(args.next().ok_or("--plugin-pubkey 需要参数")?)
             }
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
             other => return Err(format!("未知参数: {other}").into()),
@@ -44,16 +44,29 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
     let auth = Arc::new(Auth::open(&data_dir)?);
-    let verifying_key = match &plugin_pubkey {
-        Some(hex) => Some(
+    // 信任根：--plugin-pubkey（可重复）+ <data>/trusted-keys.txt（每行一个 hex，# 注释）
+    let trust_path = data_dir.join("trusted-keys.txt");
+    if let Ok(raw) = std::fs::read_to_string(&trust_path) {
+        for line in raw.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            plugin_pubkeys.push(line.to_string());
+        }
+    }
+    plugin_pubkeys.sort();
+    plugin_pubkeys.dedup();
+    let mut verifying_keys = Vec::new();
+    for hex in &plugin_pubkeys {
+        verifying_keys.push(
             chorus_plugin_host::signature::parse_public_key(hex)
-                .map_err(|e| format!("--plugin-pubkey 无效: {e}"))?,
-        ),
-        None => None,
-    };
+                .map_err(|e| format!("插件信任根无效（{hex}）: {e}"))?,
+        );
+    }
     let plugins = Arc::new(PluginManager::load(
         &data_dir.join("plugins"),
-        verifying_key.as_ref(),
+        &verifying_keys,
     ));
     let secrets = Arc::new(Secrets::open(&data_dir)?);
     if let Some(token) = &bootstrap_token {

@@ -27,19 +27,15 @@ pub struct PluginManager {
 }
 
 impl PluginManager {
-    /// 扫描目录并尽力加载每个插件；`public_key` 非空时强制校验签名。
+    /// 扫描目录并尽力加载每个插件；`public_keys` 非空时强制校验签名（任一信任根通过即可）。
     ///
-    /// 加载结果写入 `<data>/audit.log`（JSONL），并保留在内存供 `audit` 命令查询。
-    pub fn load(dir: &Path, public_key: Option<&VerifyingKey>) -> Self {
+    /// 加载结果写入 `<data>/audit.log`（JSONL，超限自动轮转），并保留在内存供 `audit` 命令查询。
+    pub fn load(dir: &Path, public_keys: &[VerifyingKey]) -> Self {
         let audit_path = dir.parent().map(|parent| parent.join("audit.log"));
-        Self::load_inner(dir, public_key, audit_path)
+        Self::load_inner(dir, public_keys, audit_path)
     }
 
-    fn load_inner(
-        dir: &Path,
-        public_key: Option<&VerifyingKey>,
-        audit_path: Option<PathBuf>,
-    ) -> Self {
+    fn load_inner(dir: &Path, public_keys: &[VerifyingKey], audit_path: Option<PathBuf>) -> Self {
         let mut entries = Vec::new();
         let Ok(read_dir) = std::fs::read_dir(dir) else {
             return Self {
@@ -56,7 +52,7 @@ impl PluginManager {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            entries.push(Self::load_one(&path, dir_name, public_key));
+            entries.push(Self::load_one(&path, dir_name, public_keys));
         }
         entries.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
 
@@ -74,21 +70,12 @@ impl PluginManager {
                     }),
                     "status": if entry.error.is_some() { "error" } else { "ready" },
                     "error": entry.error.clone(),
-                    "signature_verified": public_key.is_some(),
+                    "signature_verified": !public_keys.is_empty(),
                 })
             })
             .collect();
         if let Some(path) = &audit_path {
-            use std::io::Write;
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-            {
-                for record in &audit {
-                    let _ = writeln!(file, "{record}");
-                }
-            }
+            append_audit(path, &audit);
         }
         Self { entries, audit }
     }
@@ -99,7 +86,7 @@ impl PluginManager {
         self.audit[start..].to_vec()
     }
 
-    fn load_one(path: &Path, dir_name: String, public_key: Option<&VerifyingKey>) -> PluginEntry {
+    fn load_one(path: &Path, dir_name: String, public_keys: &[VerifyingKey]) -> PluginEntry {
         let manifest_path = path.join("manifest.json");
         let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
             return PluginEntry {
@@ -140,10 +127,25 @@ impl PluginManager {
                 };
             }
         };
-        if let Some(public_key) = public_key {
+        if !public_keys.is_empty() {
             let result: Result<(), String> = match manifest.signature.as_deref() {
                 Some(signature) => {
-                    verify_wasm(public_key, signature, &wasm_bytes).map_err(|e| e.to_string())
+                    let mut last_error = None;
+                    let mut verified = false;
+                    for key in public_keys {
+                        match verify_wasm(key, signature, &wasm_bytes) {
+                            Ok(()) => {
+                                verified = true;
+                                break;
+                            }
+                            Err(err) => last_error = Some(err.to_string()),
+                        }
+                    }
+                    if verified {
+                        Ok(())
+                    } else {
+                        Err(last_error.unwrap_or_else(|| "没有任何信任根能验证该签名".to_string()))
+                    }
                 }
                 None => Err("已启用插件签名校验，但清单未提供 signature".to_string()),
             };
@@ -228,6 +230,32 @@ fn describe_plugin_error(err: PluginError) -> String {
     match err {
         PluginError::Denied(msg) => format!("capability denied: {msg}"),
         other => other.to_string(),
+    }
+}
+
+/// 追加审计行；超过阈值（默认 1 MiB，可用 CHORUS_AUDIT_MAX_BYTES 覆盖）时轮转为 `audit.log.1`。
+fn append_audit(path: &Path, records: &[Value]) {
+    use std::io::Write;
+    let max_bytes = std::env::var("CHORUS_AUDIT_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(1024 * 1024);
+    if let Ok(meta) = std::fs::metadata(path)
+        && meta.len() >= max_bytes
+    {
+        let rotated = path.with_extension("log.1");
+        let _ = std::fs::remove_file(&rotated);
+        let _ = std::fs::rename(path, &rotated);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        for record in records {
+            let _ = writeln!(file, "{record}");
+        }
     }
 }
 
