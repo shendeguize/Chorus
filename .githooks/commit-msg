@@ -17,7 +17,7 @@ if [[ ! "$first_line" =~ $pattern ]]; then
 fi
 scope="${BASH_REMATCH[3]:-}"
 allowed='core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|web|mobile|vscode|cli|repo|deps|release|adr|plan'
-if [[ -n "$scope" ]] && [[ ! "$scope" =~ ^($allowed)$ ]] && [[ ! "$scope" =~ ^(s[0-9](-[a-z0-9]+)*|e2e)$ ]]; then
+if [[ -n "$scope" ]] && [[ ! "$scope" =~ ^($allowed)$ ]] && [[ ! "$scope" =~ ^(s[0-9][a-z]?(-[a-z0-9]+)*|e2e)$ ]]; then
   echo "✗ commit-msg: 未知 scope '$scope'"
   echo "  允许: $allowed 或 spike 作用域 s1..s5(-<slug>)|e2e"
   exit 1
