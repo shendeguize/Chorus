@@ -65,7 +65,8 @@ Cargo workspace：`chorus-core`、`chorus-proto`、`chorus-daemon`、`chorus-hos
 ## 5. 关键设计
 
 - **事件**：`session.created / agent.spawned / pty.chunk / session.resized / tool.call / approval.requested /
-  file.changed / session.exited / session.interrupted`；CBOR；每 500 事件或 60 s 快照；`last_event_id` 续传。
+  file.changed / session.exited / session.interrupted / approval.resolved`；CBOR；每 500 事件或 60 s 快照；
+  `last_event_id` 续传；tool.call/approval 已由 CLI/壳打通（适配器可直接调用 core 注入）。
 - **多机**：Host 以 mTLS + host token 注册；server 只存事件索引、Host 元数据、凭据密文；会话不迁移，只重建。
 - **Agent 接入**：适配器契约 `spawn/parse/probe/health`；P0 五个 CLI，P1 扩至 10+ 并接 ACP。
 - **模型/订阅**：注册表 + Keychain + 运行时注入；用量解析 + 本机回环只读网关做预算熔断。

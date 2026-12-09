@@ -58,6 +58,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cli.sh
   echo "==> e2e: resize semantics"
   ./scripts/e2e-resize.sh
+  echo "==> e2e: tool-call and approval events"
+  ./scripts/e2e-events.sh
   echo "==> e2e: tui snapshot recovery"
   ./scripts/e2e-tui-recovery.sh
   echo "==> e2e: web shell"

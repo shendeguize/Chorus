@@ -911,6 +911,23 @@
   - `./scripts/e2e-wasm-resize.sh`：页面按窗口算出 14×99 并同步 → wasm 显示 `14×99` → snapshot rows 与页面一致
 - 结论：resize 语义在 TUI/Web/WASM 三壳均成立（尺寸来源：TUI 终端、Web 输出区域、WASM 窗口）
 
+## V-2026-12-10-90 · tool.call / approval 事件闭环
+
+- 协议新增 `ApprovalResolved { session, approved }`；core 新增
+  `emit_tool_call / emit_approval_request / emit_approval_resolved`（审批事件 durable）
+- daemon：`tool-call` / `approval-request` / `approval-resolve` 命令；client/CLI 同步
+  （CLI `tool-call`、`approval`、`approve|deny`）
+- TUI：展示「工具调用 / 需审批」，`y` 批准、`n` 拒绝并写回事件
+- Web：日志展示工具调用/审批，出现批准/拒绝按钮，点击即写 `ApprovalResolved`
+- 验证：
+  - core：`tool_call_and_approval_events_are_recorded`（三类事件落盘）
+  - TUI 单测：`approval_events_update_attention_state`
+  - `./scripts/e2e-events.sh`：CLI 写入 → TUI 快照显示「需审批」→ Web 展示并点击批准 → 状态变为「审批已通过」
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-visible,step-approve"
+  ```
+- 结论：审批事件从协议/落盘到 TUI/Web 展示与回写形成最小闭环（agent 适配器后续接入即可）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
