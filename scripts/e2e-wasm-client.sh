@@ -23,8 +23,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 准备一个合法签名的 wasm 插件（供浏览器插件面板验证）
+keygen="$(./target/debug/chorus-cli plugin-keygen)"
+seed=$(echo "$keygen" | sed -n 's/^seed=//p')
+pubkey=$(echo "$keygen" | sed -n 's/^pubkey=//p')
+[ -n "$seed" ] || { echo "plugin keygen 失败"; exit 1; }
+plugin_wasm="$tmp/plugin.wasm"
+cat >"$plugin_wasm" <<'WAT'
+(module
+  (import "chorus:net" "fetch" (func $fetch (param i32) (result i32)))
+  (func (export "run") (result i32) (call $fetch (i32.const 0))))
+WAT
+plugin_signature="$(./target/debug/chorus-cli plugin-sign --wasm "$plugin_wasm" --key "$seed" | sed -n 's/^signature=//p')"
+mkdir -p "$tmp/data/plugins/good.net"
+cat >"$tmp/data/plugins/good.net/manifest.json" <<JSON
+{"id":"good.net","name":"Good","version":"0.1.0","kind":"wasm","capabilities":[{"type":"net","hosts":["api.acme.dev"]}],"signature":"$plugin_signature"}
+JSON
+cp "$plugin_wasm" "$tmp/data/plugins/good.net/plugin.wasm"
+
 ./target/debug/chorus-daemon --socket "$tmp/d.sock" --ws 127.0.0.1:0 --http 127.0.0.1:0 \
-  --static-dir crates/chorus-wasm/www --token web-token \
+  --static-dir crates/chorus-wasm/www --token web-token --plugin-pubkey "$pubkey" \
   --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 60); do
@@ -156,10 +174,35 @@ node scripts/cdp-drive.mjs script \
   >"$tmp/cdp-pair.out" 2>"$tmp/cdp-pair.err" || { echo "WASM 配对场景失败"; tail -8 "$tmp/cdp-pair.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp-pair.out" | tail -1
 
+# 第三场景：浏览器插件面板（刷新 + 运行签名插件）
+plugin_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  if (!(await wait(() => (window.s7_plugins_text() || '').includes('good.net')))) {
+    window.s7_plugins_refresh();
+    if (!(await wait(() => (window.s7_plugins_text() || '').includes('good.net')))) {
+      return 'FAIL no-plugin; text=' + window.s7_plugins_text();
+    }
+  }
+  window.s7_plugin_run('good.net');
+  if (!(await wait(() => (window.s7_plugin_result() || '').includes('result=200')))) {
+    return 'FAIL no-result; result=' + window.s7_plugin_result() + ' err=' + window.s7_error();
+  }
+  return 'step-plugins-list,step-plugin-run';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$plugin_script" "step-plugins-list|step-plugin-run" \
+  >"$tmp/cdp-plugins.out" 2>"$tmp/cdp-plugins.err" || { echo "WASM 插件场景失败"; tail -8 "$tmp/cdp-plugins.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp-plugins.out" | tail -1
+
 # 浏览器配对后：A 有 B 的凭据，A 的 wasm.key 可读
 [ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get peer.key)" = "sk-peer" ] \
   || { echo "浏览器配对后 A 未拿到 peer.key"; exit 1; }
 [ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get wasm.key)" = "sk-wasm" ] \
   || { echo "浏览器写入的 wasm.key 不可读"; exit 1; }
 
-echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连/新建会话/错误提示/配对/凭据均通过）"
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（会话/输入/切换/重连/新建/错误/配对/凭据/插件均通过）"
