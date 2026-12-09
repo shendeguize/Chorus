@@ -628,6 +628,15 @@
 - 附带发现：CLI 写到被关闭的 stdout 会 panic（broken pipe）；脚本改为先捕获再过滤，已记为后续 CLI 健壮性修复项
 - 结论：多设备编辑同一凭据有确定性的收敛结果
 
+## V-2026-12-10-68 · CLI broken pipe 健壮性
+
+- 问题：`chorus-cli ... | head` 时 Rust 的 `println!` 在 EPIPE 上 panic（退出码 101 + 堆栈）
+- 修复：CLI 内所有标准输出改用 `outln!` 宏（`writeln!` + 忽略写错误），不再 panic
+- 验证：
+  - 手工：`chorus-cli --help | head -1` → CLI 退出码 0、stderr 为空
+  - 回归：`scripts/e2e-cli.sh` 增加 broken pipe 断言
+- 结论：CLI 在管道场景行为符合 Unix 习惯，不再污染输出/退出码
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
