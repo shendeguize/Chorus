@@ -26,6 +26,12 @@
   </div>
   <div id="vault-list" style="color:#444"></div>
   <div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
+    <button id="sync-refresh">刷新同步状态</button>
+    <button id="vault-rotate">轮换密钥</button>
+    <div id="vault-status" style="color:#333"></div>
+    <div id="peers-text" style="color:#666"></div>
+  </div>
+  <div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
     <button id="plugins-refresh">刷新插件</button>
     <input id="plugin-id" placeholder="插件 id" size="14">
     <button id="plugin-run">运行插件</button>
@@ -159,6 +165,8 @@ window.s7_select = (index) => {
   sockets[1] = null;
   return true;
 };
+document.getElementById("sync-refresh").onclick = () => window.s7_sync_refresh();
+document.getElementById("vault-rotate").onclick = () => window.s7_vault_rotate();
 document.getElementById("plugins-refresh").onclick = () => window.s7_plugins_refresh();
 document.getElementById("plugin-run").onclick = () => {
   const id = document.getElementById("plugin-id").value.trim();
@@ -216,6 +224,16 @@ window.s7_last_session = () => {
   if (len === 0) return "";
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_session_ptr(), len));
 };
+window.s7_sync_refresh = () => {
+  instance.exports.sync_status_refresh();
+  return true;
+};
+window.s7_vault_rotate = () => {
+  instance.exports.vault_rotate();
+  return true;
+};
+window.s7_vault_status = () => read(instance.exports.vault_status_ptr(), instance.exports.vault_status_len());
+window.s7_peers_text = () => read(instance.exports.peers_text_ptr(), instance.exports.peers_text_len());
 window.s7_plugins_refresh = () => {
   instance.exports.plugins_refresh();
   return true;
@@ -268,6 +286,7 @@ window.s7_vault_names = () => read(instance.exports.vault_names_ptr(), instance.
 window.s7_imported = () => instance.exports.imported_count();
 
 let identityRequested = false;
+let syncRequested = false;
 window.s7_select_last = () => {
   const count = instance.exports.session_count();
   return count > 0 ? window.s7_select(count - 1) : false;
@@ -306,6 +325,10 @@ setInterval(() => {
     identityRequested = true;
     window.s7_refresh_identity();
   }
+  if (instance.exports.authenticated() === 1 && !syncRequested) {
+    syncRequested = true;
+    window.s7_sync_refresh();
+  }
   const pubkey = window.s7_pubkey ? window.s7_pubkey() : "";
   if (pubkey) document.getElementById("wasm-pubkey").textContent = pubkey;
   const code = window.s7_pair_code ? window.s7_pair_code() : "";
@@ -313,6 +336,10 @@ setInterval(() => {
   const sealed = window.s7_sealed ? window.s7_sealed() : "";
   const sealedBox = document.getElementById("pair-sealed");
   if (sealed && sealedBox.value !== sealed) sealedBox.value = sealed;
+  const vaultStatus = window.s7_vault_status ? window.s7_vault_status() : "";
+  document.getElementById("vault-status").textContent = vaultStatus;
+  const peersText = window.s7_peers_text ? window.s7_peers_text() : "";
+  document.getElementById("peers-text").textContent = peersText ? peersText.split("\n").join(" | ") : "";
   const pluginsText = window.s7_plugins_text ? window.s7_plugins_text() : "";
   document.getElementById("plugins-list").textContent = pluginsText
     ? "插件: " + pluginsText.split("\n").join(" | ")

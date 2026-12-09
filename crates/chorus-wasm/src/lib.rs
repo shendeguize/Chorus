@@ -42,6 +42,8 @@ mod wasm_impl {
     static mut IMPORTED: usize = 0;
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
+    static mut VAULT_STATUS: String = String::new();
+    static mut PEERS_TEXT: String = String::new();
 
     /// 分配 guest 内存供 JS 写入（返回指针）。
     #[no_mangle]
@@ -367,6 +369,44 @@ mod wasm_impl {
         unsafe { PLUGIN_RESULT.len() }
     }
 
+    /// 刷新同步状态（vault-status + peers）。
+    #[no_mangle]
+    pub extern "C" fn sync_status_refresh() {
+        send("{\"cmd\":\"vault-status\"}", CTRL);
+        send("{\"cmd\":\"peers\"}", CTRL);
+    }
+
+    /// 轮换主密钥（完成后自动刷新状态）。
+    #[no_mangle]
+    pub extern "C" fn vault_rotate() {
+        unsafe { LAST_ERROR.clear() };
+        send("{\"cmd\":\"vault-rotate\"}", CTRL);
+        send("{\"cmd\":\"vault-status\"}", CTRL);
+        send("{\"cmd\":\"peers\"}", CTRL);
+    }
+
+    /// 同步状态文本（版本/条数/冲突/epoch）。
+    #[no_mangle]
+    pub extern "C" fn vault_status_ptr() -> *const u8 {
+        unsafe { VAULT_STATUS.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn vault_status_len() -> usize {
+        unsafe { VAULT_STATUS.len() }
+    }
+
+    /// 已配对设备文本（每行一台）。
+    #[no_mangle]
+    pub extern "C" fn peers_text_ptr() -> *const u8 {
+        unsafe { PEERS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn peers_text_len() -> usize {
+        unsafe { PEERS_TEXT.len() }
+    }
+
     /// 最近一次错误文本（指针/长度）。
     #[no_mangle]
     pub extern "C" fn last_error_ptr() -> *const u8 {
@@ -444,6 +484,32 @@ mod wasm_impl {
             if let Some(imported) = value.get("imported").and_then(Value::as_u64) {
                 unsafe { IMPORTED = imported as usize };
                 send("{\"cmd\":\"vault-list\"}", CTRL);
+            }
+            if value.get("version").is_some() && value.get("key_epoch").is_some() {
+                let text = format!(
+                    "保险库版本 {} · 凭据 {} 条 · 冲突 {} · epoch {}",
+                    value.get("version").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("count").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("conflicts").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("key_epoch").and_then(Value::as_u64).unwrap_or(0),
+                );
+                unsafe { VAULT_STATUS = text };
+            }
+            if let Some(detailed) = value.get("detailed").and_then(Value::as_array) {
+                let lines = detailed
+                    .iter()
+                    .map(|peer| {
+                        let pubkey = peer.get("pubkey").and_then(Value::as_str).unwrap_or("?");
+                        let short: String = pubkey.chars().take(12).collect();
+                        format!(
+                            "{short}… @{} epoch={}",
+                            peer.get("addr").and_then(Value::as_str).unwrap_or("-"),
+                            peer.get("key_epoch").and_then(Value::as_u64).unwrap_or(0),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { PEERS_TEXT = lines };
             }
             if let Some(plugins) = value.get("plugins").and_then(Value::as_array) {
                 let lines = plugins
