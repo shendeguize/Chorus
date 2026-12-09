@@ -1,0 +1,16 @@
+[package]
+name = "chorus-secrets"
+description = "凭据保险库与设备间 E2EE 交换（本地密钥 + X25519/ChaCha20-Poly1305）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+chacha20poly1305.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
+x25519-dalek = { workspace = true, features = ["static_secrets"] }
+serde_json.workspace = true
+thiserror.workspace = true

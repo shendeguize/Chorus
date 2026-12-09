@@ -1,0 +1,361 @@
+//! 凭据保险库与设备间端到端加密交换（最小原型，ADR-0015 的凭据同步切面）。
+//!
+//! - 保险库：本地 `master.key`（32 字节，0600）+ `vault.enc`（ChaCha20-Poly1305 加密的 JSON）
+//! - 设备身份：`device.key`（X25519 私钥，0600），公钥可公开
+//! - 设备间交换：X25519 临时密钥 → SHA-256 KDF → ChaCha20-Poly1305（HEX 编码的密文包）
+//!
+//! 注意：这是最小原型；生产需要 KDF 口令派生/门限、UX 配对确认与密钥轮换。
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+
+fn aead_key(bytes: &[u8; 32]) -> Key {
+    Key::from(*bytes)
+}
+
+fn aead_nonce(bytes: &[u8; 12]) -> Nonce {
+    Nonce::from(*bytes)
+}
+use sha2::{Digest, Sha256};
+use x25519_dalek::{PublicKey, StaticSecret};
+
+/// 凭据层错误。
+#[derive(Debug, thiserror::Error)]
+pub enum SecretsError {
+    /// 文件系统错误。
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    /// 序列化/反序列化错误。
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
+    /// 解密失败（密钥/密文不匹配或被篡改）。
+    #[error("decrypt failed")]
+    Decrypt,
+    /// 密文格式错误。
+    #[error("bad payload: {0}")]
+    BadPayload(String),
+    /// 随机数不可用。
+    #[error("rng unavailable")]
+    Rng,
+}
+
+/// 本地凭据保险库。
+pub struct Vault {
+    dir: PathBuf,
+    key: [u8; 32],
+    entries: BTreeMap<String, String>,
+}
+
+impl Vault {
+    /// 打开（或初始化）保险库目录。
+    pub fn open(dir: impl AsRef<Path>) -> Result<Self, SecretsError> {
+        let dir = dir.as_ref().to_path_buf();
+        std::fs::create_dir_all(&dir)?;
+        let key_path = dir.join("master.key");
+        let key = match std::fs::read_to_string(&key_path) {
+            Ok(hex) => {
+                let bytes = decode_hex(&hex)
+                    .ok_or_else(|| SecretsError::BadPayload("master.key 不是 hex".into()))?;
+                bytes
+                    .try_into()
+                    .map_err(|_| SecretsError::BadPayload("master.key 长度错误".into()))?
+            }
+            Err(_) => {
+                let mut key = [0u8; 32];
+                getrandom::fill(&mut key).map_err(|_| SecretsError::Rng)?;
+                write_private(&key_path, encode_hex(&key).as_bytes())?;
+                key
+            }
+        };
+        let vault_path = dir.join("vault.enc");
+        let entries = match std::fs::read_to_string(&vault_path) {
+            Ok(blob) => {
+                let plain = decrypt(&key, &blob)?;
+                serde_json::from_slice(&plain)?
+            }
+            Err(_) => BTreeMap::new(),
+        };
+        Ok(Self { dir, key, entries })
+    }
+
+    /// 设置一条凭据并落盘。
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), SecretsError> {
+        self.entries.insert(name.to_string(), value.to_string());
+        self.save()
+    }
+
+    /// 读取一条凭据。
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.entries.get(name).map(String::as_str)
+    }
+
+    /// 列出凭据名（不含值）。
+    pub fn list(&self) -> Vec<&str> {
+        self.entries.keys().map(String::as_str).collect()
+    }
+
+    /// 删除一条凭据。
+    pub fn remove(&mut self, name: &str) -> Result<bool, SecretsError> {
+        let removed = self.entries.remove(name).is_some();
+        if removed {
+            self.save()?;
+        }
+        Ok(removed)
+    }
+
+    /// 全部凭据（供导出）。
+    pub fn entries(&self) -> &BTreeMap<String, String> {
+        &self.entries
+    }
+
+    /// 合并来自其他设备的凭据（后写覆盖）。
+    pub fn merge(&mut self, incoming: BTreeMap<String, String>) -> Result<(), SecretsError> {
+        self.entries.extend(incoming);
+        self.save()
+    }
+
+    /// 保险库目录。
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn save(&self) -> Result<(), SecretsError> {
+        let plain = serde_json::to_vec(&self.entries)?;
+        let blob = encrypt(&self.key, &plain)?;
+        write_private(&self.dir.join("vault.enc"), blob.as_bytes())
+    }
+}
+
+/// 设备身份（X25519）。
+pub struct DeviceIdentity {
+    secret: StaticSecret,
+}
+
+impl DeviceIdentity {
+    /// 从目录加载，缺失时生成。
+    pub fn load_or_create(dir: impl AsRef<Path>) -> Result<Self, SecretsError> {
+        let dir = dir.as_ref();
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join("device.key");
+        let secret = match std::fs::read_to_string(&path) {
+            Ok(hex) => {
+                let bytes = decode_hex(&hex)
+                    .ok_or_else(|| SecretsError::BadPayload("device.key 不是 hex".into()))?;
+                let bytes: [u8; 32] = bytes
+                    .try_into()
+                    .map_err(|_| SecretsError::BadPayload("device.key 长度错误".into()))?;
+                StaticSecret::from(bytes)
+            }
+            Err(_) => {
+                let mut bytes = [0u8; 32];
+                getrandom::fill(&mut bytes).map_err(|_| SecretsError::Rng)?;
+                write_private(&path, encode_hex(&bytes).as_bytes())?;
+                StaticSecret::from(bytes)
+            }
+        };
+        Ok(Self { secret })
+    }
+
+    /// 公钥（hex）。
+    pub fn public_key_hex(&self) -> String {
+        encode_hex(PublicKey::from(&self.secret).as_bytes())
+    }
+
+    /// 解封发给自己设备的密文包。
+    pub fn open_sealed(&self, sealed_hex: &str) -> Result<Vec<u8>, SecretsError> {
+        let blob = decode_hex(sealed_hex)
+            .ok_or_else(|| SecretsError::BadPayload("密文不是 hex".into()))?;
+        if blob.len() < 32 + 12 + 16 {
+            return Err(SecretsError::BadPayload("密文过短".into()));
+        }
+        let ephemeral = PublicKey::from(
+            <[u8; 32]>::try_from(&blob[..32])
+                .map_err(|_| SecretsError::BadPayload("ephemeral key".into()))?,
+        );
+        let shared = self.secret.diffie_hellman(&ephemeral);
+        let key = derive_key(shared.as_bytes());
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&blob[32..44]);
+        let cipher = ChaCha20Poly1305::new(&aead_key(&key));
+        cipher
+            .decrypt(&aead_nonce(&nonce_bytes), &blob[44..])
+            .map_err(|_| SecretsError::Decrypt)
+    }
+}
+
+/// 把明文封给目标设备公钥（hex），返回 hex 密文包。
+pub fn seal_to(recipient_public_hex: &str, plaintext: &[u8]) -> Result<String, SecretsError> {
+    let recipient_bytes = decode_hex(recipient_public_hex)
+        .ok_or_else(|| SecretsError::BadPayload("recipient 公钥不是 hex".into()))?;
+    let recipient = PublicKey::from(
+        <[u8; 32]>::try_from(recipient_bytes.as_slice())
+            .map_err(|_| SecretsError::BadPayload("recipient 公钥长度错误".into()))?,
+    );
+    let mut ephemeral_bytes = [0u8; 32];
+    getrandom::fill(&mut ephemeral_bytes).map_err(|_| SecretsError::Rng)?;
+    let ephemeral_secret = StaticSecret::from(ephemeral_bytes);
+    let shared = ephemeral_secret.diffie_hellman(&recipient);
+    let key = derive_key(shared.as_bytes());
+
+    let mut nonce_bytes = [0u8; 12];
+    getrandom::fill(&mut nonce_bytes).map_err(|_| SecretsError::Rng)?;
+    let cipher = ChaCha20Poly1305::new(&aead_key(&key));
+    let ciphertext = cipher
+        .encrypt(&aead_nonce(&nonce_bytes), plaintext)
+        .map_err(|_| SecretsError::Decrypt)?;
+
+    let mut blob = Vec::with_capacity(32 + 12 + ciphertext.len());
+    blob.extend_from_slice(PublicKey::from(&ephemeral_secret).as_bytes());
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ciphertext);
+    Ok(encode_hex(&blob))
+}
+
+fn derive_key(shared: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"chorus-secrets-v1");
+    hasher.update(shared);
+    hasher.finalize().into()
+}
+
+fn encrypt(key: &[u8; 32], plaintext: &[u8]) -> Result<String, SecretsError> {
+    let mut nonce_bytes = [0u8; 12];
+    getrandom::fill(&mut nonce_bytes).map_err(|_| SecretsError::Rng)?;
+    let cipher = ChaCha20Poly1305::new(&aead_key(key));
+    let ciphertext = cipher
+        .encrypt(&aead_nonce(&nonce_bytes), plaintext)
+        .map_err(|_| SecretsError::Decrypt)?;
+    let mut blob = Vec::with_capacity(12 + ciphertext.len());
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ciphertext);
+    Ok(encode_hex(&blob))
+}
+
+fn decrypt(key: &[u8; 32], blob_hex: &str) -> Result<Vec<u8>, SecretsError> {
+    let blob = decode_hex(blob_hex.trim())
+        .ok_or_else(|| SecretsError::BadPayload("vault 不是 hex".into()))?;
+    if blob.len() < 12 + 16 {
+        return Err(SecretsError::BadPayload("vault 过短".into()));
+    }
+    let cipher = ChaCha20Poly1305::new(&aead_key(key));
+    cipher
+        .decrypt(
+            &aead_nonce(&blob[..12].try_into().expect("nonce length")),
+            &blob[12..],
+        )
+        .map_err(|_| SecretsError::Decrypt)
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), SecretsError> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)?;
+    }
+    Ok(())
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+fn decode_hex(input: &str) -> Option<Vec<u8>> {
+    let input = input.trim();
+    if input.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(input.len() / 2);
+    for pair in input.as_bytes().chunks(2) {
+        let high = (pair[0] as char).to_digit(16)?;
+        let low = (pair[1] as char).to_digit(16)?;
+        out.push((high * 16 + low) as u8);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "chorus-secrets-{}-{}-{tag}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn vault_roundtrip_and_not_plaintext() {
+        let dir = tmp_dir("vault");
+        {
+            let mut vault = Vault::open(&dir).expect("open");
+            vault.set("openai.key", "sk-super-secret").expect("set");
+            assert_eq!(vault.get("openai.key"), Some("sk-super-secret"));
+        }
+        let raw = std::fs::read_to_string(dir.join("vault.enc")).expect("read");
+        assert!(!raw.contains("sk-super-secret"), "不应明文存储");
+
+        let vault = Vault::open(&dir).expect("reopen");
+        assert_eq!(vault.get("openai.key"), Some("sk-super-secret"));
+        assert_eq!(vault.list(), vec!["openai.key"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn tampered_vault_is_rejected() {
+        let dir = tmp_dir("tamper");
+        let mut vault = Vault::open(&dir).expect("open");
+        vault.set("k", "v").expect("set");
+        let mut raw = std::fs::read_to_string(dir.join("vault.enc")).expect("read");
+        // 翻转最后一个 hex 字符
+        let last = raw.pop().unwrap();
+        raw.push(if last == '0' { '1' } else { '0' });
+        std::fs::write(dir.join("vault.enc"), raw).expect("write");
+        assert!(Vault::open(&dir).is_err(), "篡改应导致解密失败");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn sealed_transfer_roundtrip() {
+        let alice = tmp_dir("alice");
+        let bob = tmp_dir("bob");
+        let a = DeviceIdentity::load_or_create(&alice).expect("a");
+        let b = DeviceIdentity::load_or_create(&bob).expect("b");
+
+        let payload = b"api-key-123";
+        let sealed = seal_to(&b.public_key_hex(), payload).expect("seal");
+        assert!(!sealed.contains("api-key-123"), "密文不应含明文");
+        let opened = b.open_sealed(&sealed).expect("open");
+        assert_eq!(opened, payload);
+
+        // 其他设备无法解封
+        assert!(a.open_sealed(&sealed).is_err());
+        std::fs::remove_dir_all(alice).ok();
+        std::fs::remove_dir_all(bob).ok();
+    }
+}
