@@ -581,6 +581,18 @@
   - 脚本：`./scripts/e2e-vault-sync-auto.sh` → 「配对后双向自动同步（3→4 轮换，凭据仍可读）」
 - 结论：凭据同步从「手工传密文」升级为「配对后自动同步」；主密钥可轮换且有记录
 
+## V-2026-12-10-64 · 凭据网络自动同步（HTTP /sync，E2EE 载荷）
+
+- 传输：daemon 的 HTTP 端点新增 `POST /sync/<recipient-pubkey>`，body 为给该设备封的密文包；
+  接收方用自身设备私钥解封并合并（AEAD 保证只有目标设备能解）
+- 配对交换地址：`pair-init --addr h:p` 记录对端地址，`pair-complete` 写入 `peers.json`（pubkey→addr）
+- 自动推送：`CHORUS_NET_SYNC_INTERVAL_MS`（如 300ms）时后台线程向每个有地址的 peer 推送当前保险库密文
+- 验证：
+  - Rust：`web_e2e::http_sync_endpoint_imports_sealed_bundle`（POST 后凭据可从 WS 读到）
+  - 脚本：`./scripts/e2e-vault-sync-network.sh` → 配对交换地址后双向自动同步成功
+- 已知限制：`/sync` 本身不鉴权（依赖 E2EE 机密性），存在重放旧包覆盖的风险；后续需加签名/序号防重放
+- 结论：凭据同步从共享目录推进到真实网络（HTTP），仍有待补强重放防护
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
