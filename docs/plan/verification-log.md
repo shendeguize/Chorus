@@ -593,6 +593,18 @@
 - 已知限制：`/sync` 本身不鉴权（依赖 E2EE 机密性），存在重放旧包覆盖的风险；后续需加签名/序号防重放
 - 结论：凭据同步从共享目录推进到真实网络（HTTP），仍有待补强重放防护
 
+## V-2026-12-10-65 · 同步包防重放（单调序号 + 已见状态持久化）
+
+- 同步包升级为带元数据：`{v,sender,seq,ts_ms,entries}`（AEAD 密封）；
+  `seq` 持久化在 `<data>/vault/sync_seq`，每次导出 +1
+- 接收端 `handle_incoming_sync`：
+  - sender 必须已配对（peers.json），否则拒绝
+  - `seq` 必须大于该 sender 的已见序号（`sync_seen.json` 持久化），否则拒绝
+  - 兼容旧格式（裸 entries map）用于配对交换路径
+- 命令：`sync-bundle --peer <pub>` 生成可手动投递的同步包
+- 验证 `./scripts/e2e-vault-sync-replay.sh`：首次接受、同一包重放被拒（"重复或过期"）、新序号可接受
+- 结论：网络同步具备基本防重放能力；发送方身份仍是「配对信任」而非签名（后续可用设备签名补强）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
