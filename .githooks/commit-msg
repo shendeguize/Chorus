@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Conventional Commits: type(scope): summary
+set -euo pipefail
+msg_file="$1"
+first_line="$(head -n1 "$msg_file")"
+
+if [[ "$first_line" =~ ^(Merge|Revert)\  ]]; then exit 0; fi
+
+pattern='^(feat|fix|refactor|perf|docs|test|build|ci|chore|spike)(\((core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|web|mobile|vscode|cli|repo|deps|release|adr|plan)\))?: .{3,}$'
+if [[ ! "$first_line" =~ $pattern ]]; then
+  echo "✗ commit-msg: 不符合 Conventional Commits"
+  echo "  期望: type(scope): summary"
+  echo "  type: feat|fix|refactor|perf|docs|test|build|ci|chore|spike"
+  echo "  scope: core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|web|mobile|vscode|cli|repo|deps|release|adr|plan"
+  echo "  实际: $first_line"
+  exit 1
+fi
+if [[ "$first_line" =~ ^(wip|tmp|test|fixup) ]] || [[ "$first_line" == *"wip"* ]] || [[ "$first_line" == *"tmp"* ]]; then
+  echo "✗ commit-msg: 禁止 wip/tmp 标题，请压缩为完整提交"
+  exit 1
+fi
+if [[ ${#first_line} -gt 100 ]]; then
+  echo "✗ commit-msg: 标题超过 100 字符（${#first_line}）"
+  exit 1
+fi

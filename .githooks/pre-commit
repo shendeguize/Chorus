@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+# 1) 禁止垃圾文件
+if echo "$staged" | grep -qE '(^|/)\.DS_Store$'; then
+  echo "✗ pre-commit: 检测到 .DS_Store，请从暂存区移除"; exit 1
+fi
+if echo "$staged" | grep -qE '(^|/)target/'; then
+  echo "✗ pre-commit: 检测到 target/ 产物"; exit 1
+fi
+
+# 2) 敏感信息扫描（仅新增行）
+if [[ -n "$staged" ]]; then
+  secrets='(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|xox[baprs]-)'
+  for f in $staged; do
+    [[ -f "$f" ]] || continue
+    if git diff --cached -U0 -- "$f" | grep -E '^\+' | grep -qE "$secrets"; then
+      echo "✗ pre-commit: $f 疑似包含凭据/私钥，请移除"; exit 1
+    fi
+  done
+fi
+
+# 3) Rust 格式化检查（工具链缺失时告警跳过）
+rs_files="$(echo "$staged" | grep -E '\.rs$' || true)"
+if [[ -n "$rs_files" ]]; then
+  if command -v cargo >/dev/null 2>&1; then
+    if ! cargo fmt --all -- --check; then
+      echo "✗ pre-commit: cargo fmt 未通过，运行 \`cargo fmt --all\` 后重试"; exit 1
+    fi
+  else
+    echo "⚠ pre-commit: 未检测到 cargo，跳过 rustfmt 检查（M0 工具链安装后自动生效）"
+  fi
+fi

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo detached)"
+echo "→ pre-push: 当前分支 $branch"
+
+if command -v cargo >/dev/null 2>&1 && [[ -f Cargo.toml ]]; then
+  echo "→ cargo clippy"
+  cargo clippy --workspace --all-targets -- -D warnings
+  echo "→ cargo test"
+  cargo test --workspace
+else
+  echo "⚠ pre-push: 跳过 Rust 检查（无 cargo 或缺少 Cargo.toml）"
+fi
+
+if [[ "$branch" == "main" ]]; then
+  echo "⚠ pre-push: 正在直接推送 main。团队协定时请改用分支 + squash 合并。"
+fi
