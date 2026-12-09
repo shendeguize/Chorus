@@ -498,6 +498,23 @@ fn run_interactive(
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
                     KeyCode::Char('i') => app.begin_input(),
+                    KeyCode::Char('y') | KeyCode::Char('n') if app.pending_approval.is_some() => {
+                        if let Some(session) = app.pending_approval.clone() {
+                            let approved = key.code == KeyCode::Char('y');
+                            match client.emit_approval_resolved(&session, approved) {
+                                Ok(_) => {
+                                    app.status = if approved {
+                                        "审批已通过".into()
+                                    } else {
+                                        "审批已拒绝".into()
+                                    };
+                                    app.needs_attention = false;
+                                    app.pending_approval = None;
+                                }
+                                Err(err) => app.status = format!("审批提交失败: {err}"),
+                            }
+                        }
+                    }
                     KeyCode::Char('n') => {
                         if let Err(err) = app.create_demo(client) {
                             app.status = format!("create failed: {err}");

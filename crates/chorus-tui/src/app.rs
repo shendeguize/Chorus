@@ -98,6 +98,8 @@ pub struct App {
     pub input_mode: bool,
     /// 是否需要用户注意（检测到 agent 的信任/登录提示）。
     pub needs_attention: bool,
+    /// 待审批的会话 id（收到 ApprovalRequested 后设置，y/n 处理）。
+    pub pending_approval: Option<String>,
     /// 输入缓冲。
     pub input: String,
     /// 输入行目标（会话 / 配对）。
@@ -127,6 +129,7 @@ impl App {
             status: "q 退出 · i 输入 · x 原始按键 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
             input_mode: false,
             needs_attention: false,
+            pending_approval: None,
             input: String::new(),
             input_target: InputTarget::Session,
             pairing: None,
@@ -162,6 +165,23 @@ impl App {
                     self.status = hint;
                     self.needs_attention = true;
                 }
+            }
+            Event::ToolCall { tool, .. } => {
+                self.status = format!("工具调用: {tool}");
+            }
+            Event::ApprovalRequested { session, reason } => {
+                self.status = format!("需审批: {reason}（y 批准 / n 拒绝）");
+                self.needs_attention = true;
+                self.pending_approval = Some(session.clone());
+            }
+            Event::ApprovalResolved { approved, .. } => {
+                self.status = if *approved {
+                    "审批已通过".into()
+                } else {
+                    "审批已拒绝".into()
+                };
+                self.needs_attention = false;
+                self.pending_approval = None;
             }
             Event::SessionResized { rows, cols, .. } => {
                 self.emulator.resize(*rows, *cols);
@@ -845,6 +865,35 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn approval_events_update_attention_state() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        let request = EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: Event::ApprovalRequested {
+                session: "s1".into(),
+                reason: "write outside workspace".into(),
+            },
+        };
+        app.apply(&request);
+        assert!(app.needs_attention);
+        assert_eq!(app.pending_approval.as_deref(), Some("s1"));
+        assert!(app.status.contains("需审批"));
+        let resolved = EventRecord {
+            seq: 2,
+            ts_ms: 0,
+            event: Event::ApprovalResolved {
+                session: "s1".into(),
+                approved: true,
+            },
+        };
+        app.apply(&resolved);
+        assert!(!app.needs_attention);
+        assert!(app.pending_approval.is_none());
+        assert!(app.status.contains("通过"));
     }
 
     #[test]
