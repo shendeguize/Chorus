@@ -50,6 +50,17 @@ pub struct PluginPanel {
     pub message: String,
 }
 
+/// 同步/轮换面板状态。
+#[derive(Debug, Clone, Default)]
+pub struct SyncPanel {
+    /// 状态摘要（版本/凭据数/冲突/epoch）。
+    pub status: String,
+    /// 已配对设备行。
+    pub peers: Vec<String>,
+    /// 操作提示。
+    pub message: String,
+}
+
 /// 设备配对面板状态。
 #[derive(Debug, Clone, Default)]
 pub struct PairingPanel {
@@ -95,6 +106,8 @@ pub struct App {
     pub pairing: Option<PairingPanel>,
     /// 插件面板（`l` 打开）。
     pub plugins: Option<PluginPanel>,
+    /// 同步面板（`v` 打开）。
+    pub sync_panel: Option<SyncPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -118,6 +131,7 @@ impl App {
             input_target: InputTarget::Session,
             pairing: None,
             plugins: None,
+            sync_panel: None,
             running: true,
         }
     }
@@ -227,6 +241,35 @@ impl App {
         self.input_target = InputTarget::PairingSealed;
         self.input_mode = true;
         self.input.clear();
+    }
+
+    /// 打开同步面板。
+    pub fn open_sync(&mut self, status: String, peers: Vec<String>) {
+        self.sync_panel = Some(SyncPanel {
+            status,
+            peers,
+            message: "r 轮换主密钥 · Esc 关闭".into(),
+        });
+    }
+
+    /// 关闭同步面板。
+    pub fn close_sync(&mut self) {
+        self.sync_panel = None;
+    }
+
+    /// 同步面板提示。
+    pub fn set_sync_message(&mut self, message: impl Into<String>) {
+        if let Some(panel) = &mut self.sync_panel {
+            panel.message = message.into();
+        }
+    }
+
+    /// 更新同步面板状态。
+    pub fn update_sync(&mut self, status: String, peers: Vec<String>) {
+        if let Some(panel) = &mut self.sync_panel {
+            panel.status = status;
+            panel.peers = peers;
+        }
     }
 
     /// 打开插件面板。
@@ -430,7 +473,20 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.plugins {
+        let output_body = if let Some(panel) = &self.sync_panel {
+            let mut lines = vec![Line::from(panel.status.clone()), Line::from(String::new())];
+            if panel.peers.is_empty() {
+                lines.push(Line::from("（未配对设备）"));
+            }
+            for peer in &panel.peers {
+                lines.push(Line::from(peer.clone()));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.message.clone()));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("同步状态"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.plugins {
             let mut lines = Vec::new();
             for (index, row) in panel.entries.iter().enumerate() {
                 let marker = if index == panel.selected { "▶" } else { " " };
@@ -783,6 +839,28 @@ mod tests {
         assert!(joined.contains("123456"), "应显示 SAS:\n{joined}");
         assert!(joined.contains("P1") || joined.contains("p1"));
         assert!(joined.replace(' ', "").contains("设备配对"));
+    }
+
+    #[test]
+    fn sync_panel_shows_status_and_peers() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_sync(
+            "保险库版本 3 · 凭据 2 条 · 冲突 0 · epoch 1".into(),
+            vec!["pub1234567890… @127.0.0.1:9000 epoch=1".into()],
+        );
+        let lines = app.snapshot_lines(100, 30).expect("snapshot");
+        let joined = lines.join("\n").replace(' ', "");
+        assert!(joined.contains("保险库版本3"), "{joined}");
+        assert!(joined.contains("epoch1"), "{joined}");
+        assert!(joined.contains("同步状态"), "{joined}");
+        app.set_sync_message("轮换完成");
+        assert!(
+            app.sync_panel
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("轮换完成")
+        );
     }
 
     #[test]

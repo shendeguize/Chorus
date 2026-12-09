@@ -28,6 +28,7 @@ fn main() {
     let mut wait_ms: u64 = 800;
     let mut pairing_panel = false;
     let mut plugins_panel = false;
+    let mut sync_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -42,6 +43,7 @@ fn main() {
             "--token" => token = args.next(),
             "--pairing" => pairing_panel = true,
             "--plugins" => plugins_panel = true,
+            "--sync" => sync_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -62,6 +64,7 @@ fn main() {
         wait_ms,
         pairing_panel,
         plugins_panel,
+        sync_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -78,6 +81,7 @@ struct RunOptions {
     wait_ms: u64,
     pairing_panel: bool,
     plugins_panel: bool,
+    sync_panel: bool,
 }
 
 fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
@@ -102,6 +106,31 @@ fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
         .collect()
 }
 
+fn sync_status_text(status: &serde_json::Value) -> String {
+    format!(
+        "保险库版本 {} · 凭据 {} 条 · 冲突 {} · epoch {}",
+        status["version"].as_u64().unwrap_or(0),
+        status["count"].as_u64().unwrap_or(0),
+        status["conflicts"].as_u64().unwrap_or(0),
+        status["key_epoch"].as_u64().unwrap_or(0)
+    )
+}
+
+fn peer_lines(peers: &[serde_json::Value]) -> Vec<String> {
+    peers
+        .iter()
+        .map(|peer| {
+            let pubkey = peer["pubkey"].as_str().unwrap_or("?");
+            let short: String = pubkey.chars().take(12).collect();
+            format!(
+                "{short}… @{} epoch={}",
+                peer["addr"].as_str().unwrap_or("-"),
+                peer["key_epoch"].as_u64().unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
 fn run(options: RunOptions) -> std::io::Result<()> {
     let RunOptions {
         socket,
@@ -113,6 +142,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         wait_ms,
         pairing_panel,
         plugins_panel,
+        sync_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -160,7 +190,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
 
     let Some(index) = selected else {
         if snapshot {
-            if pairing_panel || plugins_panel {
+            if pairing_panel || plugins_panel || sync_panel {
                 let mut app = App::new(target, sessions, 0);
                 if pairing_panel {
                     let pubkey = client.device_pubkey().ok();
@@ -169,6 +199,11 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 if plugins_panel {
                     let rows = client.plugins().map(plugin_rows).unwrap_or_default();
                     app.open_plugins(rows);
+                }
+                if sync_panel {
+                    let status = client.vault_status().unwrap_or_default();
+                    let peers = client.peers_detailed().unwrap_or_default();
+                    app.open_sync(sync_status_text(&status), peer_lines(&peers));
                 }
                 for line in app.snapshot_lines(100, 30)? {
                     println!("{line}");
@@ -205,6 +240,11 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         if plugins_panel {
             let rows = client.plugins().map(plugin_rows).unwrap_or_default();
             app.open_plugins(rows);
+        }
+        if sync_panel {
+            let status = client.vault_status().unwrap_or_default();
+            let peers = client.peers_detailed().unwrap_or_default();
+            app.open_sync(sync_status_text(&status), peer_lines(&peers));
         }
         let lines = app.snapshot_lines(100, 30)?;
         let mut stdout = std::io::stdout();
@@ -416,6 +456,31 @@ fn run_interactive(
                             }
                         }
                     }
+                    KeyCode::Char('v') => {
+                        if app.sync_panel.is_some() {
+                            app.close_sync();
+                            app.status = "已关闭同步面板".into();
+                        } else {
+                            match (client.vault_status(), client.peers_detailed()) {
+                                (Ok(status), Ok(peers)) => {
+                                    app.open_sync(sync_status_text(&status), peer_lines(&peers))
+                                }
+                                (Err(err), _) | (_, Err(err)) => {
+                                    app.open_sync(format!("读取同步状态失败: {err}"), Vec::new())
+                                }
+                            }
+                        }
+                    }
+                    KeyCode::Char('r') if app.sync_panel.is_some() => match client.vault_rotate() {
+                        Ok(version) => {
+                            let status = client.vault_status().unwrap_or_default();
+                            let peers = client.peers_detailed().unwrap_or_default();
+                            app.update_sync(sync_status_text(&status), peer_lines(&peers));
+                            app.set_sync_message(format!("轮换完成，新版本 {version}"));
+                        }
+                        Err(err) => app.set_sync_message(format!("轮换失败: {err}")),
+                    },
+                    KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),
                     KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
                     // 普通模式

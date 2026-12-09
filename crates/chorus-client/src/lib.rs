@@ -189,6 +189,13 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing sealed"))
     }
 
+    /// 已配对设备详情（pubkey/addr/key_epoch）。
+    pub fn peers_detailed(&mut self) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"peers"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["detailed"].as_array().cloned().unwrap_or_default())
+    }
+
     /// 轮换本地主密钥，返回新版本号。
     pub fn vault_rotate(&mut self) -> std::io::Result<u64> {
         let reply = self.call(json!({"cmd":"vault-rotate"}))?;
