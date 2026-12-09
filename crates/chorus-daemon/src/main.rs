@@ -17,6 +17,8 @@ mod auth;
 mod plugins;
 #[cfg(unix)]
 mod server;
+#[cfg(unix)]
+mod web;
 
 #[cfg(unix)]
 fn main() {

@@ -18,6 +18,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket: Option<PathBuf> = None;
     let mut tcp: Option<String> = None;
     let mut bootstrap_token: Option<String> = None;
+    let mut http: Option<String> = None;
+    let mut ws: Option<String> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -25,12 +27,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--socket" => socket = Some(PathBuf::from(args.next().ok_or("--socket 需要参数")?)),
             "--tcp" => tcp = Some(args.next().ok_or("--tcp 需要参数")?),
             "--token" => bootstrap_token = Some(args.next().ok_or("--token 需要参数")?),
+            "--http" => http = Some(args.next().ok_or("--http 需要参数")?),
+            "--ws" => ws = Some(args.next().ok_or("--ws 需要参数")?),
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
             other => return Err(format!("未知参数: {other}").into()),
         }
     }
-    if socket.is_none() && tcp.is_none() {
-        return Err("至少需要 --socket 或 --tcp 之一".into());
+    if socket.is_none() && tcp.is_none() && http.is_none() && ws.is_none() {
+        return Err("至少需要 --socket / --tcp / --http / --ws 之一".into());
     }
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
@@ -107,6 +111,55 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }));
     }
 
+    // Web 壳：WS 端点 + 静态页面（页面里注入 WS 地址）
+    let mut ws_url = String::new();
+    if let Some(addr) = ws {
+        let listener = TcpListener::bind(&addr)?;
+        let local = listener.local_addr()?;
+        ws_url = format!("ws://{local}");
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "READY {ws_url}");
+        let _ = stdout.flush();
+        let manager = Arc::clone(&manager);
+        let auth = Arc::clone(&auth);
+        let plugins = Arc::clone(&plugins);
+        threads.push(std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        let manager = Arc::clone(&manager);
+                        let auth = Arc::clone(&auth);
+                        let plugins = Arc::clone(&plugins);
+                        std::thread::spawn(move || {
+                            crate::web::handle_ws(stream, manager, auth, plugins)
+                        });
+                    }
+                    Err(err) => eprintln!("ws accept error: {err}"),
+                }
+            }
+        }));
+    }
+
+    if let Some(addr) = http {
+        let listener = TcpListener::bind(&addr)?;
+        let local = listener.local_addr()?;
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "READY http://{local}/");
+        let _ = stdout.flush();
+        let ws_url = ws_url.clone();
+        threads.push(std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        let ws_url = ws_url.clone();
+                        std::thread::spawn(move || crate::web::handle_http(stream, ws_url));
+                    }
+                    Err(err) => eprintln!("http accept error: {err}"),
+                }
+            }
+        }));
+    }
+
     for thread in threads {
         let _ = thread.join();
     }
@@ -144,7 +197,164 @@ fn error_json(err: &CoreError) -> Value {
     json!({"ok": false, "error": err.to_string()})
 }
 
-fn handle<S: Read + Write + Send + 'static>(
+/// 命令执行结果：普通回复，或订阅（先回放，再持续推送事件）。
+pub(crate) enum Outcome {
+    /// 单条 JSON 回复。
+    Reply(Value),
+    /// 订阅：回复里带回放，`events` 持续产出后续事件。
+    Stream {
+        reply: Value,
+        events: std::sync::mpsc::Receiver<chorus_proto::EventRecord>,
+    },
+}
+/// 执行一条命令（socket 与 WebSocket 共用）。
+pub(crate) fn execute(
+    request: &Value,
+    manager: &SessionManager,
+    auth: &Auth,
+    plugins: &PluginManager,
+    authed: &mut bool,
+    require_auth: bool,
+) -> Outcome {
+    let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
+    let unauthorized = || Outcome::Reply(json!({"ok": false, "error": "unauthorized"}));
+    if require_auth && !*authed && cmd != "hello" && cmd != "pair" {
+        return unauthorized();
+    }
+    match cmd {
+        "hello" => {
+            let token = request.get("token").and_then(Value::as_str).unwrap_or("");
+            if auth.verify(token) {
+                *authed = true;
+                Outcome::Reply(json!({"ok": true, "authenticated": true}))
+            } else {
+                unauthorized()
+            }
+        }
+        "pair" => {
+            let code = request.get("code").and_then(Value::as_str).unwrap_or("");
+            let name = request
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("device");
+            match auth.pair(code, name) {
+                Ok(token) => {
+                    *authed = true;
+                    Outcome::Reply(json!({"ok": true, "token": token}))
+                }
+                Err(err) => Outcome::Reply(json!({"ok": false, "error": err.to_string()})),
+            }
+        }
+        "ping" => Outcome::Reply(json!({"ok": true})),
+        "create" => {
+            let program = request
+                .get("program")
+                .and_then(Value::as_str)
+                .unwrap_or("sh");
+            let args: Vec<String> = request
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let agent = request
+                .get("agent")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let workspace = request
+                .get("workspace")
+                .and_then(Value::as_str)
+                .unwrap_or(".");
+            let mut spec = PtySpawn::new(program, args);
+            spec.cwd = request
+                .get("cwd")
+                .and_then(Value::as_str)
+                .map(PathBuf::from);
+            Outcome::Reply(match manager.create(spec, agent, workspace) {
+                Ok(id) => json!({"ok": true, "session": id}),
+                Err(err) => error_json(&err),
+            })
+        }
+        "subscribe" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);
+            match manager.subscribe(session, from) {
+                Ok((replay, rx)) => {
+                    let replay: Vec<Value> = replay
+                        .into_iter()
+                        .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+                        .collect();
+                    Outcome::Stream {
+                        reply: json!({"ok": true, "replay": replay}),
+                        events: rx,
+                    }
+                }
+                Err(err) => Outcome::Reply(error_json(&err)),
+            }
+        }
+        "input" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let data = request.get("data").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match manager.write(session, data.as_bytes()) {
+                Ok(()) => json!({"ok": true}),
+                Err(err) => error_json(&err),
+            })
+        }
+        "resize" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let rows = request.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            let cols = request.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            Outcome::Reply(match manager.resize(session, rows, cols) {
+                Ok(()) => json!({"ok": true}),
+                Err(err) => error_json(&err),
+            })
+        }
+        "kill" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match manager.terminate(session) {
+                Ok(()) => json!({"ok": true}),
+                Err(err) => error_json(&err),
+            })
+        }
+        "devices" => Outcome::Reply(json!({"ok": true, "devices": auth.devices()})),
+        "device-revoke" => {
+            let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match auth.revoke(id) {
+                Ok(remaining) => json!({"ok": true, "remaining": remaining}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
+        "plugin-run" => {
+            let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match plugins.run(id) {
+                Ok(code) => json!({"ok": true, "result": code}),
+                Err(err) => json!({"ok": false, "error": err}),
+            })
+        }
+        "list" => Outcome::Reply(match manager.list() {
+            Ok(sessions) => {
+                let list: Vec<Value> = sessions
+                    .into_iter()
+                    .map(|s| {
+                        json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
+                               "pid": s.pid, "exit_code": s.exit_code})
+                    })
+                    .collect();
+                json!({"ok": true, "sessions": list})
+            }
+            Err(err) => error_json(&err),
+        }),
+        other => Outcome::Reply(json!({"ok": false, "error": format!("unknown cmd: {other}")})),
+    }
+}
+
+/// NDJSON socket handler（Unix socket / TCP）。
+pub(crate) fn handle<S: Read + Write + Send + 'static>(
     mut stream: S,
     manager: Arc<SessionManager>,
     auth: Arc<Auth>,
@@ -165,218 +375,42 @@ fn handle<S: Read + Write + Send + 'static>(
         let request: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(err) => {
-                let _ = send(
-                    &mut stream,
-                    &json!({"ok": false, "error": format!("bad json: {err}")}),
-                );
-                continue;
-            }
-        };
-        let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
-        if require_auth && !authed && cmd != "hello" && cmd != "pair" {
-            if send(&mut stream, &json!({"ok": false, "error": "unauthorized"})).is_err() {
-                return;
-            }
-            continue;
-        }
-        match cmd {
-            "hello" => {
-                let token = request.get("token").and_then(Value::as_str).unwrap_or("");
-                if auth.verify(token) {
-                    authed = true;
-                    if send(&mut stream, &json!({"ok": true, "authenticated": true})).is_err() {
-                        return;
-                    }
-                } else if send(&mut stream, &json!({"ok": false, "error": "unauthorized"})).is_err()
-                {
-                    return;
-                }
-            }
-            "pair" => {
-                let code = request.get("code").and_then(Value::as_str).unwrap_or("");
-                let name = request
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("device");
-                match auth.pair(code, name) {
-                    Ok(token) => {
-                        authed = true;
-                        if send(&mut stream, &json!({"ok": true, "token": token})).is_err() {
-                            return;
-                        }
-                    }
-                    Err(err) => {
-                        if send(&mut stream, &json!({"ok": false, "error": err.to_string()}))
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                }
-            }
-            "ping" => {
-                if send(&mut stream, &json!({"ok": true})).is_err() {
-                    return;
-                }
-            }
-            "create" => {
-                let program = request
-                    .get("program")
-                    .and_then(Value::as_str)
-                    .unwrap_or("sh");
-                let args: Vec<String> = request
-                    .get("args")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let agent = request
-                    .get("agent")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown");
-                let workspace = request
-                    .get("workspace")
-                    .and_then(Value::as_str)
-                    .unwrap_or(".");
-                let mut spec = PtySpawn::new(program, args);
-                spec.cwd = request
-                    .get("cwd")
-                    .and_then(Value::as_str)
-                    .map(PathBuf::from);
-                let reply = match manager.create(spec, agent, workspace) {
-                    Ok(id) => json!({"ok": true, "session": id}),
-                    Err(err) => error_json(&err),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "subscribe" => {
-                let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-                let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);
-                match manager.subscribe(session, from) {
-                    Ok((replay, rx)) => {
-                        let replay: Vec<Value> = replay
-                            .into_iter()
-                            .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
-                            .collect();
-                        if send(&mut stream, &json!({"ok": true, "replay": replay})).is_err() {
-                            return;
-                        }
-                        // 订阅连接独占：只推送事件，不再处理命令
-                        std::thread::spawn(move || {
-                            for record in rx {
-                                let payload = json!({"type": "event", "record": record});
-                                if send(&mut stream, &payload).is_err() {
-                                    break;
-                                }
-                            }
-                        });
-                        return;
-                    }
-                    Err(err) => {
-                        if send(&mut stream, &error_json(&err)).is_err() {
-                            return;
-                        }
-                    }
-                }
-            }
-            "input" => {
-                let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-                let data = request.get("data").and_then(Value::as_str).unwrap_or("");
-                let reply = match manager.write(session, data.as_bytes()) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(err) => error_json(&err),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "resize" => {
-                let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-                let rows = request.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
-                let cols = request.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
-                let reply = match manager.resize(session, rows, cols) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(err) => error_json(&err),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "kill" => {
-                let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-                let reply = match manager.terminate(session) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(err) => error_json(&err),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "devices" => {
-                let reply = json!({"ok": true, "devices": auth.devices()});
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "device-revoke" => {
-                let id = request.get("id").and_then(Value::as_str).unwrap_or("");
-                let reply = match auth.revoke(id) {
-                    Ok(remaining) => json!({"ok": true, "remaining": remaining}),
-                    Err(err) => json!({"ok": false, "error": err.to_string()}),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "plugins" => {
-                let reply = json!({"ok": true, "plugins": plugins.list()});
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "plugin-run" => {
-                let id = request.get("id").and_then(Value::as_str).unwrap_or("");
-                let reply = match plugins.run(id) {
-                    Ok(code) => json!({"ok": true, "result": code}),
-                    Err(err) => json!({"ok": false, "error": err}),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            "list" => {
-                let reply = match manager.list() {
-                    Ok(sessions) => {
-                        let list: Vec<Value> = sessions
-                            .into_iter()
-                            .map(|s| {
-                                json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
-                                       "pid": s.pid, "exit_code": s.exit_code})
-                            })
-                            .collect();
-                        json!({"ok": true, "sessions": list})
-                    }
-                    Err(err) => error_json(&err),
-                };
-                if send(&mut stream, &reply).is_err() {
-                    return;
-                }
-            }
-            other => {
                 if send(
                     &mut stream,
-                    &json!({"ok": false, "error": format!("unknown cmd: {other}")}),
+                    &json!({"ok": false, "error": format!("bad json: {err}")}),
                 )
                 .is_err()
                 {
                     return;
                 }
+                continue;
+            }
+        };
+        match execute(
+            &request,
+            &manager,
+            &auth,
+            &plugins,
+            &mut authed,
+            require_auth,
+        ) {
+            Outcome::Reply(reply) => {
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+            }
+            Outcome::Stream { reply, events } => {
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+                // 订阅连接独占：只推送事件，不再处理命令
+                for record in events {
+                    let payload = json!({"type": "event", "record": record});
+                    if send(&mut stream, &payload).is_err() {
+                        return;
+                    }
+                }
+                return;
             }
         }
     }

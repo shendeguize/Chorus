@@ -1,0 +1,200 @@
+//! Web 壳：静态页面 + WebSocket ↔ NDJSON 桥。
+//!
+//! 浏览器打开 `http://<http-addr>/`，页面通过 `ws://<ws-addr>` 发送与 TCP 相同的 NDJSON 命令。
+//! 鉴权复用配对 token：WS 连接必须 `hello`/`pair`（`require_auth=true`）。
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
+
+use chorus_core::SessionManager;
+
+use crate::auth::Auth;
+use crate::plugins::PluginManager;
+
+/// 处理一个 HTTP 连接：`/` 返回页面，其余 404。
+pub fn handle_http(mut stream: TcpStream, ws_url: String) {
+    let mut buf = [0u8; 4096];
+    let read = match stream.read(&mut buf) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    let request = String::from_utf8_lossy(&buf[..read]);
+    let path = request
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("/");
+    if path == "/" || path.starts_with("/?") {
+        let body = INDEX_HTML.replace("__WS_URL__", &ws_url);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let _ = stream.write_all(response.as_bytes());
+    } else {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    }
+    let _ = stream.flush();
+}
+
+/// 处理一个 WebSocket 连接：每条文本消息是一条 NDJSON 命令。
+///
+/// 与 TCP 一致：订阅连接会独占（推送事件直到会话结束或客户端断开），
+/// 因此页面用两条 WS：一条控制命令，一条订阅事件流。
+pub fn handle_ws(
+    stream: TcpStream,
+    manager: Arc<SessionManager>,
+    auth: Arc<Auth>,
+    plugins: Arc<PluginManager>,
+) {
+    let _ = stream.set_nodelay(true);
+    let Ok(mut ws) = tungstenite::accept(stream) else {
+        return;
+    };
+    let mut authed = false;
+    loop {
+        let message = match ws.read() {
+            Ok(message) => message,
+            Err(_) => return,
+        };
+        let tungstenite::Message::Text(text) = message else {
+            continue;
+        };
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(&text) else {
+            let _ = ws.send(tungstenite::Message::Text(
+                serde_json::json!({"ok": false, "error": "bad json"})
+                    .to_string()
+                    .into(),
+            ));
+            continue;
+        };
+        match crate::server::execute(&request, &manager, &auth, &plugins, &mut authed, true) {
+            crate::server::Outcome::Reply(reply) => {
+                if ws
+                    .send(tungstenite::Message::Text(reply.to_string().into()))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            crate::server::Outcome::Stream { reply, events } => {
+                if ws
+                    .send(tungstenite::Message::Text(reply.to_string().into()))
+                    .is_err()
+                {
+                    return;
+                }
+                for record in events {
+                    let payload =
+                        serde_json::json!({"type": "event", "record": record}).to_string();
+                    if ws.send(tungstenite::Message::Text(payload.into())).is_err() {
+                        return;
+                    }
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// 极简页面：token 输入、会话列表、创建演示会话、输出与输入。
+const INDEX_HTML: &str = r#"<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chorus Web</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; display: flex; height: 100vh; }
+  aside { width: 260px; border-right: 1px solid #ddd; padding: 12px; overflow: auto; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+  #output { flex: 1; border: 1px solid #ddd; padding: 8px; overflow: auto; white-space: pre-wrap;
+            font-family: ui-monospace, monospace; font-size: 13px; }
+  #status { color: #666; font-size: 12px; min-height: 16px; }
+  input, button { font-size: 13px; padding: 4px 8px; }
+  .session { padding: 4px 6px; cursor: pointer; border-radius: 4px; }
+  .session:hover { background: #f2f2f2; }
+  .row { display: flex; gap: 6px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<aside>
+  <h3 style="margin-top:0">Chorus</h3>
+  <div class="row"><input id="token" placeholder="pairing token" style="flex:1"></div>
+  <div class="row"><button id="connect">连接</button><button id="refresh">刷新</button></div>
+  <div class="row"><button id="demo">新建演示会话</button></div>
+  <div id="sessions"></div>
+</aside>
+<main>
+  <div id="status">未连接</div>
+  <div id="output">（输出）</div>
+  <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
+</main>
+<script>
+const WS_URL = "__WS_URL__";
+let ctrl = null, events = null, session = null, output = "", token = "";
+const $ = (id) => document.getElementById(id);
+const log = (text) => { $("status").textContent = text; };
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
+function send(obj) { if (ctrl && ctrl.readyState === 1) ctrl.send(JSON.stringify(obj)); }
+function render() { $("output").textContent = strip(output).slice(-20000); $("output").scrollTop = 1e9; }
+function drawSessions(rows) {
+  const box = $("sessions"); box.innerHTML = "";
+  rows.forEach((s) => {
+    const div = document.createElement("div");
+    div.className = "session";
+    div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent : "");
+    div.onclick = () => subscribeSession(s.id);
+    box.appendChild(div);
+  });
+}
+function applyEvent(record) {
+  const e = record && record.event;
+  if (!e) return;
+  if (e.PtyChunk && e.PtyChunk.data) {
+    output += String.fromCharCode.apply(null, e.PtyChunk.data);
+  } else if (e.SessionExited) {
+    log("会话已退出 code=" + e.SessionExited.code);
+  }
+}
+function subscribeSession(id) {
+  session = id; output = ""; render();
+  if (events) { try { events.close(); } catch (e) {} }
+  events = new WebSocket(WS_URL);
+  events.onopen = () => {
+    events.send(JSON.stringify({cmd: "hello", token}));
+    events.send(JSON.stringify({cmd: "subscribe", session: id, from: 0}));
+  };
+  events.onmessage = (ev) => {
+    let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.replay) { for (const r of msg.replay) applyEvent(r); render(); }
+    if (msg.type === "event") { applyEvent(msg.record); render(); }
+    if (msg.ok === false) log("订阅错误: " + (msg.error || "?"));
+  };
+  log("订阅 " + id);
+}
+function connect() {
+  token = $("token").value.trim();
+  ctrl = new WebSocket(WS_URL);
+  ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
+  ctrl.onmessage = (ev) => {
+    let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.authenticated) { log("已连接"); send({cmd: "list"}); }
+    else if (msg.ok === false) log("错误: " + (msg.error || "?"));
+    if (msg.sessions) drawSessions(msg.sessions);
+    if (msg.session) { log("已创建 " + msg.session); send({cmd: "list"}); subscribeSession(msg.session); }
+  };
+  ctrl.onclose = () => log("控制连接已关闭");
+}
+$("connect").onclick = connect;
+$("refresh").onclick = () => send({cmd: "list"});
+$("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
+$("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
+$("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
+</script>
+</body>
+</html>
+"#;

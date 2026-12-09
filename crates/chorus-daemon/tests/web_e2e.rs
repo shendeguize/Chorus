@@ -1,0 +1,200 @@
+//! Web 壳端到端：HTTP 静态页 + WebSocket 上的 NDJSON 控制面。
+
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tungstenite::Message;
+use tungstenite::stream::MaybeTlsStream;
+
+type Ws = tungstenite::WebSocket<MaybeTlsStream<TcpStream>>;
+
+struct Daemon {
+    child: Child,
+    http: String,
+    ws: String,
+}
+
+impl Daemon {
+    fn start(data_dir: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_chorus-daemon"))
+            .arg("--http")
+            .arg("127.0.0.1:0")
+            .arg("--ws")
+            .arg("127.0.0.1:0")
+            .arg("--token")
+            .arg("web-token")
+            .arg("--data-dir")
+            .arg(data_dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("spawn daemon");
+        let stdout = child.stdout.take().expect("stdout");
+        let mut reader = BufReader::new(stdout);
+        let mut http = None;
+        let mut ws = None;
+        while http.is_none() || ws.is_none() {
+            let mut line = String::new();
+            if reader.read_line(&mut line).expect("read") == 0 {
+                break;
+            }
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("READY http://") {
+                http = Some(rest.trim_end_matches('/').to_string());
+            } else if let Some(rest) = line.strip_prefix("READY ws://") {
+                ws = Some(rest.to_string());
+            }
+        }
+        Self {
+            child,
+            http: http.expect("http addr"),
+            ws: ws.expect("ws addr"),
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn tmp(name: &str) -> PathBuf {
+    PathBuf::from(format!(
+        "/tmp/cweb-{}-{}-{name}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            % 1_000_000
+    ))
+}
+
+fn http_get(addr: &str, path: &str) -> String {
+    let mut stream = TcpStream::connect(addr).expect("connect http");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: chorus\r\nConnection: close\r\n\r\n"
+    )
+    .expect("send");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    response
+}
+
+fn open_ws(addr: &str) -> (Ws, Value) {
+    let (socket, _response) = tungstenite::connect(format!("ws://{addr}")).expect("ws connect");
+    if let MaybeTlsStream::Plain(stream) = socket.get_ref() {
+        stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    }
+    (socket, Value::Null)
+}
+
+fn send_json(socket: &mut Ws, value: Value) {
+    socket
+        .send(Message::Text(value.to_string().into()))
+        .expect("ws send");
+}
+
+fn recv_json(socket: &mut Ws) -> Value {
+    loop {
+        let msg = match socket.read() {
+            Ok(msg) => msg,
+            Err(tungstenite::Error::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                eprintln!("[dbg] client wouldblock, retrying");
+                continue;
+            }
+            Err(err) => panic!("ws read: {err:?}"),
+        };
+        match msg {
+            Message::Text(text) => return serde_json::from_str(&text).expect("json"),
+            Message::Binary(bytes) => {
+                return serde_json::from_slice(&bytes).expect("json");
+            }
+            Message::Close(_) => panic!("ws closed"),
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn serves_page_and_ws_control_plane() {
+    let dir = tmp("run");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let daemon = Daemon::start(&dir);
+
+    // 1) 静态页面
+    let page = http_get(&daemon.http, "/");
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "page={page:.120}");
+    assert!(page.contains("Chorus"), "页面应含标题");
+    assert!(page.contains("WebSocket"), "页面应含 WS 逻辑");
+    assert!(page.contains(&daemon.ws), "页面应注入 WS 地址");
+
+    // 2) 未认证：命令被拒
+    let (mut anon, _) = open_ws(&daemon.ws);
+    send_json(&mut anon, json!({"cmd":"ping"}));
+    let reply = recv_json(&mut anon);
+    assert_eq!(reply["error"], "unauthorized", "reply={reply}");
+
+    // 3) 认证 → 创建 → 订阅 → 输入
+    let (mut socket, _) = open_ws(&daemon.ws);
+    send_json(&mut socket, json!({"cmd":"hello","token":"web-token"}));
+    assert_eq!(recv_json(&mut socket)["authenticated"], true);
+
+    send_json(&mut socket, json!({"cmd":"list"}));
+    assert!(recv_json(&mut socket)["sessions"].is_array());
+
+    send_json(
+        &mut socket,
+        json!({"cmd":"create","program":"sh","args":["-c","printf 'ready\\n'; read l; printf 'got:%s\\n' \"$l\""],"agent":"web-agent","workspace":"/tmp"}),
+    );
+    let created = recv_json(&mut socket);
+    let session = created["session"].as_str().expect("session").to_string();
+
+    // 订阅走独立 WS（与 TCP 设计一致）
+    let (mut stream_conn, _) = open_ws(&daemon.ws);
+    send_json(&mut stream_conn, json!({"cmd":"hello","token":"web-token"}));
+    assert_eq!(recv_json(&mut stream_conn)["authenticated"], true);
+    send_json(
+        &mut stream_conn,
+        json!({"cmd":"subscribe","session":session,"from":0}),
+    );
+    let sub = recv_json(&mut stream_conn);
+    assert!(sub["replay"].is_array());
+
+    send_json(
+        &mut socket,
+        json!({"cmd":"input","session":session,"data":"hello-web\n"}),
+    );
+    let mut got = String::new();
+    for _ in 0..20 {
+        let frame = recv_json(&mut stream_conn);
+        if let Some(record) = frame.get("record")
+            && let Some(chunk) = record.pointer("/event/PtyChunk/data")
+            && let Some(bytes) = chunk.as_array()
+        {
+            got.extend(
+                bytes
+                    .iter()
+                    .filter_map(|v| v.as_u64())
+                    .map(|v| v as u8 as char),
+            );
+        }
+        if got.contains("hello-web") {
+            break;
+        }
+    }
+    assert!(got.contains("hello-web"), "got={got:?}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(dir).ok();
+}
