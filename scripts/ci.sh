@@ -56,6 +56,8 @@ fi
 if [ "$with_real_agent" = 1 ]; then
   echo "==> e2e: real agent (claude)"
   ./scripts/e2e-real-agent.sh
+  echo "==> e2e: tui + real claude"
+  ./scripts/e2e-tui-claude.sh
 fi
 
 if [ "$with_spikes" = 1 ]; then
