@@ -22,7 +22,7 @@ if [[ -n "$scope" ]] && [[ ! "$scope" =~ ^($allowed)$ ]] && [[ ! "$scope" =~ ^(s
   echo "  允许: $allowed 或 spike 作用域 s1..s5(-<slug>)|e2e"
   exit 1
 fi
-if [[ "$first_line" =~ ^(wip|tmp|test|fixup) ]] || [[ "$first_line" == *"wip"* ]] || [[ "$first_line" == *"tmp"* ]]; then
+if [[ "$first_line" =~ ^(wip|tmp|fixup) ]] || [[ "$first_line" =~ \b(wip|tmp)\b ]]; then
   echo "✗ commit-msg: 禁止 wip/tmp 标题，请压缩为完整提交"
   exit 1
 fi
