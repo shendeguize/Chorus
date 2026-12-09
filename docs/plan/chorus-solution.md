@@ -140,7 +140,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 会话快照：`snapshot` 命令返回元信息 + `last_seq` + `truncated` + 最近输出，供压缩后的 UI 恢复（core/daemon/client/CLI 全链路）
 - 插件签名：`chorus-sign`（ed25519）+ 清单 `signature` + daemon `--plugin-pubkey` 强制校验；CLI 提供 keygen/sign 工具，signed/unsigned/tampered 三态 E2E
 - 插件审计：加载结果写 `audit.log` 并可经 `audit` 命令/CLI 查询（含 signature_verified）
-- TUI 冷恢复：`snapshot` 填屏 + 从 `last_seq+1` 续订，压缩后的长会话秒级恢复（E2E 已通；尾部体积上限收尾时序待修）
+- TUI 冷恢复：`snapshot` 填屏 + 从 `last_seq+1` 续订；退出时排空读取线程并无条件压缩，5 MB 会话日志稳定 ~1.05 MB
 - Web 冷恢复：页面订阅前先取 `snapshot`，truncated 时填屏再续订（`?session=<id>` 可直达）；协议级测试验证续订无重复回放
 - `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`；真实 claude 仍拒绝按键，需以 tmux/script 为参照对齐握手
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
