@@ -501,6 +501,21 @@ fn run_interactive(
                             app.status = format!("send failed: {err}");
                         }
                     }
+                    KeyCode::Char('r') if app.selected_interrupted() => {
+                        if let Some(old_id) = app.active.clone() {
+                            match client.resume(&old_id) {
+                                Ok(new_id) => match client.list() {
+                                    Ok(sessions) => {
+                                        // 切换 active 后由主循环统一重新订阅新会话
+                                        app.replace_sessions(sessions, &new_id);
+                                        app.status = format!("已恢复会话 {old_id} → {new_id}");
+                                    }
+                                    Err(err) => app.status = format!("刷新列表失败: {err}"),
+                                },
+                                Err(err) => app.status = format!("恢复失败: {err}"),
+                            }
+                        }
+                    }
                     KeyCode::Down | KeyCode::Char('j') => app.select_next(),
                     KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
                     _ => {}

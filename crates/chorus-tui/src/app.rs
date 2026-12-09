@@ -222,6 +222,26 @@ impl App {
         }
     }
 
+    /// 当前选中会话是否处于中断状态（可 resume）。
+    pub fn selected_interrupted(&self) -> bool {
+        self.sessions
+            .get(self.selected)
+            .map(|session| session.interrupted)
+            .unwrap_or(false)
+    }
+
+    /// 用最新列表刷新会话并选中指定 id（resume 后使用）。
+    pub fn replace_sessions(&mut self, sessions: Vec<SessionRow>, select_id: &str) {
+        self.selected = sessions
+            .iter()
+            .position(|session| session.id == select_id)
+            .unwrap_or(0);
+        self.active = sessions
+            .get(self.selected)
+            .map(|session| session.id.clone());
+        self.sessions = sessions;
+    }
+
     /// 进入输入模式（默认目标为会话）。
     pub fn begin_input(&mut self) {
         self.input_target = InputTarget::Session;
@@ -457,6 +477,7 @@ impl App {
             .map(|s| {
                 let state = match s.exit_code {
                     Some(code) => format!("exit={code}"),
+                    None if s.interrupted => "interrupted".to_string(),
                     None => "running".to_string(),
                 };
                 ListItem::new(vec![
@@ -821,6 +842,27 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn interrupted_session_marks_and_can_be_selected() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        assert!(!app.selected_interrupted());
+        let mut interrupted = row("s2");
+        interrupted.interrupted = true;
+        app.replace_sessions(vec![interrupted, row("s3")], "s3");
+        assert_eq!(app.selected, 1);
+        assert_eq!(app.active.as_deref(), Some("s3"));
+        assert!(!app.selected_interrupted());
+        app.replace_sessions(
+            vec![row("s4"), {
+                let mut row = row("s5");
+                row.interrupted = true;
+                row
+            }],
+            "s5",
+        );
+        assert!(app.selected_interrupted());
     }
 
     #[test]
