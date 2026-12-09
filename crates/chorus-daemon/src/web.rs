@@ -135,6 +135,8 @@ const INDEX_HTML: &str = r#"<!doctype html>
   <div class="row"><button id="connect">连接</button><button id="refresh">刷新</button></div>
   <div class="row"><button id="demo">新建演示会话</button></div>
   <div id="sessions"></div>
+  <h4 style="margin:14px 0 6px">插件</h4>
+  <div id="plugins" style="font-size:13px;color:#444"></div>
 </aside>
 <main>
   <div id="status">未连接</div>
@@ -199,8 +201,21 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.authenticated) { log("已连接"); send({cmd: "info"}); send({cmd: "list"}); }
+    if (msg.authenticated) { log("已连接"); send({cmd: "info"}); send({cmd: "list"}); send({cmd: "plugins"}); }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
+    if (msg.plugins && Array.isArray(msg.plugins)) {
+      const box = $("plugins"); box.innerHTML = "";
+      if (msg.plugins.length === 0) box.textContent = "（无插件）";
+      msg.plugins.forEach((p) => {
+        const div = document.createElement("div");
+        div.className = "session";
+        div.textContent = (p.id || p.dir || "?") + " · " + (p.status || "?");
+        div.title = p.error || "";
+        if (p.status === "ready") div.onclick = () => send({cmd: "plugin-run", id: p.id});
+        box.appendChild(div);
+      });
+    }
+    if (msg.result !== undefined && msg.ok) log("插件返回: " + msg.result);
     if (msg.version) {
       infoText = "v" + msg.version + " · proto=" + msg.proto + " · plugins=" + msg.plugins + " · devices=" + msg.devices;
       $("info").textContent = infoText;

@@ -204,6 +204,12 @@ fn serves_page_and_ws_control_plane() {
     }
     assert!(got.contains("hello-web"), "got={got:?}");
 
+    // 插件列表（本测试未放置插件，应为空数组且命令成功）
+    send_json(&mut socket, json!({"cmd":"plugins"}));
+    let plugins = recv_json(&mut socket);
+    assert_eq!(plugins["ok"], true);
+    assert!(plugins["plugins"].is_array());
+
     // 多会话：再建一个，list 应有 2 个
     send_json(
         &mut socket,
