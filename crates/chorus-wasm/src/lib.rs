@@ -32,6 +32,8 @@ mod wasm_impl {
     static mut RECONNECTS: usize = 0;
     static mut EVENT_COUNT: usize = 0;
     static mut OUTPUT: String = String::new();
+    static mut LAST_ERROR: String = String::new();
+    static mut LAST_SESSION: String = String::new();
 
     /// 分配 guest 内存供 JS 写入（返回指针）。
     #[no_mangle]
@@ -166,6 +168,63 @@ mod wasm_impl {
         send(&payload, CTRL);
     }
 
+    /// 新建会话：`sh -c <script>`（页面「新建会话」用）。
+    #[no_mangle]
+    pub extern "C" fn create_shell(script_ptr: *const u8, script_len: usize) {
+        let script = unsafe { std::slice::from_raw_parts(script_ptr, script_len) };
+        let script = String::from_utf8_lossy(script).into_owned();
+        let request = json!({
+            "cmd": "create",
+            "program": "sh",
+            "args": ["-c", script],
+            "agent": "wasm",
+            "workspace": "/tmp",
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+    }
+
+    /// 新建会话：指定 program（用于验证错误提示）。
+    #[no_mangle]
+    pub extern "C" fn create_program(program_ptr: *const u8, program_len: usize) {
+        let program = unsafe { std::slice::from_raw_parts(program_ptr, program_len) };
+        let program = String::from_utf8_lossy(program).into_owned();
+        let request = json!({
+            "cmd": "create",
+            "program": program,
+            "agent": "wasm",
+            "workspace": "/tmp",
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+    }
+
+    /// 最近一次错误文本（指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn last_error_ptr() -> *const u8 {
+        unsafe { LAST_ERROR.as_ptr() }
+    }
+
+    /// 最近一次错误文本长度（0 表示无错误）。
+    #[no_mangle]
+    pub extern "C" fn last_error_len() -> usize {
+        unsafe { LAST_ERROR.len() }
+    }
+
+    /// 最近创建的会话 id（指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn last_session_ptr() -> *const u8 {
+        unsafe { LAST_SESSION.as_ptr() }
+    }
+
+    /// 最近创建的会话 id 长度。
+    #[no_mangle]
+    pub extern "C" fn last_session_len() -> usize {
+        unsafe { LAST_SESSION.len() }
+    }
+
     /// 已认证。
     #[no_mangle]
     pub extern "C" fn authenticated() -> i32 {
@@ -203,6 +262,17 @@ mod wasm_impl {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return;
         };
+        if channel == CTRL {
+            if let Some(session) = value.get("session").and_then(Value::as_str) {
+                unsafe { LAST_SESSION = session.to_string() };
+                send("{\"cmd\":\"list\"}", CTRL);
+            }
+            if value.get("ok").and_then(Value::as_bool) == Some(false) {
+                if let Some(error) = value.get("error").and_then(Value::as_str) {
+                    unsafe { LAST_ERROR = error.to_string() };
+                }
+            }
+        }
         if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
             unsafe { AUTHED = true };
             send("{\"cmd\":\"list\"}", CTRL);

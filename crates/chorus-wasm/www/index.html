@@ -3,10 +3,13 @@
 <head><meta charset="utf-8"><title>Chorus WASM Client</title></head>
 <body>
 <div style="margin-bottom:8px">
+  <button id="new-session">新建会话</button>
+  <button id="bad-session">故意创建失败</button>
   <input id="session-index" placeholder="会话下标" size="6">
   <button id="switch">切换会话</button>
   <input id="input" placeholder="发送到会话"><button id="send">发送</button>
 </div>
+<div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
 <pre id="out">pending</pre>
 <script type="module">
 const params = new URLSearchParams(location.search);
@@ -133,6 +136,8 @@ window.s7_select = (index) => {
   sockets[1] = null;
   return true;
 };
+document.getElementById("new-session").onclick = () => window.s7_create();
+document.getElementById("bad-session").onclick = () => window.s7_create_bad();
 document.getElementById("send").onclick = () => {
   if (s7Send(document.getElementById("input").value)) document.getElementById("input").value = "";
 };
@@ -141,6 +146,38 @@ document.getElementById("switch").onclick = () => {
   window.s7_select(Number.isInteger(index) ? index : 0);
 };
 
+function s7CreateShell(script) {
+  const bytes = encoder.encode(script);
+  const ptr = writeInto(bytes);
+  instance.exports.create_shell(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+}
+window.s7_create = (script) => {
+  const shellScript = script || "printf 'hello from wasm-shell\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done";
+  return s7CreateShell(shellScript);
+};
+window.s7_create_bad = () => {
+  const bytes = encoder.encode("/definitely/not/exist-chorus");
+  const ptr = writeInto(bytes);
+  instance.exports.create_program(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
+window.s7_error = () => {
+  const len = instance.exports.last_error_len();
+  if (len === 0) return "";
+  return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_error_ptr(), len));
+};
+window.s7_last_session = () => {
+  const len = instance.exports.last_session_len();
+  if (len === 0) return "";
+  return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_session_ptr(), len));
+};
+window.s7_select_last = () => {
+  const count = instance.exports.session_count();
+  return count > 0 ? window.s7_select(count - 1) : false;
+};
 window.s7_drop = () => {
   for (const channel of [0, 1]) {
     const ws = sockets[channel];
@@ -171,6 +208,8 @@ setInterval(() => {
   const hasBeta = output.includes("marker-beta");
   const hasEcho = output.includes("echo:wasm-");
   const reconnects = instance.exports.reconnect_count();
+  const error = window.s7_error ? window.s7_error() : "";
+  document.getElementById("status").textContent = error ? "错误: " + error : "";
   if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
       `WASM sessions=${count} current=${current} events=${events} reconnects=${reconnects} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
