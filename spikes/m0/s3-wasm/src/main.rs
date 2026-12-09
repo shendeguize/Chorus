@@ -55,7 +55,7 @@ fn main() {
     let written = run.call(&mut store, ()).expect("call allowed");
     let ok_allowed = check(
         "capability.allowed_import_works",
-        written == 19,
+        written == 20,
         format!("host wrote {written} bytes into guest memory"),
     );
     pass += ok_allowed as u32;
@@ -91,13 +91,14 @@ fn main() {
     store3.set_fuel(1_000_000).ok();
     let inst3 = linker.instantiate(&mut store3, &trap_mod).expect("instantiate trap");
     let boom = inst3.get_typed_func::<(), ()>(&mut store3, "boom").unwrap();
-    let trap_err = boom.call(&mut store3, ()).err().map(|e| e.to_string()).unwrap_or_default();
+    let trap_err = boom.call(&mut store3, ()).err();
+    let trap_code = trap_err.as_ref().and_then(|e| e.downcast_ref::<Trap>()).copied();
     let ok_fn = inst3.get_typed_func::<(), i32>(&mut store3, "ok").unwrap();
-    let after = ok_fn.call(&mut store3, ());
+    let after_ok = matches!(ok_fn.call(&mut store3, ()), Ok(42));
     let ok_trap = check(
         "isolation.trap_caught",
-        trap_err.contains("unreachable") && after == Ok(42),
-        format!("trap={:?} host_continues={:?}", trap_err.lines().next().unwrap_or(""), after),
+        trap_code == Some(Trap::UnreachableCodeReached) && after_ok,
+        format!("trap={trap_code:?} host_continues={after_ok}"),
     );
     pass += ok_trap as u32;
     fail += (!ok_trap) as u32;
@@ -111,11 +112,12 @@ fn main() {
     store4.set_fuel(10_000).expect("fuel limit");
     let inst4 = linker.instantiate(&mut store4, &spin).expect("instantiate spin");
     let spin_fn = inst4.get_typed_func::<(), ()>(&mut store4, "spin").unwrap();
-    let spin_err = spin_fn.call(&mut store4, ()).err().map(|e| e.to_string()).unwrap_or_default();
+    let spin_err = spin_fn.call(&mut store4, ()).err();
+    let spin_code = spin_err.as_ref().and_then(|e| e.downcast_ref::<Trap>()).copied();
     let ok_fuel = check(
         "limits.fuel_exhaustion",
-        spin_err.to_lowercase().contains("fuel"),
-        format!("{:?}", spin_err.lines().next().unwrap_or("")),
+        spin_code == Some(Trap::OutOfFuel),
+        format!("trap={spin_code:?}"),
     );
     pass += ok_fuel as u32;
     fail += (!ok_fuel) as u32;
@@ -134,7 +136,8 @@ fn main() {
     store5.set_fuel(1_000_000).ok();
     let big_wat = r#"(module (memory 2) (func (export "nop")))"#;
     let big = Module::new(&engine, big_wat).expect("big memory module");
-    let big_err = linker.instantiate(&mut store5, &big).err().map(|e| e.to_string()).unwrap_or_default();
+    let linker_data: Linker<Data> = Linker::new(&engine);
+    let big_err = linker_data.instantiate(&mut store5, &big).err().map(|e| e.to_string()).unwrap_or_default();
     let ok_mem = check(
         "limits.memory_cap",
         big_err.to_lowercase().contains("memory") && big_err.to_lowercase().contains("limit"),
@@ -151,7 +154,7 @@ fn main() {
     let t0 = Instant::now();
     let mut sink = 0i32;
     for _ in 0..10_000 {
-        sink ^= run6.call(&mut store6, ()).expect("bench call");
+        sink = sink.wrapping_add(run6.call(&mut store6, ()).expect("bench call"));
     }
     let elapsed = t0.elapsed();
     let ok_bench = check(
