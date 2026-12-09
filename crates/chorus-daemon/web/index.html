@@ -51,6 +51,13 @@
   </div>
   <div id="vault-list" style="font-size:12px;color:#444"></div>
   <div style="font-size:11px;color:#999">凭据值不显示（脱敏），仅列出名称</div>
+  <h4 style="margin:14px 0 6px">同步状态</h4>
+  <div id="vault-status" style="font-size:12px;color:#333">(未加载)</div>
+  <div class="row" style="margin-top:4px">
+    <button id="status-refresh">刷新状态</button>
+    <button id="vault-rotate">轮换密钥</button>
+  </div>
+  <div id="peers-list" style="font-size:11px;color:#666"></div>
 </aside>
 <main>
   <div id="status">未连接</div>
@@ -129,6 +136,8 @@ function connect() {
       send({cmd: "plugins"});
       send({cmd: "device-pubkey"});
       send({cmd: "vault-list"});
+      send({cmd: "vault-status"});
+      send({cmd: "peers"});
     }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
     if (msg.result !== undefined && msg.ok) {
@@ -136,6 +145,22 @@ function connect() {
       log("插件返回: " + msg.result);
     }
     if (msg.pubkey) { $("device-pubkey").textContent = msg.pubkey; }
+    if (msg.version !== undefined && msg.key_epoch !== undefined) {
+      $("vault-status").textContent =
+        "保险库版本 " + msg.version + " · 凭据 " + msg.count + " 条 · 冲突 " +
+        (msg.conflicts || 0) + " · 密钥 epoch " + msg.key_epoch;
+    }
+    if (msg.detailed) {
+      const box = $("peers-list");
+      box.innerHTML = "";
+      if (!msg.detailed.length) box.textContent = "（未配对设备）";
+      msg.detailed.forEach((peer) => {
+        const d = document.createElement("div");
+        d.textContent = "· " + peer.pubkey.slice(0, 12) + "… @" + (peer.addr || "-") +
+          " epoch=" + (peer.key_epoch || 0);
+        box.appendChild(d);
+      });
+    }
     if (msg.names) {
       const box = $("vault-list"); box.innerHTML = "";
       if (msg.names.length === 0) box.textContent = "（保险库为空）";
@@ -199,6 +224,11 @@ $("refresh").onclick = () => send({cmd: "list"});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
+$("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+$("vault-rotate").onclick = () => {
+  send({cmd: "vault-rotate"});
+  setTimeout(() => { send({cmd: "vault-status"}); send({cmd: "peers"}); }, 300);
+};
 $("pair-init").onclick = () => send({cmd: "pair-initiate", peer: $("peer-pubkey").value.trim()});
 $("pair-confirm").onclick = () => { if (pairing.id) send({cmd: "pair-confirm", id: pairing.id}); else log("先发起配对"); };
 $("pair-complete").onclick = () => {
