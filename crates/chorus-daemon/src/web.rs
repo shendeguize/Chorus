@@ -158,6 +158,23 @@ const INDEX_HTML: &str = r#"<!doctype html>
   <h4 style="margin:14px 0 6px">插件</h4>
   <div id="plugins" style="font-size:13px;color:#444"></div>
   <div id="plugin-out" style="font-size:12px;color:#0a7;padding-top:4px"></div>
+  <h4 style="margin:14px 0 6px">设备配对 / 凭据</h4>
+  <div style="font-size:11px;color:#888;word-break:break-all">本机公钥：<span id="device-pubkey">(未连接)</span></div>
+  <div class="row" style="margin-top:6px">
+    <input id="peer-pubkey" placeholder="对端公钥 hex" style="flex:1">
+    <button id="pair-init">发起配对</button>
+  </div>
+  <div id="pairing" style="font-size:12px;color:#333;margin-bottom:6px"></div>
+  <div class="row"><button id="pair-confirm">确认配对并生成密文</button></div>
+  <textarea id="pair-sealed" placeholder="对端密文（确认后生成；或粘贴对端发来的密文后点导入）"
+    style="width:100%;height:48px;font-family:ui-monospace,monospace;font-size:11px"></textarea>
+  <div class="row"><button id="pair-complete">导入并完成</button></div>
+  <div class="row" style="margin-top:8px">
+    <input id="vault-name" placeholder="凭据名" style="flex:1">
+    <input id="vault-value" placeholder="值" style="flex:1">
+    <button id="vault-save">保存</button>
+  </div>
+  <div id="vault-list" style="font-size:12px;color:#444"></div>
 </aside>
 <main>
   <div id="status">未连接</div>
@@ -171,7 +188,7 @@ const params = new URLSearchParams(location.search);
 const presetSession = params.get("session");
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
 let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
-let pendingSubscribe = null;
+let pendingSubscribe = null; let pairing = { id: null, code: null };
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -229,12 +246,33 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.authenticated) { log("已连接"); send({cmd: "info"}); send({cmd: "list"}); send({cmd: "plugins"}); }
+    if (msg.authenticated) {
+      log("已连接");
+      send({cmd: "info"});
+      send({cmd: "list"});
+      send({cmd: "plugins"});
+      send({cmd: "device-pubkey"});
+      send({cmd: "vault-list"});
+    }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
     if (msg.result !== undefined && msg.ok) {
       $("plugin-out").textContent = "插件返回: " + msg.result;
       log("插件返回: " + msg.result);
     }
+    if (msg.pubkey) { $("device-pubkey").textContent = msg.pubkey; }
+    if (msg.names) {
+      const box = $("vault-list"); box.innerHTML = "";
+      if (msg.names.length === 0) box.textContent = "（保险库为空）";
+      msg.names.forEach((n) => { const d = document.createElement("div"); d.textContent = "· " + n; box.appendChild(d); });
+    }
+    if (msg.code !== undefined && msg.id && msg.peer) {
+      pairing = { id: msg.id, code: msg.code };
+      $("pairing").textContent = "配对 id=" + msg.id + " · 短码 SAS=" + msg.code + "（与对端比对后确认）";
+      log("配对已发起，比对短码后确认");
+    }
+    if (msg.sealed) { $("pair-sealed").value = msg.sealed; log("已确认，请把密文发给对端"); }
+    if (msg.imported !== undefined) { log("配对完成，导入 " + msg.imported + " 条凭据"); send({cmd:"vault-list"}); pairing = { id:null, code:null }; $("pairing").textContent = ""; }
+    if (msg.value !== undefined && msg.ok && msg.value === null) { /* vault-get miss */ }
     if (msg.snapshot && pendingSubscribe === msg.snapshot.id) {
       const snap = msg.snapshot;
       const id = snap.id;
@@ -285,6 +323,19 @@ $("refresh").onclick = () => send({cmd: "list"});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
+$("pair-init").onclick = () => send({cmd: "pair-initiate", peer: $("peer-pubkey").value.trim()});
+$("pair-confirm").onclick = () => { if (pairing.id) send({cmd: "pair-confirm", id: pairing.id}); else log("先发起配对"); };
+$("pair-complete").onclick = () => {
+  const sealed = $("pair-sealed").value.trim();
+  if (!pairing.id) { log("先发起并确认配对"); return; }
+  send({cmd: "pair-complete", id: pairing.id, sealed});
+};
+$("vault-save").onclick = () => {
+  const name = $("vault-name").value.trim(), value = $("vault-value").value;
+  if (!name) { log("凭据名不能为空"); return; }
+  send({cmd: "vault-set", name, value});
+  setTimeout(() => send({cmd: "vault-list"}), 200);
+};
 $("token").value = params.get("token") || localStorage.getItem("chorus-token") || "";
 if ($("token").value) connect();
 setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list"}); }, 2000);

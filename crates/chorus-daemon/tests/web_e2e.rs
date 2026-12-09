@@ -213,6 +213,30 @@ fn serves_page_and_ws_control_plane() {
     }
     assert!(got.contains("hello-web"), "got={got:?}");
 
+    // 设备公钥 + 保险库读写（Web 端配对/凭据面板依赖）
+    send_json(&mut socket, json!({"cmd":"device-pubkey"}));
+    let pubkey = recv_json(&mut socket);
+    assert_eq!(pubkey["ok"], true);
+    assert!(
+        pubkey["pubkey"].as_str().is_some_and(|k| k.len() == 64),
+        "pubkey={pubkey}"
+    );
+    send_json(&mut socket, json!({"cmd":"vault-list"}));
+    assert_eq!(
+        recv_json(&mut socket)["names"].as_array().map(|a| a.len()),
+        Some(0)
+    );
+    send_json(
+        &mut socket,
+        json!({"cmd":"vault-set","name":"web.key","value":"web-secret"}),
+    );
+    assert_eq!(recv_json(&mut socket)["ok"], true);
+    send_json(&mut socket, json!({"cmd":"vault-get","name":"web.key"}));
+    assert_eq!(recv_json(&mut socket)["value"], "web-secret");
+    send_json(&mut socket, json!({"cmd":"vault-list"}));
+    let names = recv_json(&mut socket);
+    assert_eq!(names["names"], json!(["web.key"]));
+
     // 插件列表（本测试未放置插件，应为空数组且命令成功）
     send_json(&mut socket, json!({"cmd":"plugins"}));
     let plugins = recv_json(&mut socket);
