@@ -135,6 +135,56 @@ fn tcp_requires_auth_and_pairs() {
 }
 
 #[test]
+fn device_revocation_invalidates_token() {
+    let dir = tmp("revoke");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let daemon = Daemon::start(&dir, Some("admin-token"));
+    let old_pairing = daemon.pairing.clone();
+
+    let mut admin = DaemonClient::connect_tcp(daemon.addr.clone()).expect("connect admin");
+    admin.authenticate("admin-token").expect("admin auth");
+
+    // 配对一台设备
+    let mut phone = DaemonClient::connect_tcp(daemon.addr.clone()).expect("connect phone");
+    let phone_token = phone.pair(&old_pairing, "test-phone").expect("pair");
+    phone.authenticate(&phone_token).expect("phone auth");
+    phone.ping().expect("phone ping");
+
+    let devices = admin.devices().expect("devices");
+    assert_eq!(devices.len(), 2, "devices={devices:?}");
+    let phone_id = devices
+        .iter()
+        .find(|d| d["name"] == "test-phone")
+        .expect("phone device")["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    assert_eq!(admin.revoke_device(&phone_id).expect("revoke"), 1);
+
+    // 被吊销的 token 失效；管理员仍可用
+    let mut phone2 = DaemonClient::connect_tcp(daemon.addr.clone()).expect("connect phone2");
+    assert!(
+        phone2.authenticate(&phone_token).is_err(),
+        "吊销后 token 应失效"
+    );
+    admin.ping().expect("admin 仍可用");
+
+    // 重启后吊销状态保持
+    drop(admin);
+    drop(phone);
+    drop(daemon);
+    let daemon2 = Daemon::start(&dir, None);
+    let mut admin2 = DaemonClient::connect_tcp(daemon2.addr.clone()).expect("connect admin2");
+    admin2
+        .authenticate("admin-token")
+        .expect("admin token 持久化");
+    let mut phone3 = DaemonClient::connect_tcp(daemon2.addr.clone()).expect("connect phone3");
+    assert!(phone3.authenticate(&phone_token).is_err());
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn bootstrap_token_flag_authenticates() {
     let dir = tmp("bootstrap");
     std::fs::create_dir_all(&dir).expect("dir");
