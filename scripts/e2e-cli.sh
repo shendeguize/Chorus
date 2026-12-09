@@ -56,4 +56,12 @@ fi
 kill "$tcp_pid" 2>/dev/null || true
 wait "$tcp_pid" 2>/dev/null || true
 
-echo "e2e-cli OK"
+# 健壮性：stdout 提前关闭（broken pipe）不应 panic
+set +e
+./target/debug/chorus-cli --help 2>"$tmp/pipe.err" | head -1 >/dev/null
+pipe_status=${PIPESTATUS[0]}
+set -e
+[ "$pipe_status" -eq 0 ] || { echo "broken pipe 下 CLI 退出码 ${pipe_status}"; exit 1; }
+[ ! -s "$tmp/pipe.err" ] || { echo "broken pipe 下输出了错误信息:"; cat "$tmp/pipe.err"; exit 1; }
+
+echo "e2e-cli OK（含 broken pipe 健壮性）"
