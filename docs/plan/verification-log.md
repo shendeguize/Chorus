@@ -749,6 +749,16 @@
   `CDP_DEBUG=1` 调试输出（argv/launchArgs/chrome stderr）与 Chrome 启动失败重试
 - 结论：「同一 daemon、多个壳」的状态一致性有自动化证据，且三壳轮换/配对互通
 
+## V-2026-12-10-79 · TUI 面板真实按键（PTY）验证
+
+- 新 `scripts/e2e-tui-sync-keys.sh`：用伪终端真实发送按键
+  `v`（开同步面板）→ `r`（轮换）→ `Esc` → `p`（配对面板）→ `i` → 输入对端公钥 → Enter
+- 断言：同步面板渲染（保险库版本/epoch）、消息「轮换完成」、daemon `epoch=1`、配对面板显示 6 位 SAS
+- **环境发现**：无 tty 环境下 `script` 分配的 pty 尺寸为 0，ratatui 渲染为空；
+  需 `stty rows 40 cols 120` 包装（同步修正了 claude-drive 的驱动方式）
+- 附注：交互式增量渲染只重绘变化单元，屏幕文本断言以完整重绘的行为准
+- 结论：TUI 面板不只「快照可见」，真实按键操作（轮换/发起配对）也可端到端验证
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
