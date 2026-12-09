@@ -198,6 +198,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             client.kill(id)?;
         }
         "device-pubkey" => println!("{}", client.device_pubkey()?),
+        "vault-status" => {
+            let status = client.vault_status()?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!(
+                    "version={} count={}",
+                    status["version"].as_u64().unwrap_or(0),
+                    status["count"].as_u64().unwrap_or(0)
+                );
+                for peer in status["peers"].as_array().cloned().unwrap_or_default() {
+                    println!("peer={}", peer.as_str().unwrap_or(""));
+                }
+            }
+        }
+        "peers" => {
+            for peer in client.peers()? {
+                println!("{peer}");
+            }
+        }
+        "vault-rotate" => println!("version={}", client.vault_rotate()?),
         "vault-set" => {
             let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
             let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
@@ -416,6 +437,7 @@ fn print_help() {
          plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
          plugin-sign --wasm f --key k 对 wasm 文件签名\n  \
          vault-set/get/list --dir d   本地凭据保险库\n  \
+         vault-status/rotate, peers   daemon 凭据状态/轮换/已配对设备\n  \
          device-keygen --dir d        设备密钥（E2EE 交换）\n  \
          pair-init/confirm/complete/status 设备配对（SAS 确认 + 凭据交换）\n  \
          vault-export --dir d --to p  导出加密凭据给设备\n  \

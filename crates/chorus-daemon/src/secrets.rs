@@ -1,7 +1,7 @@
 //! daemon 侧凭据服务：保险库 + 本机设备身份（E2EE 同步的宿主侧）。
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chorus_secrets::{DeviceIdentity, SecretsError, Vault};
@@ -26,16 +26,24 @@ pub struct Secrets {
     vault: Mutex<Vault>,
     identity: DeviceIdentity,
     pairings: Mutex<HashMap<String, PendingPairing>>,
+    dir: PathBuf,
+    peers: Mutex<BTreeSet<String>>,
 }
 
 impl Secrets {
     /// 在 `<data>/vault/` 下打开保险库与设备身份。
     pub fn open(data_dir: &Path) -> Result<Self, SecretsError> {
         let dir = data_dir.join("vault");
+        let peers = std::fs::read_to_string(dir.join("peers.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<BTreeSet<String>>(&raw).ok())
+            .unwrap_or_default();
         Ok(Self {
             vault: Mutex::new(Vault::open(&dir)?),
             identity: DeviceIdentity::load_or_create(&dir)?,
             pairings: Mutex::new(HashMap::new()),
+            dir,
+            peers: Mutex::new(peers),
         })
     }
 
@@ -136,11 +144,85 @@ impl Secrets {
                 )));
             }
         }
+        let peer = {
+            let pairings = self.pairings.lock().map_err(|_| SecretsError::Rng)?;
+            pairings.get(id).map(|pending| pending.peer.clone())
+        };
         let imported = self.import_sealed(sealed_from_peer)?;
+        if let Some(peer) = peer {
+            self.add_peer(&peer);
+        }
         self.pairings
             .lock()
             .map_err(|_| SecretsError::Rng)?
             .remove(id);
+        Ok(imported)
+    }
+
+    /// 已配对设备公钥列表。
+    pub fn peers(&self) -> Vec<String> {
+        self.peers
+            .lock()
+            .map(|peers| peers.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// 记录已配对设备（持久化到 peers.json）。
+    pub fn add_peer(&self, peer: &str) {
+        if let Ok(mut peers) = self.peers.lock() {
+            peers.insert(peer.to_string());
+            if let Ok(raw) = serde_json::to_string_pretty(&*peers) {
+                let _ = std::fs::write(self.dir.join("peers.json"), raw);
+            }
+        }
+    }
+
+    /// 保险库版本与凭据数。
+    pub fn status(&self) -> Result<(u64, usize), SecretsError> {
+        let vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+        Ok((vault.version(), vault.len()))
+    }
+
+    /// 轮换本地主密钥（返回新版本）。
+    pub fn rotate(&self) -> Result<u64, SecretsError> {
+        let mut vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+        vault.rotate()
+    }
+
+    /// 一次共享目录同步：导出给每个 peer，并导入发给自己的密文文件。
+    ///
+    /// 文件约定：`<sync_dir>/<self>-to-<peer>.sealed`（hex 文本）。
+    pub fn sync_once(&self, sync_dir: &Path) -> Result<usize, SecretsError> {
+        std::fs::create_dir_all(sync_dir)?;
+        let self_key = self.device_public_key();
+        let peers = self.peers();
+
+        for peer in &peers {
+            let sealed = self.export_to(peer)?;
+            let path = sync_dir.join(format!("{self_key}-to-{peer}.sealed"));
+            let tmp = path.with_extension("sealed.tmp");
+            std::fs::write(&tmp, &sealed)?;
+            std::fs::rename(&tmp, &path)?;
+        }
+
+        let mut imported = 0;
+        let suffix = format!("-to-{self_key}.sealed");
+        let Ok(read_dir) = std::fs::read_dir(sync_dir) else {
+            return Ok(0);
+        };
+        for entry in read_dir.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(&suffix) {
+                continue;
+            }
+            let path = entry.path();
+            if let Ok(sealed) = std::fs::read_to_string(&path) {
+                if self.import_sealed(sealed.trim()).is_ok() {
+                    imported += 1;
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
         Ok(imported)
     }
 

@@ -159,6 +159,33 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing sealed"))
     }
 
+    /// 保险库状态（版本/条数/设备公钥/已配对 peers）。
+    pub fn vault_status(&mut self) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"vault-status"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply)
+    }
+
+    /// 已配对设备公钥列表。
+    pub fn peers(&mut self) -> std::io::Result<Vec<String>> {
+        let reply = self.call(json!({"cmd":"peers"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["peers"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect())
+    }
+
+    /// 轮换本地主密钥，返回新版本号。
+    pub fn vault_rotate(&mut self) -> std::io::Result<u64> {
+        let reply = self.call(json!({"cmd":"vault-rotate"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["version"].as_u64().unwrap_or(0))
+    }
+
     /// 导入其它设备密文，返回条数。
     pub fn vault_import(&mut self, sealed: &str) -> std::io::Result<u64> {
         let reply = self.call(json!({"cmd":"vault-import","sealed":sealed}))?;

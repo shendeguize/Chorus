@@ -22,6 +22,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut http: Option<String> = None;
     let mut ws: Option<String> = None;
     let mut plugin_pubkeys: Vec<String> = Vec::new();
+    let mut sync_dir: Option<PathBuf> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -31,6 +32,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--token" => bootstrap_token = Some(args.next().ok_or("--token 需要参数")?),
             "--http" => http = Some(args.next().ok_or("--http 需要参数")?),
             "--ws" => ws = Some(args.next().ok_or("--ws 需要参数")?),
+            "--sync-dir" => {
+                sync_dir = Some(PathBuf::from(args.next().ok_or("--sync-dir 需要参数")?))
+            }
             "--plugin-pubkey" => {
                 plugin_pubkeys.push(args.next().ok_or("--plugin-pubkey 需要参数")?)
             }
@@ -69,6 +73,21 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &verifying_keys,
     ));
     let secrets = Arc::new(Secrets::open(&data_dir)?);
+    if let Some(dir) = sync_dir {
+        // 共享目录自动同步：定期把保险库导出给已配对设备，并导入发给自己的密文
+        let secrets = Arc::clone(&secrets);
+        let interval_ms = std::env::var("CHORUS_SYNC_INTERVAL_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| *v >= 100)
+            .unwrap_or(2000);
+        std::thread::spawn(move || {
+            loop {
+                let _ = secrets.sync_once(&dir);
+                std::thread::sleep(std::time::Duration::from_millis(interval_ms));
+            }
+        });
+    }
     if let Some(token) = &bootstrap_token {
         auth.add(token)?;
     }
@@ -378,6 +397,21 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "vault-status" => {
+            let (version, count) = secrets.status().unwrap_or((0, 0));
+            Outcome::Reply(json!({
+                "ok": true,
+                "version": version,
+                "count": count,
+                "pubkey": secrets.device_public_key(),
+                "peers": secrets.peers(),
+            }))
+        }
+        "peers" => Outcome::Reply(json!({"ok": true, "peers": secrets.peers()})),
+        "vault-rotate" => Outcome::Reply(match secrets.rotate() {
+            Ok(version) => json!({"ok": true, "version": version}),
+            Err(err) => json!({"ok": false, "error": err.to_string()}),
+        }),
         "pair-initiate" => {
             let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
             Outcome::Reply(match secrets.pair_initiate(peer) {
