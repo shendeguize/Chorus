@@ -195,7 +195,20 @@ impl DaemonClient {
 
     /// 发起配对：返回（配对 id, 短码）。
     pub fn pair_initiate(&mut self, peer: &str) -> std::io::Result<(String, String)> {
-        let reply = self.call(json!({"cmd":"pair-initiate","peer":peer}))?;
+        self.pair_initiate_with_addr(peer, None)
+    }
+
+    /// 发起配对并记录对端地址（用于网络自动同步）。
+    pub fn pair_initiate_with_addr(
+        &mut self,
+        peer: &str,
+        addr: Option<&str>,
+    ) -> std::io::Result<(String, String)> {
+        let mut request = json!({"cmd":"pair-initiate","peer":peer});
+        if let Some(addr) = addr {
+            request["addr"] = json!(addr);
+        }
+        let reply = self.call(request)?;
         ensure_ok(&reply)?;
         Ok((
             reply["id"].as_str().unwrap_or_default().to_string(),

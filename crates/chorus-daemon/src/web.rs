@@ -13,8 +13,8 @@ use crate::auth::Auth;
 use crate::plugins::PluginManager;
 use crate::secrets::Secrets;
 
-/// 处理一个 HTTP 连接：`/` 返回页面，其余 404。
-pub fn handle_http(mut stream: TcpStream, ws_url: String) {
+/// 处理一个 HTTP 连接：`/` 返回页面，`POST /sync/<pubkey>` 接收加密快照，其余 404。
+pub fn handle_http(mut stream: TcpStream, ws_url: String, secrets: Arc<Secrets>) {
     // 读满 HTTP 请求头（可能分片到达），避免带着未读字节关闭连接导致 RST
     let mut request = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -30,12 +30,63 @@ pub fn handle_http(mut stream: TcpStream, ws_url: String) {
             Err(_) => return,
         }
     }
-    let request = String::from_utf8_lossy(&request);
-    let path = request
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("/");
+    let header_end = request
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|index| index + 4);
+    let header =
+        String::from_utf8_lossy(&request[..header_end.unwrap_or(request.len())]).into_owned();
+    let mut lines = header.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let path = parts.next().unwrap_or("/");
+    let content_length: usize = lines
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if name.eq_ignore_ascii_case("content-length") {
+                value.trim().parse().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+    let mut body = request[header_end.unwrap_or(request.len())..].to_vec();
+    if content_length > 8 * 1024 * 1024 {
+        let _ = stream.write_all(
+            b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let _ = stream.flush();
+        return;
+    }
+    while body.len() < content_length {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(_) => break,
+        }
+    }
+    body.truncate(content_length);
+
+    if method == "POST" && path.starts_with("/sync/") {
+        let sealed = String::from_utf8_lossy(&body).trim().to_string();
+        let reply = match secrets.import_sealed(&sealed) {
+            Ok(imported) => format!("{{\"ok\":true,\"imported\":{imported}}}"),
+            Err(err) => format!(
+                "{{\"ok\":false,\"error\":{}}}",
+                serde_json::json!(err.to_string())
+            ),
+        };
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            reply.len(),
+            reply
+        );
+        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.flush();
+        return;
+    }
+
     if path == "/" || path.starts_with("/?") {
         let body = INDEX_HTML.replace("__WS_URL__", &ws_url);
         let response = format!(

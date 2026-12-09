@@ -1,6 +1,6 @@
 //! daemon 侧凭据服务：保险库 + 本机设备身份（E2EE 同步的宿主侧）。
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -19,6 +19,8 @@ pub struct PendingPairing {
     pub confirmed: bool,
     /// 确认后待发送给对端的密文。
     pub sealed_for_peer: Option<String>,
+    /// 对端网络地址（`host:port`，用于自动网络同步）。
+    pub addr: Option<String>,
 }
 
 /// daemon 持有的凭据状态（跨连接共享）。
@@ -27,7 +29,7 @@ pub struct Secrets {
     identity: DeviceIdentity,
     pairings: Mutex<HashMap<String, PendingPairing>>,
     dir: PathBuf,
-    peers: Mutex<BTreeSet<String>>,
+    peers: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 impl Secrets {
@@ -36,7 +38,9 @@ impl Secrets {
         let dir = data_dir.join("vault");
         let peers = std::fs::read_to_string(dir.join("peers.json"))
             .ok()
-            .and_then(|raw| serde_json::from_str::<BTreeSet<String>>(&raw).ok())
+            .and_then(|raw| {
+                serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw).ok()
+            })
             .unwrap_or_default();
         Ok(Self {
             vault: Mutex::new(Vault::open(&dir)?),
@@ -97,7 +101,11 @@ impl Secrets {
     }
 
     /// 发起配对：生成配对 id 与短码（等待用户带外比对后确认）。
-    pub fn pair_initiate(&self, peer: &str) -> Result<PendingPairing, SecretsError> {
+    pub fn pair_initiate(
+        &self,
+        peer: &str,
+        addr: Option<&str>,
+    ) -> Result<PendingPairing, SecretsError> {
         let code = self.pairing_code(peer)?;
         let id = random_id()?;
         let pending = PendingPairing {
@@ -106,6 +114,7 @@ impl Secrets {
             code,
             confirmed: false,
             sealed_for_peer: None,
+            addr: addr.map(str::to_string),
         };
         self.pairings
             .lock()
@@ -146,11 +155,13 @@ impl Secrets {
         }
         let peer = {
             let pairings = self.pairings.lock().map_err(|_| SecretsError::Rng)?;
-            pairings.get(id).map(|pending| pending.peer.clone())
+            pairings
+                .get(id)
+                .map(|pending| (pending.peer.clone(), pending.addr.clone()))
         };
         let imported = self.import_sealed(sealed_from_peer)?;
-        if let Some(peer) = peer {
-            self.add_peer(&peer);
+        if let Some((peer, addr)) = peer {
+            self.add_peer(&peer, addr.as_deref());
         }
         self.pairings
             .lock()
@@ -163,17 +174,62 @@ impl Secrets {
     pub fn peers(&self) -> Vec<String> {
         self.peers
             .lock()
-            .map(|peers| peers.iter().cloned().collect())
+            .map(|peers| peers.keys().cloned().collect())
             .unwrap_or_default()
     }
 
-    /// 记录已配对设备（持久化到 peers.json）。
-    pub fn add_peer(&self, peer: &str) {
+    /// 已配对设备 + 地址。
+    pub fn peers_with_addr(&self) -> Vec<(String, String)> {
+        self.peers
+            .lock()
+            .map(|peers| peers.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default()
+    }
+
+    /// 记录已配对设备（持久化到 peers.json；addr 可为空）。
+    pub fn add_peer(&self, peer: &str, addr: Option<&str>) {
         if let Ok(mut peers) = self.peers.lock() {
-            peers.insert(peer.to_string());
+            let entry = peers.entry(peer.to_string()).or_insert_with(String::new);
+            if let Some(addr) = addr
+                && !addr.is_empty()
+            {
+                *entry = addr.to_string();
+            }
             if let Ok(raw) = serde_json::to_string_pretty(&*peers) {
                 let _ = std::fs::write(self.dir.join("peers.json"), raw);
             }
+        }
+    }
+
+    /// 向对端推送一次加密快照（HTTP POST /sync/<self-pubkey>）。
+    pub fn push_sync(&self, peer: &str, addr: &str) -> Result<(), SecretsError> {
+        let sealed = self.export_to(peer)?;
+        let self_key = self.device_public_key();
+        let path = format!("/sync/{self_key}");
+        let body = sealed.as_bytes();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        use std::io::{Read as _, Write as _};
+        let mut stream = std::net::TcpStream::connect(addr)
+            .map_err(|e| SecretsError::BadPayload(e.to_string()))?;
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .ok();
+        stream
+            .write_all(request.as_bytes())
+            .and_then(|()| stream.write_all(body))
+            .map_err(|e| SecretsError::BadPayload(e.to_string()))?;
+        let mut response = String::new();
+        let _ = stream.read_to_string(&mut response);
+        if response.contains("\"ok\":true") {
+            Ok(())
+        } else {
+            Err(SecretsError::BadPayload(format!(
+                "对端未接受同步: {}",
+                response.lines().next().unwrap_or("")
+            )))
         }
     }
 
@@ -239,6 +295,7 @@ impl Secrets {
                 code: p.code.clone(),
                 confirmed: p.confirmed,
                 sealed_for_peer: None,
+                addr: p.addr.clone(),
             }))
     }
 }

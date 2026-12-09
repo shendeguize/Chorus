@@ -73,6 +73,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &verifying_keys,
     ));
     let secrets = Arc::new(Secrets::open(&data_dir)?);
+    if let Ok(interval_ms) = std::env::var("CHORUS_NET_SYNC_INTERVAL_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| *v >= 100)
+        .ok_or(())
+    {
+        // 网络同步：定期把保险库密文 POST 给配置了地址的已配对设备
+        let secrets = Arc::clone(&secrets);
+        std::thread::spawn(move || {
+            loop {
+                for (peer, addr) in secrets.peers_with_addr() {
+                    if addr.is_empty() {
+                        continue;
+                    }
+                    let _ = secrets.push_sync(&peer, &addr);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(interval_ms));
+            }
+        });
+    }
     if let Some(dir) = sync_dir {
         // 共享目录自动同步：定期把保险库导出给已配对设备，并导入发给自己的密文
         let secrets = Arc::clone(&secrets);
@@ -205,12 +225,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = writeln!(stdout, "READY http://{local}/");
         let _ = stdout.flush();
         let ws_url = ws_url.clone();
+        let secrets_http = Arc::clone(&secrets);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
                         let ws_url = ws_url.clone();
-                        std::thread::spawn(move || crate::web::handle_http(stream, ws_url));
+                        let secrets = Arc::clone(&secrets_http);
+                        std::thread::spawn(move || {
+                            crate::web::handle_http(stream, ws_url, secrets)
+                        });
                     }
                     Err(err) => eprintln!("http accept error: {err}"),
                 }
@@ -414,7 +438,8 @@ pub(crate) fn execute(
         }),
         "pair-initiate" => {
             let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
-            Outcome::Reply(match secrets.pair_initiate(peer) {
+            let addr = request.get("addr").and_then(Value::as_str);
+            Outcome::Reply(match secrets.pair_initiate(peer, addr) {
                 Ok(pending) => {
                     json!({"ok": true, "id": pending.id, "code": pending.code, "peer": pending.peer})
                 }

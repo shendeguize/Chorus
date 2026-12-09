@@ -239,7 +239,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "pair-init" => {
             let peer = flag(cmd_args, "--peer").ok_or("pair-init 需要 --peer <pubkey>")?;
-            let (id, code) = client.pair_initiate(&peer)?;
+            let addr = flag(cmd_args, "--addr");
+            let (id, code) = client.pair_initiate_with_addr(&peer, addr.as_deref())?;
             println!("id={id}");
             println!("code={code}");
         }
@@ -439,7 +440,7 @@ fn print_help() {
          vault-set/get/list --dir d   本地凭据保险库\n  \
          vault-status/rotate, peers   daemon 凭据状态/轮换/已配对设备\n  \
          device-keygen --dir d        设备密钥（E2EE 交换）\n  \
-         pair-init/confirm/complete/status 设备配对（SAS 确认 + 凭据交换）\n  \
+         pair-init --peer p [--addr h:p] 设备配对（SAS 确认 + 凭据交换 + 网络同步地址）\n  \
          vault-export --dir d --to p  导出加密凭据给设备\n  \
          vault-import --dir d --sealed h 导入设备密文\n  \
          plugins | plugin-run <id> | audit [--limit N]\n  \

@@ -361,3 +361,52 @@ fn ws_binary_frames_stream_events() {
     assert!(found, "应在二进制帧中收到 frames-marker");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn http_sync_endpoint_imports_sealed_bundle() {
+    let dir = tmp("httpsync");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let daemon = Daemon::start(&dir);
+
+    // 通过 WS 拿到 daemon 设备公钥
+    let (mut ws, _) = open_ws(&daemon.ws);
+    send_json(&mut ws, json!({"cmd":"hello","token":"web-token"}));
+    assert_eq!(recv_json(&mut ws)["authenticated"], true);
+    send_json(&mut ws, json!({"cmd":"device-pubkey"}));
+    let pubkey = recv_json(&mut ws)["pubkey"]
+        .as_str()
+        .expect("pubkey")
+        .to_string();
+    drop(ws);
+
+    // 对端设备把凭据封给 daemon 公钥，POST 到 /sync/<pubkey>
+    let peer_dir = tmp("httpsync-peer");
+    let peer = chorus_secrets::DeviceIdentity::load_or_create(&peer_dir).expect("peer");
+    assert!(!peer.public_key_hex().is_empty());
+    let mut entries = std::collections::BTreeMap::new();
+    entries.insert("http.key".to_string(), "sk-http".to_string());
+    let payload = serde_json::to_vec(&entries).expect("payload");
+    let sealed = chorus_secrets::seal_to(&pubkey, &payload).expect("seal");
+    let body = sealed.as_bytes();
+    let mut stream = TcpStream::connect(daemon.http.split('/').next().unwrap_or(&daemon.http))
+        .expect("connect http");
+    write!(
+        stream,
+        "POST /sync/{pubkey} HTTP/1.1\r\nHost: chorus\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .expect("send headers");
+    stream.write_all(body).expect("send body");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    assert!(response.contains("\"ok\":true"), "response={response}");
+
+    // 凭据已导入
+    let (mut ws, _) = open_ws(&daemon.ws);
+    send_json(&mut ws, json!({"cmd":"hello","token":"web-token"}));
+    recv_json(&mut ws);
+    send_json(&mut ws, json!({"cmd":"vault-get","name":"http.key"}));
+    assert_eq!(recv_json(&mut ws)["value"], "sk-http");
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(peer_dir).ok();
+}
