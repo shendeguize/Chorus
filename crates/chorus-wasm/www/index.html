@@ -10,6 +10,7 @@
   <input id="input" placeholder="发送到会话"><button id="send">发送</button>
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
+<div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -247,6 +248,15 @@ window.s7_plugin_run = (id) => {
 };
 window.s7_plugins_text = () => read(instance.exports.plugins_text_ptr(), instance.exports.plugins_text_len());
 window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), instance.exports.plugin_result_len());
+window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), instance.exports.sessions_text_len());
+window.s7_sessions_refresh = () => { instance.exports.sessions_refresh(); return true; };
+window.s7_resume = (id) => {
+  const bytes = encoder.encode(id);
+  const ptr = writeInto(bytes);
+  instance.exports.resume_session(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
 window.s7_refresh_identity = () => {
   instance.exports.refresh_identity();
   return true;
@@ -287,6 +297,7 @@ window.s7_imported = () => instance.exports.imported_count();
 
 let identityRequested = false;
 let syncRequested = false;
+let sessionsRequested = false;
 window.s7_select_last = () => {
   const count = instance.exports.session_count();
   return count > 0 ? window.s7_select(count - 1) : false;
@@ -328,6 +339,30 @@ setInterval(() => {
   if (instance.exports.authenticated() === 1 && !syncRequested) {
     syncRequested = true;
     window.s7_sync_refresh();
+  }
+  if (instance.exports.authenticated() === 1 && !sessionsRequested) {
+    sessionsRequested = true;
+    window.s7_sessions_refresh();
+  }
+  const sessionsText = window.s7_sessions_text ? window.s7_sessions_text() : "";
+  if (sessionsText) {
+    const box = document.getElementById("session-list");
+    if (box.dataset.rendered !== sessionsText) {
+      box.dataset.rendered = sessionsText;
+      box.innerHTML = "";
+      for (const line of sessionsText.split("\n")) {
+        const [id, agent, state] = line.split("|");
+        const row = document.createElement("div");
+        row.textContent = `${id} · ${agent} · ${state} `;
+        if (state === "interrupted") {
+          const button = document.createElement("button");
+          button.textContent = "恢复";
+          button.onclick = () => window.s7_resume(id);
+          row.appendChild(button);
+        }
+        box.appendChild(row);
+      }
+    }
   }
   const pubkey = window.s7_pubkey ? window.s7_pubkey() : "";
   if (pubkey) document.getElementById("wasm-pubkey").textContent = pubkey;

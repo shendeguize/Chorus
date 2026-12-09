@@ -40,6 +40,8 @@ mod wasm_impl {
     static mut SEALED_FOR_PEER: String = String::new();
     static mut VAULT_NAMES: String = String::new();
     static mut IMPORTED: usize = 0;
+    static mut SESSIONS_TEXT: String = String::new();
+    static mut PENDING_SELECT: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -78,6 +80,8 @@ mod wasm_impl {
             AUTHED = false;
             SESSION_COUNT = 0;
             SESSION_IDS.clear();
+            SESSIONS_TEXT.clear();
+            PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
             REQUEST_CTRL = false;
@@ -329,6 +333,32 @@ mod wasm_impl {
         unsafe { IMPORTED }
     }
 
+    /// 刷新会话列表。
+    #[no_mangle]
+    pub extern "C" fn sessions_refresh() {
+        send("{\"cmd\":\"list\"}", CTRL);
+    }
+
+    /// 恢复中断会话（daemon `resume`）。
+    #[no_mangle]
+    pub extern "C" fn resume_session(id_ptr: *const u8, id_len: usize) {
+        let id = unsafe { std::slice::from_raw_parts(id_ptr, id_len) };
+        let request = json!({"cmd":"resume","session":String::from_utf8_lossy(id)}).to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+    }
+
+    /// 会话列表文本（`id|agent|state` 每行一条）。
+    #[no_mangle]
+    pub extern "C" fn sessions_text_ptr() -> *const u8 {
+        unsafe { SESSIONS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn sessions_text_len() -> usize {
+        unsafe { SESSIONS_TEXT.len() }
+    }
+
     /// 刷新插件列表。
     #[no_mangle]
     pub extern "C" fn plugins_refresh() {
@@ -539,6 +569,9 @@ mod wasm_impl {
             }
             if let Some(session) = value.get("session").and_then(Value::as_str) {
                 unsafe { LAST_SESSION = session.to_string() };
+                if value.get("resumed_from").is_some() {
+                    unsafe { PENDING_SELECT = session.to_string() };
+                }
                 send("{\"cmd\":\"list\"}", CTRL);
             }
             if value.get("ok").and_then(Value::as_bool) == Some(false) {
@@ -557,9 +590,47 @@ mod wasm_impl {
                     .iter()
                     .filter_map(|s| s.get("id").and_then(Value::as_str).map(str::to_string))
                     .collect();
+                let rows_text = sessions
+                    .iter()
+                    .map(|row| {
+                        let id = row.get("id").and_then(Value::as_str).unwrap_or("?");
+                        let agent = row.get("agent").and_then(Value::as_str).unwrap_or("?");
+                        let state = if row
+                            .get("interrupted")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                        {
+                            "interrupted"
+                        } else if row.get("exit_code").and_then(Value::as_i64).is_some() {
+                            "exit"
+                        } else {
+                            "running"
+                        };
+                        let exit = row.get("exit_code").and_then(Value::as_i64);
+                        match (state, exit) {
+                            ("exit", Some(code)) => format!("{id}|{agent}|exit={code}"),
+                            _ => format!("{id}|{agent}|{state}"),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 unsafe {
                     SESSION_COUNT = ids.len();
                     SESSION_IDS = ids;
+                    SESSIONS_TEXT = rows_text;
+                }
+                let pending = unsafe { PENDING_SELECT.clone() };
+                if !pending.is_empty() {
+                    if let Some(position) =
+                        unsafe { SESSION_IDS.iter().position(|id| *id == pending) }
+                    {
+                        unsafe {
+                            CURRENT = position;
+                            CURRENT_ID = pending.clone();
+                            REQUEST_EVENT = true;
+                            PENDING_SELECT.clear();
+                        }
+                    }
                 }
                 let current = unsafe { CURRENT };
                 let wanted = unsafe { CURRENT_ID.clone() };
