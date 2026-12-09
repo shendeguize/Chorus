@@ -73,6 +73,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-vault-sync-network.sh
   echo "==> e2e: vault sync replay protection"
   ./scripts/e2e-vault-sync-replay.sh
+  echo "==> e2e: vault merge (last-write-wins)"
+  ./scripts/e2e-vault-merge.sh
   echo "==> e2e: tui pairing panel"
   ./scripts/e2e-tui-pairing.sh
   echo "==> e2e: tui plugins panel"
