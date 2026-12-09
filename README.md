@@ -12,7 +12,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
-> 状态：v0（M2 起步）。事件日志（批量落盘 + 崩溃恢复）、会话管理、daemon 控制面（Unix + TCP，强制配对鉴权）、客户端、ratatui TUI、插件宿主（capability manifest + WASM 沙箱）已落地；真实 `claude` CLI 已在 PTY 中启动并做前置提示引导。S1（GPUI）受本机 Metal 工具链阻塞，Slint 回退已验证。见 [验证日志](docs/plan/verification-log.md)。
+> 状态：v0（M2 进行中）。事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、daemon 控制面（Unix + TCP，强制配对鉴权）、客户端、ratatui TUI、插件宿主（capability manifest + WASM 沙箱）已落地；真实 `claude` CLI 有脚本化 E2E 验证。S1（GPUI）受本机 Metal 工具链阻塞，Slint 回退已验证。见 [验证日志](docs/plan/verification-log.md)。
 
 ## 架构
 

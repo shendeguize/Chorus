@@ -19,3 +19,10 @@
 ## 备选方案
 
 CRDT 多端对等（单写者场景无收益、调试成本高）；客户端持有权威状态（多端冲突不可解）。
+
+## 实现进展（2026-12-10）
+
+- 日志：分段 CBOR 帧、批量 flush、退出先 fsync、崩溃容忍半帧。
+- 截断/快照：`EventLog::compact(session, keep_bytes)` 保留首部元信息 + 尾部约 keep_bytes，
+  插入 `LogTruncated` 事件（序号取丢弃段最后一条，回放单调）；`SessionManager` 每 256 个 PTY 分片检查体积并按阈值自动压缩。
+- 待办：把「输出快照」做成可渲染的 UI 状态（当前尾部原始 chunk 已足够 TUI 恢复近期输出）。

@@ -159,6 +159,22 @@
 - 交叉编译：daemon/plugin-host 依赖 wasmtime，交叉需要目标 C 工具链；cross-check 拆成「无 wasm 依赖（四目标）」+「含 wasm 依赖（darwin/windows）」两组
 - 结论：插件从「库」变成「daemon 可装载、可观测、可执行」的能力单元；插件故障被隔离在单插件内
 
+## V-2026-12-10-21 · 日志压缩（ADR-0009 快照切面）
+
+- 命令：`cargo test -p chorus-core`
+- 结果：
+  - 单测：1000 条 512B 事件（~500KB）压缩到 32KB 尾部后**体积减半以上**；回放序列为 `SessionCreated, AgentSpawned, LogTruncated(dropped_through), 尾部…`，序号单调；`replay(from_seq=last)` 仍可断点续传；小日志压缩为 no-op
+  - 集成：真实 PTY 会话输出 20000 行、阈值 32KB/保留 8KB，退出后 `replay(0)` 含 `LogTruncated` 且记录数 < 20000、文件 < 512KB
+- 语义：压缩后历史不完整（客户端看到 `LogTruncated` 应视为需要重拉状态）；首部元信息（created/spawned）与尾部保留
+- 结论：ADR-0009 的「日志 + 快照/截断」两半都有实现；长会话不再无限增长
+
+## V-2026-12-10-22 · 真实 Claude 会话 E2E（脚本化）
+
+- 命令：`./scripts/e2e-real-agent.sh`（未安装 claude 时 SKIP）
+- 结果：PASS；daemon 创建 `claude` PTY 会话，14–25s 内捕获到信任确认界面（`Accessing workspace` + `trust this folder`），随后终止，未发送 prompt、未消耗额度
+- **顺带修复真实 bug**：此前 `kill` 会在 node 启动的 CLI 上卡死（`child.wait()` 无界等待）→ 改为 SIGKILL 后**最多收尸 2s** 的轮询，控制面不再被挂死；修复后探针 exit=0
+- 结论：真实 agent CLI 的「适配器 → PTY → 事件流 → 客户端 → 终止」全链路可脚本化验证
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

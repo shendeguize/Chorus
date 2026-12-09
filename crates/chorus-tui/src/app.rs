@@ -78,6 +78,12 @@ impl App {
             Event::AgentSpawned { agent, pid, .. } => {
                 self.status = format!("agent={agent} pid={pid}");
             }
+            Event::LogTruncated {
+                dropped_through_seq,
+                ..
+            } => {
+                self.status = format!("历史日志已压缩（丢弃到 seq {dropped_through_seq}）");
+            }
             _ => {}
         }
     }
