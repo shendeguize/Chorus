@@ -1,54 +1,106 @@
-//! Unix socket NDJSON 控制面实现。
+//! 控制面实现：Unix socket 与 TCP 双传输，NDJSON 命令协议。
+//!
+//! 每条连接一个线程；`subscribe` 会把该连接**独占**用于事件推送（客户端应另开连接发命令）。
 
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use chorus_core::{CoreError, SessionManager};
 use chorus_host::PtySpawn;
 use serde_json::{Value, json};
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut socket = PathBuf::from("/tmp/chorus.sock");
+    let mut socket: Option<PathBuf> = None;
+    let mut tcp: Option<String> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--socket" => socket = PathBuf::from(args.next().ok_or("--socket 需要参数")?),
+            "--socket" => socket = Some(PathBuf::from(args.next().ok_or("--socket 需要参数")?)),
+            "--tcp" => tcp = Some(args.next().ok_or("--tcp 需要参数")?),
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
             other => return Err(format!("未知参数: {other}").into()),
         }
     }
+    if socket.is_none() && tcp.is_none() {
+        return Err("至少需要 --socket 或 --tcp 之一".into());
+    }
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
-    if socket.exists() {
-        std::fs::remove_file(&socket)?;
-    }
-    let listener = UnixListener::bind(&socket)?;
-    println!("READY {}", socket.display());
-    std::io::stdout().flush()?;
+    let mut threads = Vec::new();
 
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let manager = Arc::clone(&manager);
-                std::thread::spawn(move || {
-                    if let Err(err) = handle(stream, manager) {
-                        eprintln!("connection error: {err}");
-                    }
-                });
-            }
-            Err(err) => eprintln!("accept error: {err}"),
+    if let Some(path) = socket {
+        if path.exists() {
+            std::fs::remove_file(&path)?;
         }
+        let listener = std::os::unix::net::UnixListener::bind(&path)?;
+        println!("READY {}", path.display());
+        std::io::stdout().flush()?;
+        let manager = Arc::clone(&manager);
+        threads.push(std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        let manager = Arc::clone(&manager);
+                        std::thread::spawn(move || handle(stream, manager));
+                    }
+                    Err(err) => eprintln!("unix accept error: {err}"),
+                }
+            }
+        }));
+    }
+
+    if let Some(addr) = tcp {
+        let listener = TcpListener::bind(&addr)?;
+        let local = listener.local_addr()?;
+        println!("READY {}", local);
+        std::io::stdout().flush()?;
+        let manager = Arc::clone(&manager);
+        threads.push(std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        stream.set_nodelay(true).ok();
+                        let manager = Arc::clone(&manager);
+                        std::thread::spawn(move || handle(stream, manager));
+                    }
+                    Err(err) => eprintln!("tcp accept error: {err}"),
+                }
+            }
+        }));
+    }
+
+    for thread in threads {
+        let _ = thread.join();
     }
     Ok(())
 }
 
-fn write_line(writer: &Arc<Mutex<UnixStream>>, value: &Value) -> std::io::Result<()> {
-    let mut stream = writer
-        .lock()
-        .map_err(|_| std::io::Error::other("writer poisoned"))?;
+fn read_line<S: Read>(stream: &mut S, buf: &mut Vec<u8>) -> std::io::Result<Option<String>> {
+    loop {
+        let mut byte = [0u8; 1];
+        match stream.read(&mut byte) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {
+                if byte[0] == b'\n' {
+                    let line = String::from_utf8_lossy(buf).into_owned();
+                    buf.clear();
+                    return Ok(Some(line));
+                }
+                buf.push(byte[0]);
+                if buf.len() > 8 * 1024 * 1024 {
+                    return Err(std::io::Error::other("line too long"));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn send<S: Write>(stream: &mut S, value: &Value) -> std::io::Result<()> {
     writeln!(stream, "{value}")?;
     stream.flush()
 }
@@ -57,12 +109,13 @@ fn error_json(err: &CoreError) -> Value {
     json!({"ok": false, "error": err.to_string()})
 }
 
-fn handle(stream: UnixStream, manager: Arc<SessionManager>) -> std::io::Result<()> {
-    let reader = BufReader::new(stream.try_clone()?);
-    let writer = Arc::new(Mutex::new(stream));
-
-    for line in reader.lines() {
-        let line = line?;
+fn handle<S: Read + Write + Send + 'static>(mut stream: S, manager: Arc<SessionManager>) {
+    let mut buf = Vec::new();
+    loop {
+        let line = match read_line(&mut stream, &mut buf) {
+            Ok(Some(line)) => line,
+            _ => return,
+        };
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -70,16 +123,20 @@ fn handle(stream: UnixStream, manager: Arc<SessionManager>) -> std::io::Result<(
         let request: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(err) => {
-                write_line(
-                    &writer,
+                let _ = send(
+                    &mut stream,
                     &json!({"ok": false, "error": format!("bad json: {err}")}),
-                )?;
+                );
                 continue;
             }
         };
         let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
         match cmd {
-            "ping" => write_line(&writer, &json!({"ok": true}))?,
+            "ping" => {
+                if send(&mut stream, &json!({"ok": true})).is_err() {
+                    return;
+                }
+            }
             "create" => {
                 let program = request
                     .get("program")
@@ -108,9 +165,12 @@ fn handle(stream: UnixStream, manager: Arc<SessionManager>) -> std::io::Result<(
                     .get("cwd")
                     .and_then(Value::as_str)
                     .map(PathBuf::from);
-                match manager.create(spec, agent, workspace) {
-                    Ok(id) => write_line(&writer, &json!({"ok": true, "session": id}))?,
-                    Err(err) => write_line(&writer, &error_json(&err))?,
+                let reply = match manager.create(spec, agent, workspace) {
+                    Ok(id) => json!({"ok": true, "session": id}),
+                    Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
                 }
             }
             "subscribe" => {
@@ -122,63 +182,88 @@ fn handle(stream: UnixStream, manager: Arc<SessionManager>) -> std::io::Result<(
                             .into_iter()
                             .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
                             .collect();
-                        write_line(&writer, &json!({"ok": true, "replay": replay}))?;
-                        // 事件流放到独立线程，避免阻塞同一连接上的后续命令
-                        let stream_writer = Arc::clone(&writer);
+                        if send(&mut stream, &json!({"ok": true, "replay": replay})).is_err() {
+                            return;
+                        }
+                        // 订阅连接独占：只推送事件，不再处理命令
                         std::thread::spawn(move || {
                             for record in rx {
                                 let payload = json!({"type": "event", "record": record});
-                                if write_line(&stream_writer, &payload).is_err() {
+                                if send(&mut stream, &payload).is_err() {
                                     break;
                                 }
                             }
                         });
+                        return;
                     }
-                    Err(err) => write_line(&writer, &error_json(&err))?,
+                    Err(err) => {
+                        if send(&mut stream, &error_json(&err)).is_err() {
+                            return;
+                        }
+                    }
                 }
             }
             "input" => {
                 let session = request.get("session").and_then(Value::as_str).unwrap_or("");
                 let data = request.get("data").and_then(Value::as_str).unwrap_or("");
-                match manager.write(session, data.as_bytes()) {
-                    Ok(()) => write_line(&writer, &json!({"ok": true}))?,
-                    Err(err) => write_line(&writer, &error_json(&err))?,
+                let reply = match manager.write(session, data.as_bytes()) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
                 }
             }
             "resize" => {
                 let session = request.get("session").and_then(Value::as_str).unwrap_or("");
                 let rows = request.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
                 let cols = request.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
-                match manager.resize(session, rows, cols) {
-                    Ok(()) => write_line(&writer, &json!({"ok": true}))?,
-                    Err(err) => write_line(&writer, &error_json(&err))?,
+                let reply = match manager.resize(session, rows, cols) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
                 }
             }
             "kill" => {
                 let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-                match manager.terminate(session) {
-                    Ok(()) => write_line(&writer, &json!({"ok": true}))?,
-                    Err(err) => write_line(&writer, &error_json(&err))?,
+                let reply = match manager.terminate(session) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
                 }
             }
-            "list" => match manager.list() {
-                Ok(sessions) => {
-                    let list: Vec<Value> = sessions
-                        .into_iter()
-                        .map(|s| {
-                            json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
-                                   "pid": s.pid, "exit_code": s.exit_code})
-                        })
-                        .collect();
-                    write_line(&writer, &json!({"ok": true, "sessions": list}))?;
+            "list" => {
+                let reply = match manager.list() {
+                    Ok(sessions) => {
+                        let list: Vec<Value> = sessions
+                            .into_iter()
+                            .map(|s| {
+                                json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
+                                       "pid": s.pid, "exit_code": s.exit_code})
+                            })
+                            .collect();
+                        json!({"ok": true, "sessions": list})
+                    }
+                    Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
                 }
-                Err(err) => write_line(&writer, &error_json(&err))?,
-            },
-            other => write_line(
-                &writer,
-                &json!({"ok": false, "error": format!("unknown cmd: {other}")}),
-            )?,
+            }
+            other => {
+                if send(
+                    &mut stream,
+                    &json!({"ok": false, "error": format!("unknown cmd: {other}")}),
+                )
+                .is_err()
+                {
+                    return;
+                }
+            }
         }
     }
-    Ok(())
 }

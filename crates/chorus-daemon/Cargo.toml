@@ -12,3 +12,6 @@ chorus-core = { path = "../chorus-core" }
 chorus-host = { path = "../chorus-host" }
 chorus-proto = { path = "../chorus-proto" }
 serde_json.workspace = true
+
+[dev-dependencies]
+chorus-client = { path = "../chorus-client" }
