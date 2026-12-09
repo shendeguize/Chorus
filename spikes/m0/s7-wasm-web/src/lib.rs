@@ -1,6 +1,6 @@
 //! S7：浏览器端 WASM 客户端原型（不依赖 wasm-bindgen，手写 JS 胶水）。
 //!
-//! wasm 侧负责：token、JSON 解析、状态机（hello → list → subscribe）、多会话切换；
+//! wasm 侧负责：token、JSON/二进制帧解析、状态机（hello → list → subscribe）、多会话切换；
 //! JS 侧负责：WebSocket 收发（控制/事件两条通道）、内存读写（alloc/dealloc）。
 //!
 //! 设计要点：daemon 的 subscribe 会把连接独占成推送流，因此控制与事件必须分通道；
@@ -246,6 +246,7 @@ pub extern "C" fn on_ws_message(ptr: *const u8, len: usize, channel: i32) {
             }
         }
     }
+    // 订阅回复里的 replay 依旧是 JSON（控制面），实时事件走二进制 v1 帧
     if let Some(replay) = value.get("replay").and_then(Value::as_array) {
         for record in replay {
             append_chunk(record);
@@ -261,6 +262,21 @@ pub extern "C" fn on_ws_message(ptr: *const u8, len: usize, channel: i32) {
     }
 }
 
+/// JS 收到二进制 WS 消息（chorus-proto v1 帧）后调用。
+#[no_mangle]
+pub extern "C" fn on_ws_binary(ptr: *const u8, len: usize) {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let Ok((record, _)) = chorus_proto::decode_record(bytes) else {
+        return;
+    };
+    if let chorus_proto::Event::PtyChunk { data, .. } = &record.event {
+        unsafe {
+            OUTPUT.push_str(&String::from_utf8_lossy(data));
+            EVENT_COUNT += 1;
+        }
+    }
+}
+
 fn current_session_id() -> Option<String> {
     let index = unsafe { CURRENT };
     let ids = unsafe { SESSION_IDS.clone() };
@@ -268,7 +284,8 @@ fn current_session_id() -> Option<String> {
 }
 
 fn send_hello(channel: i32) {
-    let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }}).to_string();
+    // frames=true：事件流用 chorus-proto 的二进制 v1 帧（与原生传输共用编解码）
+    let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }, "frames": true}).to_string();
     send(&hello, channel);
 }
 

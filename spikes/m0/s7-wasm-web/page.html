@@ -46,11 +46,19 @@ function openChannel(channel) {
     if (sockets[channel] === ws) sockets[channel] = null;
     if (instance) instance.exports.on_ws_closed(channel);
   };
+  ws.binaryType = "arraybuffer";
   ws.onmessage = (event) => {
-    const data = encoder.encode(event.data);
-    const p = writeInto(data);
-    instance.exports.on_ws_message(p, data.length, channel);
-    instance.exports.dealloc(p, data.length);
+    if (typeof event.data === "string") {
+      const data = encoder.encode(event.data);
+      const p = writeInto(data);
+      instance.exports.on_ws_message(p, data.length, channel);
+      instance.exports.dealloc(p, data.length);
+    } else {
+      const data = new Uint8Array(event.data);
+      const p = writeInto(data);
+      instance.exports.on_ws_binary(p, data.length);
+      instance.exports.dealloc(p, data.length);
+    }
   };
 }
 

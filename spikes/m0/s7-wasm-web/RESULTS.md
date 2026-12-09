@@ -27,6 +27,8 @@ CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=3 marker=true
   CDP-PASS script result="step-alpha,step-echo1,step-beta,step-echo2 | S7 sessions=2 current=1 ..."
   ```
   即：会话 0 收到 marker-alpha → 输入回显 → 切到会话 1 收到 marker-beta → 再输入回显。
+- 二进制帧（2026-12-10）：hello 声明 `frames: true`，事件流由 daemon 发 `chorus-proto` v1 帧，
+  wasm 侧用 `decode_record` 解出 `PtyChunk`（与原生传输共用编解码）；wasm 产物 ~357KB。
 - 自动重连（2026-12-10）：通道关闭时 wasm 置 `want_ctrl/want_event`，JS 轮询重建连接并重新认证；
   wasm 保存当前会话 id，重连后按 id 找回并重新订阅（replay），输出与输入能力自动恢复。
   验证：主动断开两条通道 → `reconnects=1`、`marker-alpha` 重新出现、重连后输入仍回显。

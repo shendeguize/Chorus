@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 serde_json = "1"
+chorus-proto = { path = "../../../crates/chorus-proto" }
 
 [profile.release]
 opt-level = "s"
