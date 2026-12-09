@@ -673,6 +673,18 @@
   - wasm 产物 243,114 bytes（门禁 280 KB）
 - 结论：WASM 壳与 Web 壳功能对齐；daemon 可直接托管前端资源
 
+## V-2026-12-10-72 · WASM 壳插件面板
+
+- wasm 新增：`plugins_refresh`、`plugin_run(id)`、`plugins_text_*`（`id|kind|status` 每行）、`plugin_result_*`
+- 页面：新增「刷新插件 / 运行插件」与结果展示
+- 验证 `./scripts/e2e-wasm-client.sh` 第三场景：daemon 带签名插件启动 →
+  浏览器刷新出 `good.net` → 运行返回 `result=200`
+  ```
+  CDP-PASS script result="step-plugins-list,step-plugin-run"
+  ```
+- wasm 产物 246,174 bytes（门禁 280 KB）
+- 结论：WASM 壳能力与 TUI/Web 壳对齐（会话/配对/凭据/插件）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
