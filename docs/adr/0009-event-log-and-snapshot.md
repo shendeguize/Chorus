@@ -26,3 +26,8 @@ CRDT 多端对等（单写者场景无收益、调试成本高）；客户端持
 - 截断/快照：`EventLog::compact(session, keep_bytes)` 保留首部元信息 + 尾部约 keep_bytes，
   插入 `LogTruncated` 事件（序号取丢弃段最后一条，回放单调）；`SessionManager` 每 256 个 PTY 分片检查体积并按阈值自动压缩。
 - 待办：把「输出快照」做成可渲染的 UI 状态（当前尾部原始 chunk 已足够 TUI 恢复近期输出）。
+
+## 实现进展补充（2026-12-10）
+
+- 新增 `SessionManager::snapshot(id, tail_bytes)`：返回 agent/workspace/pid/exit、`last_seq`、`truncated` 标记与最近输出；
+  daemon `snapshot` 命令与 CLI 已接入，压缩后的客户端可一次性恢复 UI 而不回放全部历史。

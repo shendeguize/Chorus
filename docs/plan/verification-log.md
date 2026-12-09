@@ -311,6 +311,22 @@
   - `e2e-web-browser.sh`：在 data dir 预置 `acme.net` wasm 插件，无头 Chrome DOM 断言出现 `acme.net`（插件面板真实渲染）
 - 结论：插件不再只是 daemon 内部能力，Web 壳能看到并触发
 
+## V-2026-12-10-38 · Web 插件执行闭环
+
+- 变更：页面支持 `?runplugin=<id>` 自动执行（无头浏览器可验证），结果显示在插件面板下方
+- 验证：`e2e-web-browser.sh` 预置 `acme.net` wasm 插件，Chrome DOM 断言 `插件返回: 200`
+- 结论：插件从「能看到」到「能在浏览器里点/自动执行并看到返回值」
+
+## V-2026-12-10-39 · 会话快照（压缩后的一次性恢复）
+
+- 变更：`SessionManager::snapshot(id, tail_bytes)` → 元信息（agent/workspace/pid/exit）+ `last_seq` + `truncated` + 最近输出；
+  daemon `snapshot` 命令、client `snapshot()`、CLI `snapshot <id>`
+- 验证：
+  - core：20000 行真实 PTY + 压缩阈值 → `truncated=true`、tail 非空且 ≤ 限制、`last_seq>0`（7/7 会话测试）
+  - web_e2e：WS `snapshot` 返回 id/tail/last_seq
+  - `e2e-cli.sh`：`cli snapshot` 输出含 `last_seq`
+- 结论：ADR-0009 的「日志压缩」有了配套的**状态恢复接口**（UI 不必回放全部历史）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
