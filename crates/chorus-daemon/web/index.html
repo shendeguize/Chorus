@@ -61,6 +61,7 @@
 </aside>
 <main>
   <div id="status">未连接</div>
+  <div id="pty-size" style="color:#888;font-size:11px"></div>
   <div id="info" style="color:#888;font-size:12px"></div>
   <div id="output">（输出）</div>
   <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
@@ -102,6 +103,8 @@ function applyEvent(record) {
     output += String.fromCharCode.apply(null, e.PtyChunk.data);
   } else if (e.SessionExited) {
     log("会话已退出 code=" + e.SessionExited.code);
+  } else if (e.SessionResized) {
+    $("pty-size").textContent = "PTY " + e.SessionResized.rows + "×" + e.SessionResized.cols;
   }
 }
 function openEventStream(id, from) {
@@ -120,12 +123,28 @@ function openEventStream(id, from) {
   events.onclose = () => { log("订阅连接断开，1s 后重连"); setTimeout(() => { if (session === id) subscribeSession(id); }, 1000); };
   log("订阅 " + id);
 }
+function ptySize() {
+  const box = $("output");
+  const width = Math.max(20, box.clientWidth || 800);
+  const height = Math.max(5, box.clientHeight || 400);
+  // 等宽字体约 7.2px/字符、行高约 17px
+  const cols = Math.max(20, Math.floor((width - 20) / 7.2));
+  const rows = Math.max(5, Math.floor((height - 20) / 17));
+  return { rows, cols };
+}
+function syncPtySize() {
+  if (!session) return;
+  const { rows, cols } = ptySize();
+  send({cmd: "resize", session, rows, cols});
+}
 function subscribeSession(id) {
   if (session && session !== id) outputs[session] = output;
   session = id; output = outputs[id] || ""; render();
   pendingSubscribe = id;
   // 先取快照：若日志被压缩则用尾部填屏，再从 last_seq+1 续订
   send({cmd: "snapshot", session: id, tail_bytes: 8192});
+  // 让远端 PTY 尺寸与页面输出区域一致（所有订阅者都能看到 SessionResized）
+  setTimeout(syncPtySize, 300);
 }
 function connect() {
   token = ($("token").value || "").trim();
@@ -251,6 +270,7 @@ $("token").value = params.get("token") || localStorage.getItem("chorus-token") |
 if ($("token").value) connect();
 setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list"}); }, 2000);
 $("token").addEventListener("change", () => localStorage.setItem("chorus-token", $("token").value.trim()));
+window.addEventListener("resize", () => { syncPtySize(); });
 </script>
 </body>
 </html>
