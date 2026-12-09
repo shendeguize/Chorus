@@ -50,6 +50,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // 离线命令：不依赖 daemon，先于连接处理
+    if let Some((cmd, cmd_args)) = rest.split_first() {
+        match cmd.as_str() {
+            "plugin-keygen" => {
+                let mut seed = [0u8; 32];
+                getrandom::fill(&mut seed).map_err(|_| "rng unavailable")?;
+                let key = chorus_sign::signing_key_from_seed(&seed);
+                println!("seed={}", hex(&seed));
+                println!("pubkey={}", chorus_sign::public_key_hex(&key));
+                return Ok(());
+            }
+            "plugin-sign" => {
+                let wasm_path = flag(cmd_args, "--wasm").ok_or("plugin-sign 需要 --wasm <file>")?;
+                let key_hex = flag(cmd_args, "--key").ok_or("plugin-sign 需要 --key <seed-hex>")?;
+                let seed: [u8; 32] = decode_hex(&key_hex)
+                    .and_then(|v| v.try_into().ok())
+                    .ok_or("--key 需要 64 hex 字符（32 字节种子）")?;
+                let bytes =
+                    std::fs::read(&wasm_path).map_err(|e| format!("读取 {wasm_path} 失败: {e}"))?;
+                let key = chorus_sign::signing_key_from_seed(&seed);
+                println!("pubkey={}", chorus_sign::public_key_hex(&key));
+                println!("signature={}", chorus_sign::sign_wasm(&key, &bytes));
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+
     // Windows 只用 --tcp；这里显式消费 socket 以免 dead-code 告警
     #[cfg(not(unix))]
     let _ = socket.take();
@@ -218,6 +246,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn decode_hex(input: &str) -> Option<Vec<u8>> {
+    if input.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(input.len() / 2);
+    let bytes = input.as_bytes();
+    for pair in bytes.chunks(2) {
+        let high = (pair[0] as char).to_digit(16)?;
+        let low = (pair[1] as char).to_digit(16)?;
+        out.push((high * 16 + low) as u8);
+    }
+    Some(out)
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -251,6 +297,8 @@ fn print_help() {
          kill <session>\n  \
          info                         守护进程信息\n  \
          snapshot <session>           会话快照（元信息+最近输出）\n  \
+         plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
+         plugin-sign --wasm f --key k 对 wasm 文件签名\n  \
          plugins | plugin-run <id>\n  \
          devices | revoke <device-id>"
     );

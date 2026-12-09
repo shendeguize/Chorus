@@ -10,4 +10,7 @@ authors.workspace = true
 [dependencies]
 chorus-client = { path = "../chorus-client" }
 serde_json.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
 chorus-proto = { path = "../chorus-proto" }
+chorus-sign = { path = "../chorus-sign" }
