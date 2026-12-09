@@ -161,6 +161,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         }
+        "audit" => {
+            let limit = flag(cmd_args, "--limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(50);
+            let entries = client.audit(limit)?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else {
+                for entry in entries {
+                    println!(
+                        "{}\t{}\t{}\t{}",
+                        entry["id"]
+                            .as_str()
+                            .unwrap_or(entry["dir"].as_str().unwrap_or("?")),
+                        entry["status"].as_str().unwrap_or("?"),
+                        entry["signature_verified"].as_bool().unwrap_or(false),
+                        entry["error"].as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
         "plugins" => {
             let plugins = client.plugins()?;
             if json_out {
@@ -299,7 +320,7 @@ fn print_help() {
          snapshot <session>           会话快照（元信息+最近输出）\n  \
          plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
          plugin-sign --wasm f --key k 对 wasm 文件签名\n  \
-         plugins | plugin-run <id>\n  \
+         plugins | plugin-run <id> | audit [--limit N]\n  \
          devices | revoke <device-id>"
     );
 }

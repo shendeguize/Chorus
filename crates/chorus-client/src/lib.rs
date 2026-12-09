@@ -114,6 +114,13 @@ impl DaemonClient {
         Ok(token)
     }
 
+    /// 插件加载审计（最近 `limit` 条）。
+    pub fn audit(&mut self, limit: usize) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"audit","limit":limit}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["entries"].as_array().cloned().unwrap_or_default())
+    }
+
     /// 会话快照（元信息 + 最近输出，用于压缩后的 UI 恢复）。
     pub fn snapshot(&mut self, session: &str, tail_bytes: usize) -> std::io::Result<Value> {
         let reply =
