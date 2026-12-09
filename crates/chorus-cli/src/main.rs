@@ -198,6 +198,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "tool-call" => {
+            let session = cmd_args.first().ok_or("tool-call 需要 <session-id>")?;
+            let tool = cmd_args.get(1).ok_or("tool-call 需要 <tool>")?;
+            let args = cmd_args.get(2).cloned().unwrap_or_default();
+            let seq = client.emit_tool_call(session, tool, &args)?;
+            outln!("seq={seq}");
+        }
+        "approval" => {
+            let session = cmd_args.first().ok_or("approval 需要 <session-id>")?;
+            let reason = cmd_args.get(1).ok_or("approval 需要 <reason>")?;
+            let seq = client.emit_approval_request(session, reason)?;
+            outln!("seq={seq}");
+        }
+        "approve" | "deny" => {
+            let session = cmd_args.first().ok_or("approve/deny 需要 <session-id>")?;
+            let approved = cmd == "approve";
+            let seq = client.emit_approval_resolved(session, approved)?;
+            outln!("seq={seq}");
+        }
         "resize" => {
             let session = cmd_args.first().ok_or("resize 需要 <session-id>")?;
             let rows: u16 = cmd_args.get(1).ok_or("resize 需要 <rows>")?.parse()?;
@@ -473,6 +492,9 @@ fn print_help() {
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>                  恢复中断会话\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
+         tool-call <id> <tool> [args] 记录工具调用事件\n  \
+         approval <id> <reason>       记录审批请求\n  \
+         approve|deny <id>            记录审批结论\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
          info                         守护进程信息\n  \

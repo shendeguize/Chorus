@@ -315,6 +315,39 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing result"))
     }
 
+    /// 记录一次工具调用事件。
+    pub fn emit_tool_call(
+        &mut self,
+        session: &str,
+        tool: &str,
+        args: &str,
+    ) -> std::io::Result<u64> {
+        let reply =
+            self.call(json!({"cmd":"tool-call","session":session,"tool":tool,"args":args}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["seq"].as_u64().unwrap_or(0))
+    }
+
+    /// 记录一次审批请求事件。
+    pub fn emit_approval_request(&mut self, session: &str, reason: &str) -> std::io::Result<u64> {
+        let reply =
+            self.call(json!({"cmd":"approval-request","session":session,"reason":reason}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["seq"].as_u64().unwrap_or(0))
+    }
+
+    /// 记录审批结论。
+    pub fn emit_approval_resolved(
+        &mut self,
+        session: &str,
+        approved: bool,
+    ) -> std::io::Result<u64> {
+        let reply =
+            self.call(json!({"cmd":"approval-resolve","session":session,"approved":approved}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["seq"].as_u64().unwrap_or(0))
+    }
+
     /// 恢复一个中断会话，返回新会话 id。
     pub fn resume(&mut self, session: &str) -> std::io::Result<String> {
         let reply = self.call(json!({"cmd":"resume","session":session}))?;

@@ -403,6 +403,39 @@ pub(crate) fn execute(
                 Err(err) => error_json(&err),
             })
         }
+        "tool-call" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let tool = request
+                .get("tool")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let args = request.get("args").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(
+                match manager.emit_tool_call(session, tool, args.as_bytes()) {
+                    Ok(record) => json!({"ok": true, "seq": record.seq}),
+                    Err(err) => error_json(&err),
+                },
+            )
+        }
+        "approval-request" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let reason = request.get("reason").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match manager.emit_approval_request(session, reason) {
+                Ok(record) => json!({"ok": true, "seq": record.seq}),
+                Err(err) => error_json(&err),
+            })
+        }
+        "approval-resolve" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let approved = request
+                .get("approved")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Outcome::Reply(match manager.emit_approval_resolved(session, approved) {
+                Ok(record) => json!({"ok": true, "seq": record.seq, "approved": approved}),
+                Err(err) => error_json(&err),
+            })
+        }
         "resize" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let rows = request.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
