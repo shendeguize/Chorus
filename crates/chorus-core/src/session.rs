@@ -1,6 +1,7 @@
 //! 会话管理：PTY 生命周期 → 事件日志 → 多订阅者广播。
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -32,6 +33,18 @@ pub enum CoreError {
     Timeout(Duration),
 }
 
+/// 会话创建参数（持久化到 `<id>.meta.json`，供 daemon 重启后 resume）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SessionMeta {
+    program: String,
+    args: Vec<String>,
+    agent: String,
+    workspace: String,
+    cwd: Option<String>,
+    rows: u16,
+    cols: u16,
+}
+
 /// 会话摘要（供 `list` 与上层 API 使用）。
 #[derive(Debug, Clone)]
 pub struct SessionInfo {
@@ -45,6 +58,8 @@ pub struct SessionInfo {
     pub pid: u32,
     /// 已退出时的退出码。
     pub exit_code: Option<i32>,
+    /// 是否为 daemon 重启后发现的中断会话。
+    pub interrupted: bool,
 }
 
 struct Session {
@@ -88,6 +103,8 @@ pub struct SessionManager {
     counter: AtomicU64,
     compact_at_bytes: u64,
     keep_bytes: u64,
+    /// daemon 重启后发现的中断会话（id → agent/workspace）。
+    interrupted: Mutex<std::collections::BTreeMap<String, (String, String)>>,
 }
 
 impl SessionManager {
@@ -114,13 +131,111 @@ impl SessionManager {
         compact_at_bytes: u64,
         keep_bytes: u64,
     ) -> Result<Self, CoreError> {
-        Ok(Self {
+        let manager = Self {
             log: Arc::new(EventLog::open(log_dir)?),
             sessions: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(0),
             compact_at_bytes,
             keep_bytes,
-        })
+            interrupted: Mutex::new(std::collections::BTreeMap::new()),
+        };
+        manager.recover_interrupted()?;
+        Ok(manager)
+    }
+
+    /// 扫描已有日志：没有 SessionExited 的会话标记为 interrupted 并补写事件。
+    fn recover_interrupted(&self) -> Result<(), CoreError> {
+        let now = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0)
+        };
+        for id in self.log.session_ids() {
+            {
+                let sessions = self.sessions.lock().map_err(|_| CoreError::Poisoned)?;
+                if sessions.contains_key(&id) {
+                    continue;
+                }
+            }
+            let records = match self.log.replay(&id, 0) {
+                Ok(records) => records,
+                Err(_) => continue,
+            };
+            if records
+                .iter()
+                .any(|record| matches!(record.event, Event::SessionExited { .. }))
+            {
+                continue;
+            }
+            let already_interrupted = records
+                .iter()
+                .any(|record| matches!(record.event, Event::SessionInterrupted { .. }));
+            let mut agent = String::from("unknown");
+            let mut workspace = String::new();
+            let mut last_seq = 0;
+            for record in &records {
+                last_seq = last_seq.max(record.seq);
+                if let Event::SessionCreated { workspace: w, .. } = &record.event {
+                    workspace = w.clone();
+                }
+                if let Event::AgentSpawned { agent: a, .. } = &record.event {
+                    agent = a.clone();
+                }
+            }
+            if !already_interrupted {
+                let record = EventRecord {
+                    seq: last_seq + 1,
+                    ts_ms: now(),
+                    event: Event::SessionInterrupted {
+                        session: id.clone(),
+                        reason: "daemon-restarted".into(),
+                    },
+                };
+                self.log.append(&id, &record)?;
+            }
+            self.interrupted
+                .lock()
+                .map_err(|_| CoreError::Poisoned)?
+                .insert(id, (agent, workspace));
+        }
+        Ok(())
+    }
+
+    /// 中断会话摘要（`pid=0`、`exit_code=None`、`interrupted=true`）。
+    pub fn interrupted(&self) -> Result<Vec<SessionInfo>, CoreError> {
+        let interrupted = self.interrupted.lock().map_err(|_| CoreError::Poisoned)?;
+        Ok(interrupted
+            .iter()
+            .map(|(id, (agent, workspace))| SessionInfo {
+                id: id.clone(),
+                agent: agent.clone(),
+                workspace: workspace.clone(),
+                pid: 0,
+                exit_code: None,
+                interrupted: true,
+            })
+            .collect())
+    }
+
+    /// 恢复一个中断会话：按创建时保存的 meta 重新 spawn，返回新会话 id。
+    pub fn resume(&self, id: &str) -> Result<String, CoreError> {
+        {
+            let interrupted = self.interrupted.lock().map_err(|_| CoreError::Poisoned)?;
+            if !interrupted.contains_key(id) {
+                return Err(CoreError::NotFound(id.to_string()));
+            }
+        }
+        let meta_path = self.log.dir().join(format!("{id}.meta.json"));
+        let raw =
+            std::fs::read_to_string(&meta_path).map_err(|_| CoreError::NotFound(id.to_string()))?;
+        let meta: SessionMeta =
+            serde_json::from_str(&raw).map_err(|_| CoreError::NotFound(id.to_string()))?;
+        let mut spec = PtySpawn::new(meta.program, meta.args);
+        spec.cwd = meta.cwd.map(PathBuf::from);
+        spec.rows = meta.rows;
+        spec.cols = meta.cols;
+        self.create(spec, &meta.agent, &meta.workspace)
     }
 
     /// 事件日志句柄。
@@ -142,6 +257,21 @@ impl SessionManager {
             .ok_or_else(|| CoreError::Host(HostError::Io("pty output already taken".into())))?;
 
         let id = new_session_id(self.counter.fetch_add(1, Ordering::SeqCst));
+        let meta = SessionMeta {
+            program: spec.program.clone(),
+            args: spec.args.clone(),
+            agent: agent.to_string(),
+            workspace: workspace.to_string(),
+            cwd: spec
+                .cwd
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            rows: spec.rows,
+            cols: spec.cols,
+        };
+        if let Ok(raw) = serde_json::to_string_pretty(&meta) {
+            let _ = std::fs::write(self.log.dir().join(format!("{id}.meta.json")), raw);
+        }
         let session = Arc::new(Session {
             id: id.clone(),
             agent: agent.to_string(),
@@ -438,6 +568,7 @@ impl SessionManager {
                 workspace: session.workspace.clone(),
                 pid,
                 exit_code,
+                interrupted: false,
             });
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));

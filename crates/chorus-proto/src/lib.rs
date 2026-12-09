@@ -88,6 +88,13 @@ pub enum Event {
         /// 进程退出码。
         code: i32,
     },
+    /// 会话被中断：daemon 重启/崩溃后发现的未正常结束会话。
+    SessionInterrupted {
+        /// 会话 ULID。
+        session: String,
+        /// 中断原因（如 `daemon-restarted`）。
+        reason: String,
+    },
     /// 日志已压缩：早于等于 `dropped_through_seq` 的事件被删除（只保留尾部）。
     ///
     /// 客户端看到该事件应视为「历史不完整」，按需重新拉取状态；
@@ -112,6 +119,7 @@ impl Event {
             | Event::ApprovalRequested { session, .. }
             | Event::FileChanged { session, .. }
             | Event::SessionExited { session, .. }
+            | Event::SessionInterrupted { session, .. }
             | Event::LogTruncated { session, .. } => Some(session),
             Event::PtyChunk { .. } => None,
         }

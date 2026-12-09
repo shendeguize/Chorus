@@ -302,3 +302,54 @@ fn terminate_reaps_tree_and_exits() {
     assert!(code.is_some(), "terminate 后应产生退出事件");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn restart_marks_interrupted_and_resume_works() {
+    let dir = tmp_dir("recover");
+    let session_id;
+    {
+        let manager = SessionManager::new(&dir).expect("manager");
+        session_id = manager
+            .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
+            .expect("create");
+        assert!(manager.list().expect("list").iter().all(|s| !s.interrupted));
+    }
+
+    // 模拟 daemon 重启：同一 data dir 重新打开
+    let manager = SessionManager::new(&dir).expect("manager2");
+    let interrupted = manager.interrupted().expect("interrupted");
+    assert_eq!(interrupted.len(), 1, "应发现 1 个中断会话");
+    assert_eq!(interrupted[0].id, session_id);
+    assert!(interrupted[0].interrupted);
+    assert_eq!(interrupted[0].pid, 0);
+
+    let records = manager.log().replay(&session_id, 0).expect("replay");
+    assert!(
+        records
+            .iter()
+            .any(|record| matches!(record.event, Event::SessionInterrupted { .. })),
+        "应补写 SessionInterrupted 事件"
+    );
+
+    // 再次重启不应重复追加
+    let manager2 = SessionManager::new(&dir).expect("manager3");
+    let count = manager2
+        .log()
+        .replay(&session_id, 0)
+        .expect("replay2")
+        .iter()
+        .filter(|record| matches!(record.event, Event::SessionInterrupted { .. }))
+        .count();
+    assert_eq!(count, 1, "SessionInterrupted 只应写一次");
+
+    // resume：按 meta 重新 spawn
+    let new_id = manager2.resume(&session_id).expect("resume");
+    assert_ne!(new_id, session_id);
+    let list = manager2.list().expect("list");
+    assert!(
+        list.iter().any(|s| s.id == new_id && !s.interrupted),
+        "resume 后应有运行中的新会话"
+    );
+    assert!(manager2.resume("s-missing").is_err(), "未知会话应报错");
+    std::fs::remove_dir_all(dir).ok();
+}

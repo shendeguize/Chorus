@@ -331,6 +331,22 @@ impl EventLog {
         Ok(out)
     }
 
+    /// 已有日志的会话 id（按名字排序）。
+    pub fn session_ids(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".log").map(str::to_string)
+            })
+            .collect();
+        ids.sort();
+        ids
+    }
+
     fn path(&self, session: &str) -> PathBuf {
         self.dir.join(format!("{session}.log"))
     }
