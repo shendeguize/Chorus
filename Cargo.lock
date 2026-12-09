@@ -265,7 +265,9 @@ version = "0.1.0"
 dependencies = [
  "chorus-host",
  "chorus-proto",
+ "serde",
  "serde_bytes",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

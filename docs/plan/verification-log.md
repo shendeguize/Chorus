@@ -815,6 +815,22 @@
   ```
 - 结论：文档不再靠人工记忆维护，新增/删除测试或 E2E 时 CI 会提示同步
 
+## V-2026-12-10-83 · 会话中断标记与 resume
+
+- 需求（方案清单 §2/§6）：daemon 崩溃重启后会话应标记 `interrupted` 且可 `resume`
+- 实现：
+  - `Event::SessionInterrupted { session, reason }`（协议增量变体）
+  - `SessionManager` 构造时扫描日志：无 `SessionExited` 的会话补写 `SessionInterrupted`（幂等），
+    并记录中断会话摘要（agent/workspace）
+  - 创建会话时持久化 `<id>.meta.json`（program/args/agent/workspace/cwd/rows/cols）
+  - `resume(id)` 按 meta 重新 spawn，返回新会话 id（旧会话保持 interrupted）
+  - daemon `list` 追加 `interrupted: true` 条目；新增 `resume` 命令；client/CLI 同步
+- 验证：
+  - core：`restart_marks_interrupted_and_resume_works`（标记、幂等、resume、未知会话报错）
+  - daemon：`restart_e2e::restart_marks_interrupted_and_resume_revives_session`
+    —— 真杀 daemon → 重启 → `list` 显示 interrupted → `resume` → 新会话可输入并回显
+- 结论：daemon 重启后的会话状态语义与恢复路径已端到端成立
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
