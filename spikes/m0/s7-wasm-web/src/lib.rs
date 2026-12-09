@@ -26,7 +26,10 @@ static mut AUTHED: bool = false;
 static mut SESSION_COUNT: usize = 0;
 static mut SESSION_IDS: Vec<String> = Vec::new();
 static mut CURRENT: usize = usize::MAX;
+static mut CURRENT_ID: String = String::new();
+static mut REQUEST_CTRL: bool = false;
 static mut REQUEST_EVENT: bool = false;
+static mut RECONNECTS: usize = 0;
 static mut EVENT_COUNT: usize = 0;
 static mut OUTPUT: String = String::new();
 
@@ -59,7 +62,10 @@ pub extern "C" fn start(url_ptr: *const u8, url_len: usize, token_ptr: *const u8
         SESSION_COUNT = 0;
         SESSION_IDS.clear();
         CURRENT = usize::MAX;
+        CURRENT_ID.clear();
+        REQUEST_CTRL = false;
         REQUEST_EVENT = false;
+        RECONNECTS = 0;
         EVENT_COUNT = 0;
         OUTPUT.clear();
     }
@@ -70,15 +76,48 @@ pub extern "C" fn start(url_ptr: *const u8, url_len: usize, token_ptr: *const u8
 #[no_mangle]
 pub extern "C" fn on_ws_open(channel: i32) {
     if channel == CTRL {
+        unsafe { REQUEST_CTRL = false };
         send_hello(CTRL);
     } else if channel == EVENT {
         unsafe { REQUEST_EVENT = false };
         send_hello(EVENT);
-        if let Some(id) = current_session_id() {
+        let id = unsafe { CURRENT_ID.clone() };
+        if !id.is_empty() {
             let subscribe = json!({"cmd":"subscribe","session":id,"from":0}).to_string();
             send(&subscribe, EVENT);
         }
     }
+}
+
+/// JS 在某个通道关闭后调用（触发自动重连）。
+#[no_mangle]
+pub extern "C" fn on_ws_closed(channel: i32) {
+    unsafe {
+        if channel == CTRL {
+            AUTHED = false;
+            REQUEST_CTRL = true;
+        } else {
+            REQUEST_EVENT = true;
+        }
+    }
+}
+
+/// JS 轮询：是否需要（重新）建立控制通道。
+#[no_mangle]
+pub extern "C" fn want_ctrl() -> i32 {
+    unsafe { REQUEST_CTRL as i32 }
+}
+
+/// 重连次数（JS 在控制通道重新 open 后调用 `note_reconnect`）。
+#[no_mangle]
+pub extern "C" fn reconnect_count() -> usize {
+    unsafe { RECONNECTS }
+}
+
+/// JS 在重连成功时调用。
+#[no_mangle]
+pub extern "C" fn note_reconnect() {
+    unsafe { RECONNECTS += 1 };
 }
 
 /// JS 轮询：是否需要（重新）建立事件通道。
@@ -102,6 +141,7 @@ pub extern "C" fn select_session(index: usize) -> i32 {
     }
     unsafe {
         CURRENT = index;
+        CURRENT_ID = ids[index].clone();
         OUTPUT.clear();
         EVENT_COUNT = 0;
         REQUEST_EVENT = true;
@@ -173,13 +213,36 @@ pub extern "C" fn on_ws_message(ptr: *const u8, len: usize, channel: i32) {
                 SESSION_IDS = ids;
             }
             let current = unsafe { CURRENT };
-            if (current == usize::MAX || current >= unsafe { SESSION_COUNT })
-                && unsafe { SESSION_COUNT } > 0
-            {
-                unsafe {
-                    CURRENT = 0;
-                    REQUEST_EVENT = true;
+            let wanted = unsafe { CURRENT_ID.clone() };
+            let resumed = if !wanted.is_empty() && current != usize::MAX {
+                unsafe { SESSION_IDS.iter().position(|id| *id == wanted) }
+            } else {
+                let first = current != usize::MAX
+                    && (current as usize) < unsafe { SESSION_COUNT }
+                    && unsafe { CURRENT_ID.is_empty() };
+                if first {
+                    Some(current)
+                } else {
+                    None
                 }
+            };
+            match resumed {
+                Some(position) if position != usize::MAX => unsafe {
+                    if position != CURRENT {
+                        OUTPUT.clear();
+                        EVENT_COUNT = 0;
+                    }
+                    CURRENT = position;
+                    CURRENT_ID = SESSION_IDS[position].clone();
+                    REQUEST_EVENT = true;
+                },
+                _ => unsafe {
+                    if (current == usize::MAX || current >= SESSION_COUNT) && SESSION_COUNT > 0 {
+                        CURRENT = 0;
+                        CURRENT_ID = SESSION_IDS[0].clone();
+                        REQUEST_EVENT = true;
+                    }
+                },
             }
         }
     }

@@ -30,12 +30,21 @@ function writeInto(bytes) {
   return ptr;
 }
 
+let ctrlOpenedOnce = false;
 function openChannel(channel) {
   const ws = new WebSocket(wsUrl);
   sockets[channel] = ws;
   ws.onopen = () => {
     instance.exports.on_ws_open(channel);
+    if (channel === 0) {
+      if (ctrlOpenedOnce) instance.exports.note_reconnect();
+      else ctrlOpenedOnce = true;
+    }
     for (const msg of pendingSends[channel].splice(0)) ws.send(msg);
+  };
+  ws.onclose = () => {
+    if (sockets[channel] === ws) sockets[channel] = null;
+    if (instance) instance.exports.on_ws_closed(channel);
   };
   ws.onmessage = (event) => {
     const data = encoder.encode(event.data);
@@ -71,9 +80,13 @@ const up = writeInto(u);
 const tp = writeInto(tk);
 instance.exports.start(up, u.length, tp, tk.length);
 
-// 事件通道按需建立/重建（切换会话时需重连）
+// 通道按需建立/重建：控制通道负责自动重连，事件通道负责切换/重新订阅
 setInterval(() => {
-  if (instance && instance.exports.want_event() === 1) {
+  if (!instance) return;
+  if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
+    openChannel(0);
+  }
+  if (instance.exports.want_event() === 1 && !sockets[1]) {
     const old = sockets[1];
     if (old) {
       old.onclose = null;
@@ -120,6 +133,23 @@ document.getElementById("switch").onclick = () => {
   window.s7_select(Number.isInteger(index) ? index : 0);
 };
 
+window.s7_drop = () => {
+  for (const channel of [0, 1]) {
+    const ws = sockets[channel];
+    if (!ws) continue;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.close();
+    sockets[channel] = null;
+  }
+  if (instance) {
+    instance.exports.on_ws_closed(0);
+    instance.exports.on_ws_closed(1);
+  }
+  return true;
+};
+window.s7_reconnects = () => (instance ? instance.exports.reconnect_count() : 0);
+
 setInterval(() => {
   const authed = instance.exports.authenticated() === 1;
   const count = instance.exports.session_count();
@@ -132,9 +162,10 @@ setInterval(() => {
   const hasAlpha = output.includes("marker-alpha");
   const hasBeta = output.includes("marker-beta");
   const hasEcho = output.includes("echo:wasm-");
+  const reconnects = instance.exports.reconnect_count();
   if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
-      `S7 sessions=${count} current=${current} events=${events} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
+      `S7 sessions=${count} current=${current} events=${events} reconnects=${reconnects} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
   }
 }, 200);
 </script>
