@@ -175,6 +175,42 @@ fn cold_session_replays_from_log_after_restart() {
 }
 
 #[test]
+fn long_session_compacts_and_replays_truncation_marker() {
+    let dir = tmp_dir("compact");
+    let mgr = SessionManager::new_with_limits(&dir, 32 * 1024, 8 * 1024).expect("manager");
+    let spec = PtySpawn::new(
+        "sh",
+        [
+            "-c",
+            "i=0; while [ $i -lt 20000 ]; do printf 'line%05d-abcdefghijklmnop\\n' $i; i=$((i+1)); done",
+        ],
+    );
+    let id = mgr
+        .create(spec, "chatty", "/tmp/workspace")
+        .expect("create");
+    mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
+
+    let records = mgr.log().replay(&id, 0).expect("replay");
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(r.event, Event::LogTruncated { .. })),
+        "长会话应产生压缩标记"
+    );
+    assert!(
+        records.len() < 20000,
+        "旧事件应被丢弃，实际 {}",
+        records.len()
+    );
+    let size = mgr.log().file_size(&id).expect("size");
+    assert!(size < 512 * 1024, "压缩后仍有 {size} bytes");
+    // 头部元信息仍在，尾部保留
+    assert!(matches!(records[0].event, Event::SessionCreated { .. }));
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn terminate_reaps_tree_and_exits() {
     let dir = tmp_dir("terminate");
     let mgr = SessionManager::new(&dir).expect("manager");

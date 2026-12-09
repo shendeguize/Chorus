@@ -63,15 +63,40 @@ pub struct SessionManager {
     log: Arc<EventLog>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     counter: AtomicU64,
+    compact_at_bytes: u64,
+    keep_bytes: u64,
 }
 
 impl SessionManager {
     /// 以指定日志目录创建管理器。
     pub fn new(log_dir: impl AsRef<std::path::Path>) -> Result<Self, CoreError> {
+        Self::with_compaction(
+            log_dir,
+            crate::log::DEFAULT_COMPACT_AT_BYTES,
+            crate::log::DEFAULT_KEEP_BYTES,
+        )
+    }
+
+    /// 自定义压缩阈值创建管理器（测试/调优用）。
+    pub fn new_with_limits(
+        log_dir: impl AsRef<std::path::Path>,
+        compact_at_bytes: u64,
+        keep_bytes: u64,
+    ) -> Result<Self, CoreError> {
+        Self::with_compaction(log_dir, compact_at_bytes, keep_bytes)
+    }
+
+    fn with_compaction(
+        log_dir: impl AsRef<std::path::Path>,
+        compact_at_bytes: u64,
+        keep_bytes: u64,
+    ) -> Result<Self, CoreError> {
         Ok(Self {
             log: Arc::new(EventLog::open(log_dir)?),
             sessions: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(0),
+            compact_at_bytes,
+            keep_bytes,
         })
     }
 
@@ -133,7 +158,10 @@ impl SessionManager {
         // 读取 PTY 输出 → 事件
         let reader_session = Arc::clone(&session);
         let reader_log = Arc::clone(&self.log);
+        let compact_at = self.compact_at_bytes;
+        let keep_bytes = self.keep_bytes;
         std::thread::spawn(move || {
+            let mut chunks: u64 = 0;
             while let Ok(chunk) = output.recv_timeout(Duration::from_millis(200)) {
                 if chunk.is_empty() {
                     continue;
@@ -151,6 +179,14 @@ impl SessionManager {
                 .is_err()
                 {
                     break;
+                }
+                chunks += 1;
+                // 每 256 个分片检查一次日志体积，超阈值就压缩（保留尾部）
+                if chunks % 256 == 0
+                    && let Ok(size) = reader_log.file_size(&reader_session.id)
+                    && size > compact_at
+                {
+                    let _ = reader_log.compact(&reader_session.id, keep_bytes);
                 }
             }
         });
