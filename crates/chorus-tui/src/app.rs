@@ -1,0 +1,283 @@
+//! TUI 状态与渲染（与终端后端解耦，便于用 `TestBackend` 做快照测试）。
+
+use chorus_client::{DaemonClient, SessionRow};
+use chorus_proto::{Event, EventRecord};
+use ratatui::{
+    Frame,
+    layout::{Constraint, Direction, Layout},
+    style::{Color, Modifier, Style},
+    text::{Line, Text},
+    widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
+};
+
+/// 输出保留上限（字节），避免长会话吃满内存。
+const MAX_OUTPUT: usize = 64 * 1024;
+
+/// TUI 应用状态。
+pub struct App {
+    /// daemon socket 展示串。
+    pub socket: String,
+    /// 会话列表。
+    pub sessions: Vec<SessionRow>,
+    /// 当前选中会话下标。
+    pub selected: usize,
+    /// 当前会话 id（用于订阅）。
+    pub active: Option<String>,
+    /// 输出缓冲（lossy UTF-8）。
+    pub output: Vec<u8>,
+    /// 状态栏消息。
+    pub status: String,
+    /// 是否仍在运行（收到退出事件后置 false）。
+    pub running: bool,
+}
+
+impl App {
+    /// 新建应用状态。
+    pub fn new(socket: String, sessions: Vec<SessionRow>, selected: usize) -> Self {
+        let active = sessions.get(selected).map(|s| s.id.clone());
+        Self {
+            socket,
+            sessions,
+            selected,
+            active,
+            output: Vec::new(),
+            status: "q 退出 · n 新建演示会话 · s 发送 ping · j/k 切换".into(),
+            running: true,
+        }
+    }
+
+    /// 追加事件。
+    pub fn apply(&mut self, record: &EventRecord) {
+        match &record.event {
+            Event::PtyChunk { data, .. } => {
+                self.output.extend_from_slice(data);
+                if self.output.len() > MAX_OUTPUT {
+                    let cut = self.output.len() - MAX_OUTPUT;
+                    self.output.drain(..cut);
+                }
+            }
+            Event::SessionExited { code, .. } => {
+                self.status = format!("会话已退出，code={code}");
+                self.running = false;
+            }
+            Event::AgentSpawned { agent, pid, .. } => {
+                self.status = format!("agent={agent} pid={pid}");
+            }
+            _ => {}
+        }
+    }
+
+    /// 当前输出文本（lossy）。
+    pub fn output_text(&self) -> String {
+        String::from_utf8_lossy(&self.output).into_owned()
+    }
+
+    /// 选中下一个会话。
+    pub fn select_next(&mut self) {
+        if !self.sessions.is_empty() {
+            self.selected = (self.selected + 1) % self.sessions.len();
+            self.active = self.sessions.get(self.selected).map(|s| s.id.clone());
+        }
+    }
+
+    /// 选中上一个会话。
+    pub fn select_prev(&mut self) {
+        if !self.sessions.is_empty() {
+            self.selected = (self.selected + self.sessions.len() - 1) % self.sessions.len();
+            self.active = self.sessions.get(self.selected).map(|s| s.id.clone());
+        }
+    }
+
+    /// 通过 daemon 创建演示会话。
+    pub fn create_demo(&mut self, client: &mut DaemonClient) -> std::io::Result<()> {
+        let id = client.create(
+            "sh",
+            &[
+                "-c".to_string(),
+                "printf 'hello from chorus\\n'; sleep 300".to_string(),
+            ],
+            "demo-agent",
+            "/tmp/workspace",
+        )?;
+        self.sessions = client.list()?;
+        self.selected = self
+            .sessions
+            .iter()
+            .position(|s| s.id == id)
+            .unwrap_or(self.selected);
+        self.active = Some(id);
+        self.status = "已创建演示会话".into();
+        Ok(())
+    }
+
+    /// 向当前会话发送 `ping`（演示输入通路）。
+    pub fn send_ping(&mut self, client: &mut DaemonClient) -> std::io::Result<()> {
+        let Some(id) = self.active.clone() else {
+            return Ok(());
+        };
+        client.input(&id, "ping\n")?;
+        self.status = "已发送 ping".into();
+        Ok(())
+    }
+
+    /// 渲染一帧。
+    pub fn render(&self, frame: &mut Frame) {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1),
+                Constraint::Min(3),
+                Constraint::Length(1),
+            ])
+            .split(frame.area());
+
+        let header = Line::from(vec![
+            " Chorus ".bold(),
+            format!("· {} ", self.socket).into(),
+            format!("· {} sessions ", self.sessions.len()).into(),
+        ]);
+        frame.render_widget(
+            Paragraph::new(header).style(Style::default().bg(Color::DarkGray)),
+            chunks[0],
+        );
+
+        let body = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(34), Constraint::Min(20)])
+            .split(chunks[1]);
+
+        let items: Vec<ListItem> = self
+            .sessions
+            .iter()
+            .map(|s| {
+                let state = match s.exit_code {
+                    Some(code) => format!("exit={code}"),
+                    None => "running".to_string(),
+                };
+                ListItem::new(vec![
+                    Line::from(s.id.clone()),
+                    Line::from(format!("  {} · {state}", s.agent)),
+                ])
+            })
+            .collect();
+        let list = List::new(items)
+            .block(Block::default().borders(Borders::ALL).title("Sessions"))
+            .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("› ");
+        let mut state = ratatui::widgets::ListState::default();
+        state.select(Some(self.selected));
+        frame.render_stateful_widget(list, body[0], &mut state);
+
+        let output = Paragraph::new(Text::from(self.output_text()))
+            .block(Block::default().borders(Borders::ALL).title("Output"))
+            .wrap(Wrap { trim: false });
+        frame.render_widget(output, body[1]);
+
+        frame.render_widget(
+            Paragraph::new(self.status.clone()).style(Style::default().bg(Color::DarkGray)),
+            chunks[2],
+        );
+    }
+
+    /// 无 TTY 快照：用 `TestBackend` 渲染并返回纯文本行。
+    pub fn snapshot_lines(&self, width: u16, height: u16) -> std::io::Result<Vec<String>> {
+        use ratatui::{Terminal, backend::TestBackend};
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).expect("TestBackend 不可失败");
+        terminal
+            .draw(|frame| self.render(frame))
+            .expect("TestBackend 不可失败");
+        let buffer = terminal.backend().buffer();
+        let mut lines = Vec::new();
+        for y in 0..buffer.area.height {
+            let mut line = String::new();
+            for x in 0..buffer.area.width {
+                line.push_str(buffer[(x, y)].symbol());
+            }
+            lines.push(line.trim_end().to_string());
+        }
+        Ok(lines)
+    }
+}
+
+trait Bold {
+    fn bold(self) -> ratatui::text::Span<'static>;
+}
+
+impl Bold for &'static str {
+    fn bold(self) -> ratatui::text::Span<'static> {
+        ratatui::text::Span::styled(self, Style::default().add_modifier(Modifier::BOLD))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chorus_proto::EventRecord;
+    use serde_bytes::ByteBuf;
+
+    fn row(id: &str) -> SessionRow {
+        SessionRow {
+            id: id.to_string(),
+            agent: "demo-agent".into(),
+            workspace: "/tmp/workspace".into(),
+            pid: 42,
+            exit_code: None,
+        }
+    }
+
+    fn chunk(seq: u64, text: &str) -> EventRecord {
+        EventRecord {
+            seq,
+            ts_ms: 0,
+            event: Event::PtyChunk {
+                seq,
+                data: ByteBuf::from(text.as_bytes().to_vec()),
+            },
+        }
+    }
+
+    #[test]
+    fn snapshot_renders_session_and_output() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "hello from chorus\n"));
+        let lines = app.snapshot_lines(90, 24).expect("snapshot");
+        let joined = lines.join("\n");
+        assert!(joined.contains("s1"), "应显示会话 id:\n{joined}");
+        assert!(joined.contains("demo-agent"), "应显示 agent:\n{joined}");
+        assert!(
+            joined.contains("hello from chorus"),
+            "应显示输出:\n{joined}"
+        );
+        assert!(joined.contains("Sessions"), "应有会话面板标题:\n{joined}");
+        assert!(joined.contains("Output"), "应有输出面板标题:\n{joined}");
+    }
+
+    #[test]
+    fn exit_event_stops_running_and_updates_status() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&EventRecord {
+            seq: 2,
+            ts_ms: 0,
+            event: Event::SessionExited {
+                session: "s1".into(),
+                code: 7,
+            },
+        });
+        assert!(!app.running);
+        assert!(app.status.contains("7"), "status={}", app.status);
+    }
+
+    #[test]
+    fn output_buffer_is_bounded() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        for seq in 1..=200 {
+            app.apply(&chunk(seq, &"x".repeat(1000)));
+        }
+        assert!(
+            app.output.len() <= MAX_OUTPUT,
+            "output={}",
+            app.output.len()
+        );
+    }
+}

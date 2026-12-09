@@ -1,5 +1,167 @@
-//! ratatui 终端壳（骨架入口）。
+//! Chorus TUI：连接 daemon，浏览会话、查看实时输出。
+//!
+//! 用法：
+//! - 交互：`chorus-tui --socket <path>`
+//! - 快照（CI/脚本）：`chorus-tui --socket <path> --snapshot [--demo]`
+//!
+//! `--demo`：没有任何会话时自动创建一个演示会话（`echo` + `sleep`），便于端到端验证。
+
+mod app;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use chorus_client::DaemonClient;
+use chorus_proto::EventRecord;
+
+use app::App;
 
 fn main() {
-    println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+    let mut socket = PathBuf::from("/tmp/chorus.sock");
+    let mut snapshot = false;
+    let mut demo = false;
+    let mut session_arg: Option<String> = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--socket" => socket = PathBuf::from(args.next().expect("--socket 需要参数")),
+            "--snapshot" => snapshot = true,
+            "--demo" => demo = true,
+            "--session" => session_arg = args.next(),
+            other => {
+                eprintln!("未知参数: {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    if let Err(err) = run(&socket, snapshot, demo, session_arg) {
+        eprintln!("chorus-tui failed: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run(
+    socket: &PathBuf,
+    snapshot: bool,
+    demo: bool,
+    session_arg: Option<String>,
+) -> std::io::Result<()> {
+    let mut client = DaemonClient::connect(socket)?;
+    client.ping()?;
+
+    let mut sessions = client.list()?;
+    let mut selected = session_arg
+        .clone()
+        .and_then(|id| sessions.iter().position(|s| s.id == id))
+        .or_else(|| sessions.len().checked_sub(1));
+
+    if selected.is_none() && demo {
+        let id = client.create(
+            "sh",
+            &[
+                "-c".to_string(),
+                "printf 'hello from chorus\\n'; sleep 300".to_string(),
+            ],
+            "demo-agent",
+            "/tmp/workspace",
+        )?;
+        sessions = client.list()?;
+        selected = sessions.iter().position(|s| s.id == id);
+    }
+
+    let Some(index) = selected else {
+        if snapshot {
+            println!("no sessions");
+            return Ok(());
+        }
+        return Err(std::io::Error::other(
+            "没有会话；用 --demo 自动创建，或先通过 daemon 创建",
+        ));
+    };
+
+    let session_id = sessions[index].id.clone();
+    let (replay, rx) = client.subscribe(&session_id, 0)?;
+    let mut app = App::new(socket.display().to_string(), sessions, index);
+
+    for record in &replay {
+        app.apply(record);
+    }
+
+    if snapshot {
+        // 给实时事件一点时间（demo 会话输出在创建后立即产生）
+        let deadline = Instant::now() + Duration::from_millis(800);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(record) => app.apply(&record),
+                Err(_) => continue,
+            }
+        }
+        let lines = app.snapshot_lines(100, 30)?;
+        let mut stdout = std::io::stdout();
+        for line in lines {
+            writeln!(stdout, "{}", line)?;
+        }
+        return Ok(());
+    }
+
+    run_interactive(&mut client, &mut app, rx)
+}
+
+fn run_interactive(
+    client: &mut DaemonClient,
+    app: &mut App,
+    rx: std::sync::mpsc::Receiver<EventRecord>,
+) -> std::io::Result<()> {
+    use crossterm::event::{self, Event as TermEvent, KeyCode};
+    use crossterm::terminal::{
+        EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    };
+    use ratatui::Terminal;
+    use ratatui::backend::CrosstermBackend;
+
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    crossterm::execute!(stdout, EnterAlternateScreen)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+
+    let result = (|| -> std::io::Result<()> {
+        loop {
+            terminal.draw(|frame| app.render(frame))?;
+            while let Ok(record) = rx.try_recv() {
+                app.apply(&record);
+            }
+            if event::poll(Duration::from_millis(50))?
+                && let TermEvent::Key(key) = event::read()?
+            {
+                match key.code {
+                    KeyCode::Char('q') | KeyCode::Esc => break,
+                    KeyCode::Char('n') => {
+                        if let Err(err) = app.create_demo(client) {
+                            app.status = format!("create failed: {err}");
+                        }
+                    }
+                    KeyCode::Char('s') => {
+                        if let Err(err) = app.send_ping(client) {
+                            app.status = format!("send failed: {err}");
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => app.select_next(),
+                    KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
+                    _ => {}
+                }
+            }
+            if !app.running {
+                break;
+            }
+        }
+        Ok(())
+    })();
+
+    disable_raw_mode()?;
+    crossterm::execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    terminal.show_cursor()?;
+    result
 }

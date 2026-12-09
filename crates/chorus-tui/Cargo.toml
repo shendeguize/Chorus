@@ -1,6 +1,6 @@
 [package]
 name = "chorus-tui"
-description = "ratatui 终端壳"
+description = "ratatui 终端壳（连接 daemon 控制面）"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,10 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-client = { path = "../chorus-client" }
+chorus-proto = { path = "../chorus-proto" }
+ratatui.workspace = true
+crossterm.workspace = true
+
+[dev-dependencies]
+serde_bytes.workspace = true
