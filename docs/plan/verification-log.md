@@ -855,6 +855,25 @@
 - wasm 产物 259,391 bytes（门禁 280 KB）
 - 结论：中断/恢复能力在 TUI/Web/WASM 三壳全部具备
 
+## V-2026-12-10-86 · 空闲缓冲定时落盘 + 中断会话快照 + 跨壳恢复一致性
+
+- **发现并修复真实 bug**：事件日志的「50ms 批量 flush」只在**下一次 append** 时判断，
+  单条输出后长时间无写入时缓冲会一直留在内存——进程被 SIGKILL 会丢失该尾部输出
+  - 修复：`SessionManager` 启动后台 flusher，每 50ms `flush_all()`（Weak 持有日志，不阻塞退出）
+  - 回归：`lone_chunk_is_flushed_even_without_further_writes`（单条输出 + 300ms 后直接读日志文件命中）
+- 中断会话快照：`restart_e2e` 增加断言——崩溃重启后 `snapshot(old).tail` 含崩溃前已 flush 的输出
+- 跨壳一致性：新 `scripts/e2e-cross-shell-resume.sh`
+  - 真杀 daemon → 重启 → **TUI/Web/WASM 三壳均显示 interrupted**
+  - CLI `resume` → 新会话 → **TUI/Web/WASM 三壳均显示 running**
+  ```
+  CDP-PASS script result="step-web-sees-interrupted"
+  CDP-PASS script result="step-wasm-sees-interrupted"
+  CDP-PASS script result="step-web-sees-resumed"
+  CDP-PASS script result="step-wasm-sees-resumed"
+  e2e-cross-shell-resume OK: …
+  ```
+- 结论：崩溃场景的数据丢失窗口从「任意久」收敛到 ≤50ms，且三壳状态一致
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

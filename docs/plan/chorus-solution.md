@@ -121,7 +121,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 传输层：Unix socket + TCP 双传输（同一 NDJSON 协议），TUI 支持 `--socket` / `--tcp`
 - 真实 agent 冒烟：`claude` 已在 PTY 会话中启动并渲染信任确认界面（未发送 prompt、未消耗额度）
 - 安全：TCP 控制面强制配对鉴权（一次性配对码 → 设备 token，仅存 SHA-256 摘要）；Unix socket 0600
-- 落盘：事件日志批量 flush（64 条/50 ms），退出事件先 fsync 再广播；崩溃恢复 E2E 通过
+- 落盘：事件日志批量 flush（64 条/50 ms + 后台每 50 ms 定时 flush，避免空闲缓冲永不落盘），
+  退出事件先 fsync 再广播；崩溃恢复 E2E 通过
 - Windows：Job Object（KILL_ON_JOB_CLOSE）整树回收已实现，交叉编译通过（运行时待真机）
 - TUI：切换/新建会话时自动重新订阅（此前会停留在旧会话事件流）
 - 插件宿主 MVP：能力清单（fs/net/proc/ui/model/notify/session.observe）+ native 注册表 + WASM 沙箱（默认拒绝、燃料/内存上限、trap 隔离）

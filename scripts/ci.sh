@@ -100,6 +100,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-resume-browser.sh
   echo "==> e2e: cross-shell consistency"
   ./scripts/e2e-cross-shell.sh
+  echo "==> e2e: cross-shell interrupted resume"
+  ./scripts/e2e-cross-shell-resume.sh
   echo "==> e2e: formal wasm client"
   ./scripts/e2e-wasm-client.sh
   echo "==> e2e: wasm interrupted resume"
