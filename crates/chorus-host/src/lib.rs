@@ -259,8 +259,15 @@ impl PtySession {
         }
         #[cfg(not(windows))]
         signal_tree(self.pid, Signal::Kill);
-        // 收尸，避免僵尸
-        let _ = self.child.wait();
+        // 收尸，避免僵尸；但**必须有界**——某些进程（如 node 启动的 CLI）
+        // 在 SIGKILL 后 wait 仍可能长时间不返回，不能让它挂死控制面。
+        let reap_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < reap_deadline {
+            match self.child.try_wait() {
+                Ok(Some(_)) | Err(_) => break,
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
         self.exited = true;
         Ok(false)
     }
