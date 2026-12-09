@@ -306,14 +306,16 @@ fn terminate_reaps_tree_and_exits() {
 #[test]
 fn restart_marks_interrupted_and_resume_works() {
     let dir = tmp_dir("recover");
-    let session_id;
-    {
+    let session_id = {
         let manager = SessionManager::new(&dir).expect("manager");
-        session_id = manager
+        let id = manager
             .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
             .expect("create");
         assert!(manager.list().expect("list").iter().all(|s| !s.interrupted));
-    }
+        // 用 forget 模拟 daemon 被 SIGKILL：不能走 Drop（否则子进程退出会写 SessionExited）
+        std::mem::forget(manager);
+        id
+    };
 
     // 模拟 daemon 重启：同一 data dir 重新打开
     let manager = SessionManager::new(&dir).expect("manager2");

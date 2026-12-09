@@ -85,15 +85,30 @@ pub struct PtySession {
 impl PtySession {
     /// 启动进程并返回会话；输出通过 [`PtySession::output`] 流式读取。
     pub fn spawn(spec: &PtySpawn) -> Result<Self, HostError> {
+        // openpty 在系统资源紧张时可能瞬时失败（测试并发/大量 PTY），做有限重试
         let pty = native_pty_system();
-        let pair = pty
-            .openpty(PtySize {
+        let mut last_error = None;
+        let mut pair = None;
+        for _ in 0..3 {
+            match pty.openpty(PtySize {
                 rows: spec.rows,
                 cols: spec.cols,
                 pixel_width: 0,
                 pixel_height: 0,
-            })
-            .map_err(|e| HostError::Spawn(e.to_string()))?;
+            }) {
+                Ok(value) => {
+                    pair = Some(value);
+                    break;
+                }
+                Err(err) => {
+                    last_error = Some(err.to_string());
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        let pair = pair.ok_or_else(|| {
+            HostError::Spawn(last_error.unwrap_or_else(|| "openpty failed".into()))
+        })?;
 
         let mut cmd = CommandBuilder::new(&spec.program);
         for arg in &spec.args {
