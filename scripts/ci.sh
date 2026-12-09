@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
 # 本地等价 CI：格式、lint、测试与 M0 spike。
-# 用法：scripts/ci.sh [--spikes]
+#
+# 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent]
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/.."
+
+with_cross=0
+with_spikes=0
+with_e2e=0
+with_real_agent=0
+for arg in "$@"; do
+  case "$arg" in
+    --cross) with_cross=1 ;;
+    --spikes) with_spikes=1 ;;
+    --e2e) with_e2e=1 ;;
+    --real-agent) with_real_agent=1 ;;
+    *)
+      echo "未知参数: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
 
 echo "==> cargo fmt"
 cargo fmt --all -- --check
@@ -15,7 +33,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> cargo test"
 cargo test --workspace
 
-if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
+if [ "$with_cross" = 1 ]; then
   echo "==> cross-target check"
   # wasmtime（plugin-host 及依赖它的 daemon）交叉编译需要目标平台 C 工具链。
   # 本机对四个目标检查不依赖 wasm 的 crates；含 wasm 的 daemon/plugin-host 只检查
@@ -30,17 +48,17 @@ if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
   done
 fi
 
-if [ "${1:-}" = "--e2e" ] || [ "${2:-}" = "--e2e" ] || [ "${3:-}" = "--e2e" ]; then
+if [ "$with_e2e" = 1 ]; then
   echo "==> e2e: daemon + tui"
   ./scripts/e2e-tui.sh
 fi
 
-if [ "${1:-}" = "--real-agent" ] || [ "${2:-}" = "--real-agent" ] || [ "${3:-}" = "--real-agent" ]; then
+if [ "$with_real_agent" = 1 ]; then
   echo "==> e2e: real agent (claude)"
   ./scripts/e2e-real-agent.sh
 fi
 
-if [ "${1:-}" = "--spikes" ] || [ "${2:-}" = "--spikes" ]; then
+if [ "$with_spikes" = 1 ]; then
   # 仅运行已实现的门禁用例；s1/s5 落地后再加入
   for spike in s2-pty s3-wasm s4-proto e2e-pipeline; do
     echo "==> spike $spike"
