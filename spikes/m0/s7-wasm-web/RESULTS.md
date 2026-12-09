@@ -7,15 +7,16 @@
 - `wasm32-unknown-unknown` cdylib，不依赖 wasm-bindgen：
   - Rust 侧：保存 token、JSON 解析、状态机（hello → list），通过 `alloc/dealloc` 暴露内存；
   - JS 侧：WebSocket 收发 + 内存读写（`js_ws_open/js_ws_send/js_log` 导入）。
-- 页面加载 wasm 后连接 daemon 的 `--ws` 端点，认证后发 `list`，把会话数写进 DOM。
+- 页面加载 wasm 后连接 daemon 的 `--ws` 端点，认证后发 `list`，再对第一个会话发 `subscribe`，
+  把 replay/事件里的 `PtyChunk` 字节拼进输出缓冲，由 JS 渲染会话数、事件数与输出标记。
 
 ## 结果（2026-12-10）
 
 ```
-CDP-PASS dom value=true      # 浏览器内 wasm 客户端渲染出 WASM-WEB-PASS sessions=N
+CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=1 marker=true"
 ```
 
-- wasm 产物 78 KB（release, lto, opt-level=s）。
+- wasm 产物 ~80 KB（release, lto, opt-level=s）。
 
 ## 结论
 

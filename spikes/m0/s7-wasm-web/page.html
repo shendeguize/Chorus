@@ -60,9 +60,15 @@ instance.exports.start(up, u.length, tp, tk.length);
 setInterval(() => {
   const authed = instance.exports.authenticated() === 1;
   const count = instance.exports.session_count();
-  if (authed && count > 0) {
+  const events = instance.exports.event_count();
+  const outLen = instance.exports.output_len();
+  const output = outLen > 0
+    ? new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), outLen))
+    : "";
+  const hasMarker = output.includes("hello from wasm");
+  if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
-      `WASM-WEB-PASS wire=ws-ndjson sessions=${count}`;
+      `WASM-WEB-PASS wire=ws-ndjson sessions=${count} events=${events} marker=${hasMarker}`;
   }
 }, 200);
 </script>

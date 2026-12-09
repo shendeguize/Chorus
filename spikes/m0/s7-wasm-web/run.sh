@@ -28,8 +28,8 @@ for _ in $(seq 1 50); do grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && 
 ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 [ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
 
-"$REPO/target/debug/chorus-cli" --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 60" \
-  --agent spike --workspace /tmp >/dev/null
+"$REPO/target/debug/chorus-cli" --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'hello from wasm\\n'; sleep 60" --agent spike --workspace /tmp >/dev/null
 
 python3 -m http.server 8899 --bind 127.0.0.1 >"$tmp/http.log" 2>&1 &
 http_pid=$!
@@ -37,7 +37,7 @@ for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:8899/page.html" 
 
 node "$REPO/scripts/cdp-drive.mjs" dom \
   "http://127.0.0.1:8899/page.html?ws=ws://${ws_addr}&token=web-token" \
-  "(document.getElementById('out')?.textContent || '').includes('WASM-WEB-PASS')" \
+  "(() => { const t = (document.getElementById('out')?.textContent) || ''; return (t.includes('WASM-WEB-PASS') && t.includes('marker=true')) ? t : false; })()" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || {
     echo "s7 FAIL：浏览器 WASM 客户端未拿到会话"; tail -10 "$tmp/cdp.err"; exit 1
   }

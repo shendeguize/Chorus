@@ -20,6 +20,9 @@ static mut TOKEN: String = String::new();
 static mut SESSION_COUNT: usize = 0;
 static mut AUTHED: bool = false;
 static mut LAST_SERVER: String = String::new();
+static mut SUBSCRIBED: bool = false;
+static mut EVENT_COUNT: usize = 0;
+static mut OUTPUT: String = String::new();
 
 /// 分配 guest 内存供 JS 写入（返回指针）。
 #[no_mangle]
@@ -47,6 +50,9 @@ pub extern "C" fn start(url_ptr: *const u8, url_len: usize, token_ptr: *const u8
         TOKEN = String::from_utf8_lossy(token).into_owned();
         SESSION_COUNT = 0;
         AUTHED = false;
+        SUBSCRIBED = false;
+        EVENT_COUNT = 0;
+        OUTPUT.clear();
         LAST_SERVER = String::from_utf8_lossy(url).into_owned();
     }
     unsafe { js_ws_open(url_ptr, url_len) };
@@ -76,10 +82,64 @@ pub extern "C" fn on_ws_message(ptr: *const u8, len: usize) {
         unsafe {
             SESSION_COUNT = sessions.len();
         }
+        let subscribed = unsafe { SUBSCRIBED };
+        if !subscribed {
+            if let Some(first) = sessions.first().and_then(|s| s.get("id")).and_then(Value::as_str)
+            {
+                let subscribe = json!({"cmd":"subscribe","session":first,"from":0}).to_string();
+                unsafe {
+                    SUBSCRIBED = true;
+                }
+                send(&subscribe);
+            }
+        }
+    }
+    if let Some(replay) = value.get("replay").and_then(Value::as_array) {
+        for record in replay {
+            append_chunk(record);
+        }
+    }
+    if value.get("type").and_then(Value::as_str) == Some("event") {
+        if let Some(record) = value.get("record") {
+            append_chunk(record);
+        }
     }
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         log_line(&format!("ws error: {error}"));
     }
+}
+
+fn append_chunk(record: &Value) {
+    let Some(data) = record.pointer("/event/PtyChunk/data").and_then(Value::as_array) else {
+        return;
+    };
+    let bytes: Vec<u8> = data
+        .iter()
+        .filter_map(Value::as_u64)
+        .map(|v| v as u8)
+        .collect();
+    unsafe {
+        OUTPUT.push_str(&String::from_utf8_lossy(&bytes));
+        EVENT_COUNT += 1;
+    }
+}
+
+/// 已订阅会话的事件数。
+#[no_mangle]
+pub extern "C" fn event_count() -> usize {
+    unsafe { EVENT_COUNT }
+}
+
+/// 输出缓冲指针（JS 读取用）。
+#[no_mangle]
+pub extern "C" fn output_ptr() -> *const u8 {
+    unsafe { OUTPUT.as_ptr() }
+}
+
+/// 输出缓冲长度。
+#[no_mangle]
+pub extern "C" fn output_len() -> usize {
+    unsafe { OUTPUT.len() }
 }
 
 /// 已认证。
