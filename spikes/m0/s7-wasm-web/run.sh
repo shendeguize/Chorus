@@ -8,6 +8,8 @@ REPO=../../..
 
 rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown --quiet
+wasm_size=$(wc -c < target/wasm32-unknown-unknown/release/chorus_spike_s7_wasm_web.wasm | tr -d ' ')
+[ "$wasm_size" -lt 260000 ] || { echo "s7 FAIL：wasm 体积 ${wasm_size} 超过 260KB 阈值"; exit 1; }
 
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 [ -x "$CHROME" ] || { echo "s7 SKIP（未安装 Chrome）"; exit 0; }
@@ -84,6 +86,7 @@ node "$REPO/scripts/cdp-drive.mjs" script \
     echo "s7 FAIL"; tail -6 "$tmp/cdp.err"; exit 1
   }
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
+echo "wasm_size=${wasm_size}"
 
 # 另一组：多会话切换（独立页面实例，验证 select_session + 事件通道重建）
 switch_script='(async () => {

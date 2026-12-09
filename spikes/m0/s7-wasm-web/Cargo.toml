@@ -13,5 +13,8 @@ serde_json = "1"
 chorus-proto = { path = "../../../crates/chorus-proto" }
 
 [profile.release]
-opt-level = "s"
-lto = true
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

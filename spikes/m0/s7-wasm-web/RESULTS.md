@@ -28,11 +28,12 @@ CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=3 marker=true
   ```
   即：会话 0 收到 marker-alpha → 输入回显 → 切到会话 1 收到 marker-beta → 再输入回显。
 - 二进制帧（2026-12-10）：hello 声明 `frames: true`，事件流由 daemon 发 `chorus-proto` v1 帧，
-  wasm 侧用 `decode_record` 解出 `PtyChunk`（与原生传输共用编解码）；wasm 产物 ~357KB。
+  wasm 侧用 `decode_record` 解出 `PtyChunk`（与原生传输共用编解码）。
 - 自动重连（2026-12-10）：通道关闭时 wasm 置 `want_ctrl/want_event`，JS 轮询重建连接并重新认证；
   wasm 保存当前会话 id，重连后按 id 找回并重新订阅（replay），输出与输入能力自动恢复。
   验证：主动断开两条通道 → `reconnects=1`、`marker-alpha` 重新出现、重连后输入仍回显。
-- wasm 产物 ~80 KB（release, lto, opt-level=s）。
+- 体积：`opt-level="z"` + `lto="fat"` + `codegen-units=1` + `panic="abort"` + `strip` 后
+  **357 KB → 209 KB**；`run.sh` 内置 260 KB 体积回归阈值。
 
 ## 结论
 
