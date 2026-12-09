@@ -83,9 +83,14 @@ function drawSessions(rows) {
   rows.forEach((s) => {
     const div = document.createElement("div");
     div.className = "session";
-    const state = s.exit_code === null || s.exit_code === undefined ? "running" : ("exit=" + s.exit_code);
+    const state = s.interrupted
+      ? "interrupted（点击恢复）"
+      : (s.exit_code === null || s.exit_code === undefined ? "running" : ("exit=" + s.exit_code));
     div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent + " · " + state : "");
-    div.onclick = () => subscribeSession(s.id);
+    div.onclick = () => {
+      if (s.interrupted) { send({cmd: "resume", session: s.id}); setTimeout(() => send({cmd: "list"}), 400); }
+      else subscribeSession(s.id);
+    };
     box.appendChild(div);
   });
   $("info").textContent = infoText + " · sessions=" + rows.length;
