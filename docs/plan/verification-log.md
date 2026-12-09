@@ -738,6 +738,17 @@
 - wasm 产物 248,358 bytes（门禁 280 KB）
 - 结论：会话/配对/凭据/插件/同步五类能力在 TUI、Web、WASM 三壳对齐
 
+## V-2026-12-10-78 · 跨壳状态一致性 E2E
+
+- 新 `scripts/e2e-cross-shell.sh`：同一 daemon 下验证四端看到同一状态
+  1. CLI 轮换 → TUI 快照显示 epoch 1
+  2. Web 面板看到 epoch 1 → 在 Web 点击轮换 → epoch 2
+  3. CLI/TUI 看到 Web 轮换后的 epoch 2
+  4. CLI 配对 A/B → TUI（对端前缀）、Web（peers 列表）、WASM（peers 文本）都显示同一对端
+- 附带：修复脚本里误写的 `\\` 续行（导致 wasm 步骤命令被截断）；`cdp-drive.mjs` 增加
+  `CDP_DEBUG=1` 调试输出（argv/launchArgs/chrome stderr）与 Chrome 启动失败重试
+- 结论：「同一 daemon、多个壳」的状态一致性有自动化证据，且三壳轮换/配对互通
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
