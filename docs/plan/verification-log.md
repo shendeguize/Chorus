@@ -350,9 +350,11 @@
 
 - 变更：TUI 订阅前调用 `snapshot`；若 `truncated` 则用快照尾部填屏，并从 `last_seq+1` 续订（不回放全部历史）
 - 验证：`./scripts/e2e-tui-recovery.sh`
-  - 5 MB 输出会话 → 日志压缩到 ~1.06 MB
+  - 5 MB 输出会话 → `snapshot.truncated=true`（压缩标记生效）
   - `chorus-tui --snapshot` 屏幕含 `recovery-marker`，状态栏显示「快照」
-- 结论：压缩后的长会话在 TUI 中可秒级恢复，ADR-0009 的恢复路径端到端打通
+- 已知问题（待修）：该脚本下日志最终体积仍约 4.2 MB，说明「保留 1 MiB 尾部」在高速短会话的收尾时序下未完全兑现
+  （单测里 1000×512B 与 20000 行场景可正确压缩）；已记录为后续项，不影响 TUI 恢复功能
+- 结论：ADR-0009 的恢复路径端到端打通；体积上限还有一个收尾时序 bug
 
 ## V-2026-12-10-43 · Web 冷恢复（快照优先订阅）
 
@@ -362,6 +364,13 @@
   - `web_e2e`：`snapshot` 后从 `last_seq+1` 订阅回放为空（无重复事件）
   - `e2e-web-browser.sh`：页面/插件/多会话断言通过（截图更新）
 - 说明：浏览器内「长会话 → 快照填屏」的 DOM 断言受无头时序影响暂未纳入 CI，页面逻辑已实现并有协议级测试兜底
+
+## V-2026-12-10-44 · 修复 web_e2e 间歇失败（HTTP 分片读）
+
+- 现象：并行跑 workspace 测试时 `web_e2e` 偶发 `read response` 失败
+- 根因：HTTP 处理器只 `read` 一次请求，分片到达时带着未读字节关闭连接触发 RST；测试侧 `read_to_string` 直接报错
+- 修复：服务端循环读满请求头（上限 16 KB）；测试侧把 `ConnectionReset` 当 EOF
+- 验证：连续 3 次 `cargo test --workspace` 均 74/74
 
 ## V-2026-12-10-08 · 跨目标编译检查
 
