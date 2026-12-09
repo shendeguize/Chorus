@@ -928,6 +928,19 @@
   ```
 - 结论：审批事件从协议/落盘到 TUI/Web 展示与回写形成最小闭环（agent 适配器后续接入即可）
 
+## V-2026-12-10-91 · 审批提示自动探测（adapter 钩子的最小实现）
+
+- core 读取线程扫描最近 4 KiB 输出，命中通用提示（`doyoutrustthefiles` / `trustthisfolder` /
+  `requiresapproval` / `需要审批`）时自动写 `ApprovalRequested`（durable），同一提示只发一次，
+  直到 `ApprovalResolved` 才允许再次触发
+- 新增 daemon `events` 命令（回放事件）+ client `replay` + CLI `events <id>`（打印 `seq	类型`）
+- 验证：
+  - core：`trust_prompt_emits_single_approval_request`（去重 + resolve 后可再次触发）
+  - `./scripts/e2e-approval-watch.sh`：会话打印 claude 信任提示 → 自动产生且**只有一条**
+    `ApprovalRequested` → TUI 快照显示「需审批」→ `approve` 后记录 `ApprovalResolved`
+- 期间修复：探测开销曾拖慢读取线程使编译器压缩测试抖动 → 改为尾窗 4 KiB + 轮询等待压缩完成
+- 结论：真实 agent（claude）的信任提示现在会自动进入审批事件流；后续 adapter 可复用同一通路
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
