@@ -79,6 +79,11 @@ impl App {
         String::from_utf8_lossy(&self.output).into_owned()
     }
 
+    /// 清空输出缓冲（切换会话时用）。
+    pub fn clear_output(&mut self) {
+        self.output.clear();
+    }
+
     /// 选中下一个会话。
     pub fn select_next(&mut self) {
         if !self.sessions.is_empty() {

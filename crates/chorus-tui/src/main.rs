@@ -142,7 +142,7 @@ fn run(
 fn run_interactive(
     client: &mut DaemonClient,
     app: &mut App,
-    rx: std::sync::mpsc::Receiver<EventRecord>,
+    mut rx: std::sync::mpsc::Receiver<EventRecord>,
 ) -> std::io::Result<()> {
     use crossterm::event::{self, Event as TermEvent, KeyCode};
     use crossterm::terminal::{
@@ -157,8 +157,25 @@ fn run_interactive(
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
+    let mut subscribed = app.active.clone();
     let result = (|| -> std::io::Result<()> {
         loop {
+            // 切换会话后重新订阅（j/k、n、c 都会改 active）
+            if app.active != subscribed {
+                if let Some(id) = app.active.clone() {
+                    match client.subscribe(&id, 0) {
+                        Ok((replay, new_rx)) => {
+                            app.clear_output();
+                            for record in &replay {
+                                app.apply(record);
+                            }
+                            rx = new_rx;
+                            subscribed = Some(id);
+                        }
+                        Err(err) => app.status = format!("subscribe failed: {err}"),
+                    }
+                }
+            }
             terminal.draw(|frame| app.render(frame))?;
             while let Ok(record) = rx.try_recv() {
                 app.apply(&record);
