@@ -99,8 +99,9 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 | S2 PTY / 进程树 | PASS（macOS aarch64） | 12/12；22.3 MiB/s；冷启动 p50 2.3 ms；SIGHUP 免疫进程可逃逸 | 必须进程组/Job Object 回收（ADR-0020） |
 | S4 协议 / 回放 | PASS | 10k 事件 8.3 MiB；回放 3.66 ms（目标 <1.5 s）；损坏帧零 panic | 回放与续传方案可行（ADR-0018） |
 | S3 WASM 沙箱 | PASS | 6/6；未授权 import 拒绝；trap/燃料/内存上限生效；0.10 µs/call | 能力清单模型可落地（ADR-0008） |
-| S1 GPUI | 未开始 | CJK/IME、10 万行滚动、WASM 延迟 | 下一个门禁 |
+| S1 GPUI | **阻塞（环境）** | 本机缺少 Metal 编译器（仅 CLT，无 Xcode） | 需安装 Xcode 或在 Linux CI 验证 |
 | S5 uniffi | 未开始 | Swift/Kotlin 绑定冒烟 | M4 前置，不阻塞 M1 |
+| E2E 心跳 | PASS | 1000 行→983 事件无损；续传一致；p95 709 ns | PTY→事件→回放链路成立 |
 
 ## 8. 风险
 

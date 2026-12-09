@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "chorus-spike-s1b-slint"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 仅验证后端可编译性；UI 代码在 S1 门禁确定主框架后补
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg"] }
