@@ -10,9 +10,13 @@ rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 authors = ["Chorus contributors"]
 
-# 依赖在 M1 由具体 crate 按需引入（避免空骨架产生 unused 告警）。
-# 计划栈：serde/serde_json/ciborium（协议）、tokio（运行时）、tracing（可观测）、
-#         thiserror（错误）、ulid（ID）、wasmtime（插件宿主）。
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
+ciborium = "0.2"
+thiserror = "2"
+portable-pty = "0.9"
+rustix = { version = "1", features = ["process"] }
 
 [profile.release]
 lto = "thin"

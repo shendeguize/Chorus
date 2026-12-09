@@ -1,6 +1,320 @@
-//! Chorus Wire Protocol v1 的类型、帧格式与 schema 导出
+//! Chorus Wire Protocol v1：事件类型与帧编解码（ADR-0018）。
 //!
-//! 当前为骨架，接口将在 M1 按 ADR-0003 / ADR-0006 落地。
+//! 帧格式：`[magic:u8][len:u32 BE][CBOR payload]`。
+//! - `magic` 固定为 [`FRAME_MAGIC`]，用于在解码早期拒绝错位数据；
+//! - `len` 为 payload 字节数，上限 [`MAX_FRAME_LEN`]；
+//! - payload 为 [`Event`] 的 CBOR 编码。
+//!
+//! 当前实现覆盖 M1 所需的本地事件流；网络与插件 ABI 在后续版本追加。
 
-/// crate 版本（编译期注入）。
-pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
+#![forbid(unsafe_code)]
+
+use serde::{Deserialize, Serialize};
+use serde_bytes::ByteBuf;
+
+/// 协议主版本；破坏性变更时 +1，并在 `/v{major}/` 路径上并行提供。
+pub const PROTO_MAJOR: u16 = 1;
+
+/// 帧魔数，避免把任意字节流误判为事件流。
+pub const FRAME_MAGIC: u8 = 0xC1;
+
+/// 单帧 payload 上限（8 MiB）；超过视为异常并拒绝。
+pub const MAX_FRAME_LEN: usize = 8 * 1024 * 1024;
+
+/// 帧头长度：1 字节 magic + 4 字节大端长度。
+pub const FRAME_HEADER_LEN: usize = 5;
+
+/// 一个 agent 会话中发生的不可变事实。
+///
+/// 事件是 Append-only 的：只能追加、不能修改；客户端据此重建状态（ADR-0009）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Event {
+    /// 会话创建。
+    SessionCreated {
+        /// 会话 ULID。
+        session: String,
+        /// 承载会话的 Host。
+        host: String,
+        /// 工作区路径。
+        workspace: String,
+    },
+    /// agent 进程已启动。
+    AgentSpawned {
+        /// 会话 ULID。
+        session: String,
+        /// agent 适配器标识（如 `claude-code`）。
+        agent: String,
+        /// 子进程 pid。
+        pid: u32,
+    },
+    /// PTY 输出分片（按到达顺序拼接即完整输出）。
+    PtyChunk {
+        /// 会话内自增序号（从 1 开始，单调无空洞）。
+        seq: u64,
+        /// 原始字节。
+        data: ByteBuf,
+    },
+    /// agent 发起工具调用。
+    ToolCall {
+        /// 会话 ULID。
+        session: String,
+        /// 工具名。
+        tool: String,
+        /// 参数（CBOR/JSON 原始字节，由适配器解释）。
+        args: ByteBuf,
+    },
+    /// 需要人工审批。
+    ApprovalRequested {
+        /// 会话 ULID。
+        session: String,
+        /// 原因摘要。
+        reason: String,
+    },
+    /// 工作区文件发生变化。
+    FileChanged {
+        /// 会话 ULID。
+        session: String,
+        /// 相对路径。
+        path: String,
+        /// 新增行数。
+        additions: u32,
+        /// 删除行数。
+        deletions: u32,
+    },
+    /// 会话结束。
+    SessionExited {
+        /// 会话 ULID。
+        session: String,
+        /// 进程退出码。
+        code: i32,
+    },
+}
+
+impl Event {
+    /// 事件所属会话（`PtyChunk` 不携带 session，由所在会话流决定）。
+    pub fn session(&self) -> Option<&str> {
+        match self {
+            Event::SessionCreated { session, .. }
+            | Event::AgentSpawned { session, .. }
+            | Event::ToolCall { session, .. }
+            | Event::ApprovalRequested { session, .. }
+            | Event::FileChanged { session, .. }
+            | Event::SessionExited { session, .. } => Some(session),
+            Event::PtyChunk { .. } => None,
+        }
+    }
+}
+
+/// 帧编解码错误。
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum FrameError {
+    /// magic 不匹配。
+    #[error("bad frame magic: got 0x{0:02x}, want 0x{1:02x}")]
+    BadMagic(u8, u8),
+    /// 帧头不完整（流式解码时常见，调用方应等待更多字节）。
+    #[error("truncated header: need {need} bytes, have {have}")]
+    TruncatedHeader {
+        /// 需要的字节数。
+        need: usize,
+        /// 实际可用字节数。
+        have: usize,
+    },
+    /// payload 不完整。
+    #[error("truncated payload: need {need} bytes, have {have}")]
+    TruncatedPayload {
+        /// 需要的字节数。
+        need: usize,
+        /// 实际可用字节数。
+        have: usize,
+    },
+    /// payload 超过上限。
+    #[error("frame too large: {len} > {max}")]
+    TooLarge {
+        /// 声明的长度。
+        len: usize,
+        /// 允许的上限。
+        max: usize,
+    },
+    /// CBOR 解码失败。
+    #[error("cbor decode failed: {0}")]
+    Decode(String),
+}
+
+/// 把事件编码为一帧并追加到 `out`，返回写入的字节数。
+pub fn encode_frame(event: &Event, out: &mut Vec<u8>) -> Result<usize, FrameError> {
+    let mut payload = Vec::new();
+    ciborium::into_writer(event, &mut payload).map_err(|e| FrameError::Decode(e.to_string()))?;
+    if payload.len() > MAX_FRAME_LEN {
+        return Err(FrameError::TooLarge {
+            len: payload.len(),
+            max: MAX_FRAME_LEN,
+        });
+    }
+    out.push(FRAME_MAGIC);
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(&payload);
+    Ok(FRAME_HEADER_LEN + payload.len())
+}
+
+/// 从 `buf` 解码一帧，返回 `(事件, 消耗字节数)`；数据不完整时返回错误。
+pub fn decode_frame(buf: &[u8]) -> Result<(Event, usize), FrameError> {
+    if buf.len() < FRAME_HEADER_LEN {
+        return Err(FrameError::TruncatedHeader {
+            need: FRAME_HEADER_LEN,
+            have: buf.len(),
+        });
+    }
+    if buf[0] != FRAME_MAGIC {
+        return Err(FrameError::BadMagic(buf[0], FRAME_MAGIC));
+    }
+    let len = u32::from_be_bytes([buf[1], buf[2], buf[3], buf[4]]) as usize;
+    if len > MAX_FRAME_LEN {
+        return Err(FrameError::TooLarge {
+            len,
+            max: MAX_FRAME_LEN,
+        });
+    }
+    let available = buf.len() - FRAME_HEADER_LEN;
+    if available < len {
+        return Err(FrameError::TruncatedPayload {
+            need: len,
+            have: available,
+        });
+    }
+    let event: Event = ciborium::from_reader(&buf[FRAME_HEADER_LEN..FRAME_HEADER_LEN + len])
+        .map_err(|e| FrameError::Decode(e.to_string()))?;
+    Ok((event, FRAME_HEADER_LEN + len))
+}
+
+/// 解码整段缓冲区中的全部事件；末尾残缺帧会报错（调用方可保留剩余字节重试）。
+pub fn decode_all(mut buf: &[u8]) -> Result<Vec<Event>, FrameError> {
+    let mut events = Vec::new();
+    while !buf.is_empty() {
+        let (event, used) = decode_frame(buf)?;
+        events.push(event);
+        buf = &buf[used..];
+    }
+    Ok(events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_events() -> Vec<Event> {
+        vec![
+            Event::SessionCreated {
+                session: "01JTEST".into(),
+                host: "host-a".into(),
+                workspace: "/repo".into(),
+            },
+            Event::AgentSpawned {
+                session: "01JTEST".into(),
+                agent: "claude-code".into(),
+                pid: 4242,
+            },
+            Event::PtyChunk {
+                seq: 1,
+                data: ByteBuf::from(vec![b'a'; 1024]),
+            },
+            Event::ToolCall {
+                session: "01JTEST".into(),
+                tool: "edit".into(),
+                args: ByteBuf::from(b"{\"path\":\"a.rs\"}".to_vec()),
+            },
+            Event::ApprovalRequested {
+                session: "01JTEST".into(),
+                reason: "write outside workspace".into(),
+            },
+            Event::FileChanged {
+                session: "01JTEST".into(),
+                path: "src/main.rs".into(),
+                additions: 3,
+                deletions: 1,
+            },
+            Event::SessionExited {
+                session: "01JTEST".into(),
+                code: 0,
+            },
+        ]
+    }
+
+    #[test]
+    fn roundtrip_all_variants() {
+        let mut buf = Vec::new();
+        for ev in sample_events() {
+            let before = buf.len();
+            let n = encode_frame(&ev, &mut buf).unwrap();
+            assert_eq!(n, buf.len() - before);
+        }
+        let decoded = decode_all(&buf).unwrap();
+        assert_eq!(decoded, sample_events());
+    }
+
+    #[test]
+    fn stream_partial_frame_is_reported_not_lost() {
+        let mut buf = Vec::new();
+        encode_frame(
+            &Event::PtyChunk {
+                seq: 7,
+                data: ByteBuf::from(b"hello".to_vec()),
+            },
+            &mut buf,
+        )
+        .unwrap();
+        // 只给前 3 个字节：应报缺头
+        assert!(matches!(
+            decode_frame(&buf[..3]),
+            Err(FrameError::TruncatedHeader { .. })
+        ));
+        // 给头 + 半个 payload：应报缺 payload
+        let cut = FRAME_HEADER_LEN + 2;
+        assert!(matches!(
+            decode_frame(&buf[..cut]),
+            Err(FrameError::TruncatedPayload { .. })
+        ));
+        // 完整帧可解
+        let (ev, used) = decode_frame(&buf).unwrap();
+        assert_eq!(used, buf.len());
+        assert!(matches!(ev, Event::PtyChunk { seq: 7, .. }));
+    }
+
+    #[test]
+    fn rejects_bad_magic_and_oversize() {
+        let mut buf = Vec::new();
+        encode_frame(
+            &Event::SessionExited {
+                session: "s".into(),
+                code: 1,
+            },
+            &mut buf,
+        )
+        .unwrap();
+        let mut bad = buf.clone();
+        bad[0] = 0x00;
+        assert!(matches!(decode_frame(&bad), Err(FrameError::BadMagic(..))));
+
+        let mut huge = vec![FRAME_MAGIC];
+        huge.extend_from_slice(&(u32::MAX).to_be_bytes());
+        assert!(matches!(
+            decode_frame(&huge),
+            Err(FrameError::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn random_garbage_never_panics() {
+        let mut seed: u64 = 0xDEAD_BEEF;
+        for _ in 0..1000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let len = (seed as usize) % 64;
+            let mut junk = Vec::with_capacity(len);
+            for _ in 0..len {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                junk.push((seed >> 24) as u8);
+            }
+            let _ = decode_frame(&junk);
+            let _ = decode_all(&junk);
+        }
+    }
+}
