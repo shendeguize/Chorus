@@ -555,6 +555,19 @@
   交互式按键路径由单测覆盖选择逻辑，未做 PTY 级自动化
 - 结论：插件能力在 TUI 有可视化入口（替换此前只能 CLI/Web 操作）
 
+## V-2026-12-10-62 · 插件多信任根 + 审计日志轮转
+
+- 信任根：
+  - `--plugin-pubkey` 可重复（多把公钥）；
+  - 还支持 `<data>/trusted-keys.txt`（每行一个 hex、`#` 注释），便于分发/轮换；
+  - 验签改为「任一信任根通过即可」，无信任根时不校验（保持旧行为）
+- 审计轮转：`audit.log` 超过阈值（默认 1 MiB，可用 `CHORUS_AUDIT_MAX_BYTES` 覆盖）时轮转为 `audit.log.1`
+- 验证 `./scripts/e2e-plugin-trust.sh`：
+  - key2 签名的插件仅通过 `trusted-keys.txt` 被接受（命令行只给 key1）→ `ready`
+  - key3（未知）签名的插件 → `error`
+  - 小阈值下多次启动 → 出现 `audit.log.1` 且内容含审计记录
+- 结论：插件信任根可分发/可轮换，审计日志有界
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

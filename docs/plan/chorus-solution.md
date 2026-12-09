@@ -142,7 +142,9 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 插件执行闭环：浏览器 `?runplugin=<id>` 自动执行并显示返回值（DOM 断言 `插件返回: 200`）
 - 会话快照：`snapshot` 命令返回元信息 + `last_seq` + `truncated` + 最近输出，供压缩后的 UI 恢复（core/daemon/client/CLI 全链路）
 - 插件签名：`chorus-sign`（ed25519）+ 清单 `signature` + daemon `--plugin-pubkey` 强制校验；CLI 提供 keygen/sign 工具，signed/unsigned/tampered 三态 E2E
-- 插件审计：加载结果写 `audit.log` 并可经 `audit` 命令/CLI 查询（含 signature_verified）
+- 插件审计：加载结果写 `audit.log` 并可经 `audit` 命令/CLI 查询（含 signature_verified）；
+  超过阈值自动轮转为 `audit.log.1`
+- 插件信任根：`--plugin-pubkey` 可重复 + `trusted-keys.txt`，任一信任根验签通过即可
 - 凭据保险库 + 设备间 E2EE 同步原型（`chorus-secrets` + CLI + 双设备 E2E）
 - daemon 凭据服务：vault 读写/导出/导入命令 + 配对短码（SAS，防中间人比对）
 - 配对工作流：pair-initiate/confirm/complete/status 状态机（未确认拒绝、完成即失效），双向凭据交换 E2E
