@@ -113,6 +113,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let id = cmd_args.first().ok_or("kill 需要 <session>")?;
             client.kill(id)?;
         }
+        "info" => {
+            let reply = client.call(serde_json::json!({"cmd":"info"}))?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&reply)?);
+            } else {
+                println!(
+                    "version={} proto={} sessions={} plugins={} devices={}",
+                    reply["version"].as_str().unwrap_or("?"),
+                    reply["proto"].as_u64().unwrap_or(0),
+                    reply["sessions"].as_u64().unwrap_or(0),
+                    reply["plugins"].as_u64().unwrap_or(0),
+                    reply["devices"].as_u64().unwrap_or(0)
+                );
+            }
+        }
         "plugins" => {
             let plugins = client.plugins()?;
             if json_out {
@@ -229,6 +244,7 @@ fn print_help() {
          send <session> <data>        写入输入（可含 \\n）\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
+         info                         守护进程信息\n  \
          plugins | plugin-run <id>\n  \
          devices | revoke <device-id>"
     );
