@@ -39,6 +39,7 @@ pub struct DaemonClient {
     connector: Connector,
     stream: Box<dyn Transport>,
     buf: Vec<u8>,
+    token: Option<String>,
 }
 
 impl DaemonClient {
@@ -75,6 +76,7 @@ impl DaemonClient {
             connector,
             stream,
             buf: Vec::with_capacity(256),
+            token: None,
         }
     }
 
@@ -90,6 +92,25 @@ impl DaemonClient {
         let line = self.read_line()?;
         serde_json::from_str(&line)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+
+    /// 用已有 token 认证（TCP 连接必须调用）。
+    pub fn authenticate(&mut self, token: &str) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"hello","token":token}))?)?;
+        self.token = Some(token.to_string());
+        Ok(())
+    }
+
+    /// 用一次性配对码换取设备 token（成功即认证），返回 token。
+    pub fn pair(&mut self, code: &str, name: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"pair","code":code,"name":name}))?;
+        ensure_ok(&reply)?;
+        let token = reply["token"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing token"))?;
+        self.token = Some(token.clone());
+        Ok(token)
     }
 
     /// 健康检查。
@@ -141,6 +162,17 @@ impl DaemonClient {
         from: u64,
     ) -> std::io::Result<(Vec<EventRecord>, Receiver<EventRecord>)> {
         let mut stream = (self.connector)()?;
+        if let Some(token) = &self.token {
+            writeln!(stream, "{}", json!({"cmd":"hello","token":token}))?;
+            stream.flush()?;
+            let mut hello_buf = Vec::new();
+            let line = read_line(&mut stream, &mut hello_buf)?.ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "no hello reply")
+            })?;
+            let reply: Value = serde_json::from_str(&line)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            ensure_ok(&reply)?;
+        }
         writeln!(
             stream,
             "{}",
