@@ -16,6 +16,7 @@ use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
 use app::{App, encode_key};
+use std::sync::mpsc::Receiver;
 
 fn main() {
     let mut socket: Option<PathBuf> = Some(PathBuf::from("/tmp/chorus.sock"));
@@ -117,12 +118,8 @@ fn run(
     };
 
     let session_id = sessions[index].id.clone();
-    let (replay, rx) = client.subscribe(&session_id, 0)?;
     let mut app = App::new(target, sessions, index);
-
-    for record in &replay {
-        let _ = app.apply(record);
-    }
+    let rx = subscribe_session(&mut client, &mut app, &session_id)?;
 
     if snapshot {
         // 给实时事件一点时间（demo 会话输出在创建后立即产生）
@@ -144,6 +141,30 @@ fn run(
     }
 
     run_interactive(&mut client, &mut app, rx)
+}
+
+/// 订阅会话：若日志已压缩则先用快照填屏，再从快照之后续订。
+fn subscribe_session(
+    client: &mut DaemonClient,
+    app: &mut App,
+    id: &str,
+) -> std::io::Result<Receiver<EventRecord>> {
+    let mut from = 0u64;
+    if let Ok(snap) = client.snapshot(id, 8192) {
+        if snap["truncated"].as_bool() == Some(true) {
+            let tail = snap["tail"].as_str().unwrap_or("");
+            app.seed_screen(tail);
+            from = snap["last_seq"].as_u64().unwrap_or(0).saturating_add(1);
+        }
+    }
+    let (replay, rx) = client.subscribe(id, from)?;
+    for record in &replay {
+        let replies = app.apply(record);
+        if !replies.is_empty() {
+            let _ = client.input(id, &String::from_utf8_lossy(&replies));
+        }
+    }
+    Ok(rx)
 }
 
 fn run_interactive(
@@ -170,12 +191,9 @@ fn run_interactive(
             // 切换会话后重新订阅（j/k、n、c 都会改 active）
             if app.active != subscribed {
                 if let Some(id) = app.active.clone() {
-                    match client.subscribe(&id, 0) {
-                        Ok((replay, new_rx)) => {
-                            app.clear_output();
-                            for record in &replay {
-                                let _ = app.apply(record);
-                            }
+                    app.clear_output();
+                    match subscribe_session(client, app, &id) {
+                        Ok(new_rx) => {
                             rx = new_rx;
                             subscribed = Some(id);
                         }

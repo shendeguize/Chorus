@@ -119,6 +119,15 @@ impl App {
         self.needs_attention = false;
     }
 
+    /// 用快照尾部填充屏幕（日志压缩后的冷恢复，避免回放全部历史）。
+    pub fn seed_screen(&mut self, tail: &str) {
+        self.output.clear();
+        self.emulator = Emulator::new(40, 120);
+        let _ = self.emulator.feed(tail.as_bytes());
+        self.status = "已从会话快照恢复（历史日志被压缩）".into();
+        self.needs_attention = false;
+    }
+
     /// 清空输出/屏幕（切换会话时用）。
     pub fn clear_output(&mut self) {
         self.output.clear();
@@ -565,6 +574,16 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn seed_screen_fills_emulator_from_snapshot() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.seed_screen("line-1 from snapshot\r\nline-2 from snapshot");
+        let text = app.output_text();
+        assert!(text.contains("line-1 from snapshot"), "text={text:?}");
+        assert!(app.status.contains("快照"), "status={}", app.status);
+        assert!(!app.needs_attention);
     }
 
     #[test]
