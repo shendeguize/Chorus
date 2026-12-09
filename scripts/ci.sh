@@ -60,6 +60,8 @@ if [ "$with_real_agent" = 1 ]; then
   ./scripts/e2e-real-agent.sh
   echo "==> e2e: tui + real claude"
   ./scripts/e2e-tui-claude.sh
+  echo "==> e2e: claude trust -> repl"
+  ./scripts/e2e-claude-trust.sh
 fi
 
 if [ "$with_spikes" = 1 ]; then
