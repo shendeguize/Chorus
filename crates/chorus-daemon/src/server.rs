@@ -403,6 +403,14 @@ pub(crate) fn execute(
                 Err(err) => error_json(&err),
             })
         }
+        "events" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);
+            Outcome::Reply(match manager.log().replay(session, from) {
+                Ok(records) => json!({"ok": true, "records": records}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
         "tool-call" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let tool = request

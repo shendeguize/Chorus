@@ -198,6 +198,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "events" => {
+            let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
+            for record in client.replay(session, 0)? {
+                let value = serde_json::to_value(&record.event)?;
+                let name = value
+                    .as_object()
+                    .and_then(|object| object.keys().next().cloned())
+                    .unwrap_or_else(|| "?".into());
+                outln!("{}\t{}", record.seq, name);
+            }
+        }
         "tool-call" => {
             let session = cmd_args.first().ok_or("tool-call 需要 <session-id>")?;
             let tool = cmd_args.get(1).ok_or("tool-call 需要 <tool>")?;
@@ -492,6 +503,7 @@ fn print_help() {
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>                  恢复中断会话\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
+         events <id>                  回放事件类型\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \

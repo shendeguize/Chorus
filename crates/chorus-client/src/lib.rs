@@ -315,6 +315,24 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing result"))
     }
 
+    /// 回放会话事件（调试/审计用）。
+    pub fn replay(
+        &mut self,
+        session: &str,
+        from: u64,
+    ) -> std::io::Result<Vec<chorus_proto::EventRecord>> {
+        let reply = self.call(json!({"cmd":"events","session":session,"from":from}))?;
+        ensure_ok(&reply)?;
+        let records = reply["records"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(records)
+    }
+
     /// 记录一次工具调用事件。
     pub fn emit_tool_call(
         &mut self,
