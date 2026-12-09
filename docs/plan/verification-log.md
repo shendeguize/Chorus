@@ -605,6 +605,18 @@
 - 验证 `./scripts/e2e-vault-sync-replay.sh`：首次接受、同一包重放被拒（"重复或过期"）、新序号可接受
 - 结论：网络同步具备基本防重放能力；发送方身份仍是「配对信任」而非签名（后续可用设备签名补强）
 
+## V-2026-12-10-66 · 同步包发送方签名（Ed25519）
+
+- 设备身份新增 Ed25519 签名种子 `device.sig`（0600），导出 `signing_key_hex()`/`sign()`
+- 配对包升级：`{v,sender,sig_pubkey,entries}`，`pair-complete` 持久化对端验签公钥（peers.json 记录）
+- 同步包：`{v,sender,sig_pubkey,seq,ts_ms,entries,sig}`，签名覆盖除 `sig` 外全部字段；
+  接收端用 peers 中记录的 Ed25519 公钥验签，失败即拒绝
+- 验证：
+  - `chorus-secrets` 单测 6/6（签名往返、篡改、他人公钥拒绝）
+  - `web_e2e::http_sync_rejects_forged_and_replayed_bundles`：伪造签名被拒、正确签名接受、重放拒绝
+  - 既有同步/配对/自动同步 E2E 全部回归通过
+- 结论：同步包具备「机密性（X25519+AEAD）+ 发送方认证（Ed25519）+ 防重放（单调 seq）」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
