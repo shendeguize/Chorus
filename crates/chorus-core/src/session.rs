@@ -56,6 +56,8 @@ struct Session {
     next_seq: AtomicU64,
     exit: Mutex<Option<i32>>,
     exit_cv: Condvar,
+    /// PTY 读取线程是否已排空并结束（退出收尾压缩前要等它）。
+    reader_done: std::sync::atomic::AtomicBool,
 }
 
 /// 会话快照：用于「日志压缩后」的 UI 恢复（元信息 + 最近输出）。
@@ -149,6 +151,7 @@ impl SessionManager {
             next_seq: AtomicU64::new(0),
             exit: Mutex::new(None),
             exit_cv: Condvar::new(),
+            reader_done: std::sync::atomic::AtomicBool::new(false),
         });
 
         emit(
@@ -208,6 +211,9 @@ impl SessionManager {
                     )
                     .is_err()
                     {
+                        reader_session
+                            .reader_done
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
                         return;
                     }
                     chunks += 1;
@@ -221,6 +227,9 @@ impl SessionManager {
                     let _ = reader_log.compact(&reader_session.id, keep_bytes);
                 }
             }
+            reader_session
+                .reader_done
+                .store(true, std::sync::atomic::Ordering::SeqCst);
         });
 
         // 监控进程退出 → SessionExited 事件
@@ -243,14 +252,19 @@ impl SessionManager {
                     }
                 };
                 if let Some(code) = exited {
-                    // 退出前补一次压缩检查：高吞吐短会话可能在最后一个分片检查后才超阈值
-                    if monitor_log
-                        .file_size(&monitor_session.id)
-                        .map(|size| size > monitor_compact_at)
-                        .unwrap_or(false)
+                    // 等读取线程排空剩余输出，否则收尾压缩会漏掉最后一批分片
+                    let drain_deadline = Instant::now() + Duration::from_secs(3);
+                    while !monitor_session
+                        .reader_done
+                        .load(std::sync::atomic::Ordering::SeqCst)
+                        && Instant::now() < drain_deadline
                     {
-                        let _ = monitor_log.compact(&monitor_session.id, monitor_keep_bytes);
+                        std::thread::sleep(Duration::from_millis(10));
                     }
+                    // 退出时无条件压缩一次：保证会话结束后日志只保留尾部，
+                    // 不依赖「最后一批分片是否刚好越过阈值」。
+                    let _ = monitor_log.compact(&monitor_session.id, monitor_keep_bytes);
+                    let _ = monitor_compact_at;
                     let _ = emit(
                         &monitor_log,
                         &monitor_session,

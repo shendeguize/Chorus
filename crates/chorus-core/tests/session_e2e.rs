@@ -268,6 +268,27 @@ fn snapshot_recovers_metadata_and_recent_output_after_compaction() {
 }
 
 #[test]
+fn default_limits_bound_log_size_for_high_throughput_session() {
+    // 回归：默认阈值（4 MiB 触发 / 1 MiB 保留）下，5 MB 输出的会话日志应有界。
+    let dir = tmp_dir("bound");
+    let mgr = SessionManager::new(&dir).expect("manager");
+    let spec = PtySpawn::new("sh", ["-c", "yes bound-marker | head -c 5000000"]);
+    let id = mgr.create(spec, "shell", "/tmp").expect("create");
+    mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
+    std::thread::sleep(Duration::from_millis(300));
+    let size = mgr.log().file_size(&id).expect("size");
+    let truncated = mgr
+        .log()
+        .replay(&id, 0)
+        .expect("replay")
+        .iter()
+        .any(|r| matches!(r.event, Event::LogTruncated { .. }));
+    assert!(truncated, "应发生压缩");
+    assert!(size < 2 * 1024 * 1024, "压缩后日志应 <2MiB，实际 {size}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn terminate_reaps_tree_and_exits() {
     let dir = tmp_dir("terminate");
     let mgr = SessionManager::new(&dir).expect("manager");
