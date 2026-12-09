@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "chorus-spike-s5-uniffi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }
+chorus-proto = { path = "../../../crates/chorus-proto" }

@@ -57,4 +57,6 @@
 
 ## V-2026-12-10-06 · S5 uniffi
 
-- 状态：未开始（M4 前置，不阻塞 M1）
+- 命令：`cd spikes/m0/s5-uniffi && cargo test && cargo run --bin uniffi-bindgen ...`
+- 结果：PASS（Swift）/ 部分（Kotlin）；Rust 2/2；Swift 绑定 23,874 bytes，`swiftc -parse` exit=0；Kotlin 46,451 bytes 生成成功但本机无 JDK 未编译
+- 结论：Rust→原生薄壳接口链路可用；完整类型检查留到 M4

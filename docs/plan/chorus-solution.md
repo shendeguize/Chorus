@@ -100,7 +100,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 | S4 协议 / 回放 | PASS | 10k 事件 8.3 MiB；回放 3.66 ms（目标 <1.5 s）；损坏帧零 panic | 回放与续传方案可行（ADR-0018） |
 | S3 WASM 沙箱 | PASS | 6/6；未授权 import 拒绝；trap/燃料/内存上限生效；0.10 µs/call | 能力清单模型可落地（ADR-0008） |
 | S1 GPUI | **阻塞（环境）** | 缺少 Metal 编译器（仅 CLT，无 Xcode） | 装 Xcode / Linux CI；回退 Slint 已验证可运行 |
-| S5 uniffi | 未开始 | Swift/Kotlin 绑定冒烟 | M4 前置，不阻塞 M1 |
+| S5 uniffi | PASS（Swift）/ 部分（Kotlin） | Swift 绑定生成 + parse 通过；Kotlin 无 JDK 未编译 | 接口链路可用，完整验证留到 M4 |
 | E2E 心跳 | PASS | 1000 行→983 事件无损；续传一致；p95 709 ns | PTY→事件→回放链路成立 |
 
 ## 8. 风险

@@ -14,6 +14,8 @@
 > S3 状态：**PASS**（6/6，见 `s3-wasm/RESULTS.md`）——能力拒绝/trap/燃料/内存上限全部生效，调用开销 0.10 µs。
 >
 > E2E 状态：**PASS**（5/5，见 `e2e-pipeline/RESULTS.md`）——1000 行 PTY 输出 → 983 事件无损回放，续传一致，p95 追加延迟 709 ns。
+>
+> S5 状态：**PASS（Swift）/ 部分（Kotlin）**（见 `s5-uniffi/RESULTS.md`）——Swift 绑定生成 + `swiftc -parse` 通过；Kotlin 需 JDK 才能编译验证。
 | S3 | 插件沙箱 | wasmtime + WASI 0.3 组件、能力清单拦截、trap 隔离 | 越权用例 100% 拒绝；trap 不影响宿主 | 降级为进程插件（JSON-RPC） |
 | S4 | 协议与事件 | CBOR 帧、10k 事件回放、断线续传 | 回放 < 1.5 s；续传零丢事件 | 调整分段策略 |
 
