@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "chorus-spike-s4-proto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
+ciborium = "0.2"
