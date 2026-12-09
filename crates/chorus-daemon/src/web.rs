@@ -175,6 +175,7 @@ const INDEX_HTML: &str = r#"<!doctype html>
     <button id="vault-save">保存</button>
   </div>
   <div id="vault-list" style="font-size:12px;color:#444"></div>
+  <div style="font-size:11px;color:#999">凭据值不显示（脱敏），仅列出名称</div>
 </aside>
 <main>
   <div id="status">未连接</div>
@@ -311,7 +312,7 @@ function connect() {
       drawSessions(msg.sessions);
       if (params.get("demo") === "1" && !autoDemoDone && !presetSession && msg.sessions.length === 0) {
         autoDemoDone = true;
-        send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
+        send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
       }
     }
     if (msg.session) { log("已创建 " + msg.session); send({cmd: "list"}); subscribeSession(msg.session); }
@@ -320,7 +321,7 @@ function connect() {
 }
 $("connect").onclick = connect;
 $("refresh").onclick = () => send({cmd: "list"});
-$("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
+$("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("pair-init").onclick = () => send({cmd: "pair-initiate", peer: $("peer-pubkey").value.trim()});
