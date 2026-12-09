@@ -427,6 +427,16 @@
   - `./scripts/e2e-tui-pairing.sh`：`--snapshot --pairing` 渲染出「设备配对」与本机 64 位 hex 公钥
 - 结论：配对/凭据能力有了 TUI 入口（协议与 CLI 流程上一轮已验证）
 
+## V-2026-12-10-50 · Web 端配对与凭据面板
+
+- 变更：Web 页新增「设备配对 / 凭据」区：
+  本机公钥、对端公钥输入 + 发起配对（显示 id + SAS）、确认并生成密文、粘贴密文导入完成、
+  凭据名/值保存与列表
+- 验证：
+  - `web_e2e`：WS 上 `device-pubkey`（64 hex）/ `vault-list`（空）/ `vault-set` / `vault-get` / `vault-list` 全通
+  - `e2e-web-browser.sh`：无头 Chrome DOM 断言出现「设备配对」与 64 位 hex 公钥
+- 结论：配对/凭据能力在 TUI 与 Web 两个壳都可操作（协议层已由双 daemon E2E 覆盖）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
