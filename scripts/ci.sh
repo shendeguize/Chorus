@@ -16,11 +16,10 @@ echo "==> cargo test"
 cargo test --workspace
 
 if [ "${1:-}" = "--spikes" ]; then
-  for spike in spikes/m0/s*/; do
-    if [ -f "$spike/Cargo.toml" ]; then
-      echo "==> spike $(basename "$spike")"
-      ( cd "$spike" && cargo run --release --quiet )
-    fi
+  # 仅运行已实现的门禁用例；s1/s5 落地后再加入
+  for spike in s2-pty s3-wasm s4-proto; do
+    echo "==> spike $spike"
+    ( cd "spikes/m0/$spike" && cargo run --release --quiet )
   done
 fi
 

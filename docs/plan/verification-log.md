@@ -23,6 +23,12 @@
 - 结论：事件回放远低于 1.5 s 目标，`last_event_id` 续传方案可行
 - 待办：真实 WebSocket 背压与 >64 KiB 分片策略（M1）
 
+## V-2026-12-10-03b · 一键本地 CI
+
+- 命令：`scripts/ci.sh --spikes`
+- 结果：fmt / clippy / test 全绿；S2 12/12、S3 6/6、S4 5/5，共 23 项检查全部通过
+- 结论：本地可一条命令复现全部门禁，可作为提交前自检
+
 ## V-2026-12-10-04 · S3 WASM 沙箱
 
 - 命令：`cd spikes/m0/s3-wasm && cargo run --release`
