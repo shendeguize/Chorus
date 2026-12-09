@@ -18,17 +18,23 @@ cargo build --quiet -p chorus-daemon -p chorus-cli
 
 tmp="$(mktemp -d /tmp/chorus-e2e-wasm.XXXXXX)"
 cleanup() {
-  { kill "${daemon_pid:-0}" "${http_pid:-0}"; wait "${daemon_pid:-0}" "${http_pid:-0}"; } 2>/dev/null || true
+  { kill "${daemon_pid:-0}" "${peer_pid:-0}"; wait "${daemon_pid:-0}" "${peer_pid:-0}"; } 2>/dev/null || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-./target/debug/chorus-daemon --socket "$tmp/d.sock" --ws 127.0.0.1:0 --token web-token \
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --ws 127.0.0.1:0 --http 127.0.0.1:0 \
+  --static-dir crates/chorus-wasm/www --token web-token \
   --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
-for _ in $(seq 1 60); do grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 60); do
+  grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && grep -q "READY http://" "$tmp/daemon.log" 2>/dev/null && break
+  sleep 0.1
+done
 ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
-[ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
+http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+[ -n "$ws_addr" ] && [ -n "$http_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
+for _ in $(seq 1 60); do curl -s -o /dev/null "http://${http_addr}/static/index.html" && break; sleep 0.1; done
 
 mk_session() {
   local marker="$1"
@@ -39,9 +45,6 @@ mk_session() {
 mk_session marker-alpha
 mk_session marker-beta
 
-python3 -m http.server 8899 --bind 127.0.0.1 --directory crates/chorus-wasm/www >"$tmp/http.log" 2>&1 &
-http_pid=$!
-for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:8899/index.html" && break; sleep 0.1; done
 
 script='(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -104,9 +107,59 @@ script='(async () => {
 })()'
 
 node scripts/cdp-drive.mjs script \
-  "http://127.0.0.1:8899/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
   "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume|step-create|step-shell-echo|step-error" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "e2e-wasm-client FAIL"; tail -8 "$tmp/cdp.err"; exit 1; }
 
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
-echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连/新建会话/错误提示均通过）"
+
+# 第二场景：浏览器内配对 + 凭据读写（对端 daemon B 用 CLI 配合）
+./target/debug/chorus-daemon --socket "$tmp/b.sock" --data-dir "$tmp/b" >"$tmp/b.log" 2>&1 &
+peer_pid=$!
+for _ in $(seq 1 60); do grep -q READY "$tmp/b.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$tmp/b.log" || { echo "对端 daemon 未就绪"; cat "$tmp/b.log"; exit 1; }
+
+pub_a=$(./target/debug/chorus-cli --socket "$tmp/d.sock" device-pubkey)
+pub_b=$(./target/debug/chorus-cli --socket "$tmp/b.sock" device-pubkey)
+[ -n "$pub_a" ] && [ -n "$pub_b" ] || { echo "公钥获取失败"; exit 1; }
+
+peer_init=$(./target/debug/chorus-cli --socket "$tmp/b.sock" pair-init --peer "$pub_a")
+peer_id=$(echo "$peer_init" | sed -n 's/^id=//p')
+peer_code=$(echo "$peer_init" | sed -n 's/^code=//p')
+./target/debug/chorus-cli --socket "$tmp/b.sock" vault-set peer.key "sk-peer" >/dev/null
+sealed_for_a=$(./target/debug/chorus-cli --socket "$tmp/b.sock" pair-confirm --id "$peer_id")
+
+pair_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  window.s7_pair_init('PLACEHOLDER_PEER');
+  if (!(await wait(() => (window.s7_pair_code() || '').length === 6))) return 'FAIL no-code';
+  if (window.s7_pair_code() !== 'PLACEHOLDER_CODE') return 'FAIL code-mismatch:' + window.s7_pair_code();
+  window.s7_pair_confirm();
+  if (!(await wait(() => (window.s7_sealed() || '').length > 20))) return 'FAIL no-sealed';
+  window.s7_pair_complete('PLACEHOLDER_SEALED');
+  if (!(await wait(() => (window.s7_vault_names() || '').includes('peer.key')))) return 'FAIL no-peer-key; names=' + window.s7_vault_names();
+  window.s7_vault_set('wasm.key', 'sk-wasm');
+  if (!(await wait(() => (window.s7_vault_names() || '').includes('wasm.key')))) return 'FAIL no-wasm-key';
+  return 'step-pair-code,step-pair-confirm,step-pair-import,step-vault-set';
+})()"
+pair_script=${pair_script/PLACEHOLDER_PEER/$pub_b}
+pair_script=${pair_script/PLACEHOLDER_CODE/$peer_code}
+pair_script=${pair_script/PLACEHOLDER_SEALED/$sealed_for_a}
+
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$pair_script" "step-pair-code|step-pair-confirm|step-pair-import|step-vault-set" \
+  >"$tmp/cdp-pair.out" 2>"$tmp/cdp-pair.err" || { echo "WASM 配对场景失败"; tail -8 "$tmp/cdp-pair.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp-pair.out" | tail -1
+
+# 浏览器配对后：A 有 B 的凭据，A 的 wasm.key 可读
+[ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get peer.key)" = "sk-peer" ] \
+  || { echo "浏览器配对后 A 未拿到 peer.key"; exit 1; }
+[ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get wasm.key)" = "sk-wasm" ] \
+  || { echo "浏览器写入的 wasm.key 不可读"; exit 1; }
+
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连/新建会话/错误提示/配对/凭据均通过）"
