@@ -13,6 +13,14 @@ use std::time::{Duration, Instant};
 
 use chorus_client::DaemonClient;
 
+/// 输出一行；写失败（如 stdout 被关闭）时静默忽略，避免 broken pipe panic。
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
 fn main() {
     if let Err(err) = run() {
         eprintln!("chorus-cli: {err}");
@@ -57,8 +65,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let mut seed = [0u8; 32];
                 getrandom::fill(&mut seed).map_err(|_| "rng unavailable")?;
                 let key = chorus_sign::signing_key_from_seed(&seed);
-                println!("seed={}", hex(&seed));
-                println!("pubkey={}", chorus_sign::public_key_hex(&key));
+                outln!("seed={}", hex(&seed));
+                outln!("pubkey={}", chorus_sign::public_key_hex(&key));
                 return Ok(());
             }
             "plugin-sign" => {
@@ -70,8 +78,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let bytes =
                     std::fs::read(&wasm_path).map_err(|e| format!("读取 {wasm_path} 失败: {e}"))?;
                 let key = chorus_sign::signing_key_from_seed(&seed);
-                println!("pubkey={}", chorus_sign::public_key_hex(&key));
-                println!("signature={}", chorus_sign::sign_wasm(&key, &bytes));
+                outln!("pubkey={}", chorus_sign::public_key_hex(&key));
+                outln!("signature={}", chorus_sign::sign_wasm(&key, &bytes));
                 return Ok(());
             }
             "vault-set" if flag(cmd_args, "--dir").is_some() => {
@@ -80,7 +88,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
                 let mut vault = chorus_secrets::Vault::open(&dir)?;
                 vault.set(name, value)?;
-                println!("ok");
+                outln!("ok");
                 return Ok(());
             }
             "vault-get" if flag(cmd_args, "--dir").is_some() => {
@@ -88,7 +96,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let name = cmd_args.first().ok_or("vault-get 需要 <name>")?;
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 match vault.get(name) {
-                    Some(value) => println!("{value}"),
+                    Some(value) => outln!("{value}"),
                     None => return Err(format!("凭据不存在: {name}").into()),
                 }
                 return Ok(());
@@ -97,14 +105,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let dir = flag(cmd_args, "--dir").expect("dir");
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 for name in vault.list() {
-                    println!("{name}");
+                    outln!("{name}");
                 }
                 return Ok(());
             }
             "device-keygen" => {
                 let dir = flag(cmd_args, "--dir").ok_or("device-keygen 需要 --dir")?;
                 let identity = chorus_secrets::DeviceIdentity::load_or_create(&dir)?;
-                println!("pubkey={}", identity.public_key_hex());
+                outln!("pubkey={}", identity.public_key_hex());
                 return Ok(());
             }
             "vault-export" => {
@@ -113,7 +121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 let payload = serde_json::to_vec(vault.entries())?;
                 let sealed = chorus_secrets::seal_to(&to, &payload)?;
-                println!("{sealed}");
+                outln!("{sealed}");
                 return Ok(());
             }
             "vault-import" => {
@@ -136,7 +144,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         vault.merge_legacy(legacy)?
                     }
                 };
-                println!("imported {}", report.applied);
+                outln!("imported {}", report.applied);
                 return Ok(());
             }
             _ => {}
@@ -178,14 +186,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         })
                     })
                     .collect();
-                println!("{}", serde_json::to_string_pretty(&rows)?);
+                outln!("{}", serde_json::to_string_pretty(&rows)?);
             } else {
                 for s in sessions {
                     let state = match s.exit_code {
                         Some(code) => format!("exit={code}"),
                         None => "running".to_string(),
                     };
-                    println!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
+                    outln!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
                 }
             }
         }
@@ -195,7 +203,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let workspace = flag(cmd_args, "--workspace").unwrap_or(".".to_string());
             let extra: Vec<String> = values(cmd_args, "--arg");
             let id = client.create(&program, &extra, &agent, &workspace)?;
-            println!("{id}");
+            outln!("{id}");
         }
         "send" => {
             let id = cmd_args.first().ok_or("send 需要 <session>")?;
@@ -206,83 +214,83 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let id = cmd_args.first().ok_or("kill 需要 <session>")?;
             client.kill(id)?;
         }
-        "device-pubkey" => println!("{}", client.device_pubkey()?),
+        "device-pubkey" => outln!("{}", client.device_pubkey()?),
         "vault-status" => {
             let status = client.vault_status()?;
             if json_out {
-                println!("{}", serde_json::to_string_pretty(&status)?);
+                outln!("{}", serde_json::to_string_pretty(&status)?);
             } else {
-                println!(
+                outln!(
                     "version={} count={} conflicts={}",
                     status["version"].as_u64().unwrap_or(0),
                     status["count"].as_u64().unwrap_or(0),
                     status["conflicts"].as_u64().unwrap_or(0)
                 );
                 for peer in status["peers"].as_array().cloned().unwrap_or_default() {
-                    println!("peer={}", peer.as_str().unwrap_or(""));
+                    outln!("peer={}", peer.as_str().unwrap_or(""));
                 }
             }
         }
         "peers" => {
             for peer in client.peers()? {
-                println!("{peer}");
+                outln!("{peer}");
             }
         }
-        "vault-rotate" => println!("version={}", client.vault_rotate()?),
+        "vault-rotate" => outln!("version={}", client.vault_rotate()?),
         "sync-bundle" => {
             let peer = flag(cmd_args, "--peer").ok_or("sync-bundle 需要 --peer <pubkey>")?;
-            println!("{}", client.sync_bundle(&peer)?);
+            outln!("{}", client.sync_bundle(&peer)?);
         }
         "vault-set" => {
             let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
             let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
             client.vault_set(name, value)?;
-            println!("ok");
+            outln!("ok");
         }
         "vault-get" => {
             let name = cmd_args.first().ok_or("vault-get 需要 <name>")?;
             match client.vault_get(name)? {
-                Some(value) => println!("{value}"),
+                Some(value) => outln!("{value}"),
                 None => return Err(format!("凭据不存在: {name}").into()),
             }
         }
         "vault-list" => {
             for name in client.vault_list()? {
-                println!("{name}");
+                outln!("{name}");
             }
         }
         "pair-init" => {
             let peer = flag(cmd_args, "--peer").ok_or("pair-init 需要 --peer <pubkey>")?;
             let addr = flag(cmd_args, "--addr");
             let (id, code) = client.pair_initiate_with_addr(&peer, addr.as_deref())?;
-            println!("id={id}");
-            println!("code={code}");
+            outln!("id={id}");
+            outln!("code={code}");
         }
         "pair-confirm" => {
             let id = flag(cmd_args, "--id").ok_or("pair-confirm 需要 --id")?;
             let sealed = client.pair_confirm(&id)?;
-            println!("{sealed}");
+            outln!("{sealed}");
         }
         "pair-complete" => {
             let id = flag(cmd_args, "--id").ok_or("pair-complete 需要 --id")?;
             let sealed = flag(cmd_args, "--sealed").ok_or("pair-complete 需要 --sealed")?;
-            println!("imported {}", client.pair_complete(&id, &sealed)?);
+            outln!("imported {}", client.pair_complete(&id, &sealed)?);
         }
         "pair-status" => {
             let id = flag(cmd_args, "--id").ok_or("pair-status 需要 --id")?;
-            println!("{}", client.pair_status(&id)?);
+            outln!("{}", client.pair_status(&id)?);
         }
         "snapshot" => {
             let id = cmd_args.first().ok_or("snapshot 需要 <session>")?;
             let snap = client.snapshot(id, 4096)?;
-            println!("{}", serde_json::to_string_pretty(&snap)?);
+            outln!("{}", serde_json::to_string_pretty(&snap)?);
         }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
             if json_out {
-                println!("{}", serde_json::to_string_pretty(&reply)?);
+                outln!("{}", serde_json::to_string_pretty(&reply)?);
             } else {
-                println!(
+                outln!(
                     "version={} proto={} sessions={} plugins={} devices={}",
                     reply["version"].as_str().unwrap_or("?"),
                     reply["proto"].as_u64().unwrap_or(0),
@@ -298,10 +306,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or(50);
             let entries = client.audit(limit)?;
             if json_out {
-                println!("{}", serde_json::to_string_pretty(&entries)?);
+                outln!("{}", serde_json::to_string_pretty(&entries)?);
             } else {
                 for entry in entries {
-                    println!(
+                    outln!(
                         "{}\t{}\t{}\t{}",
                         entry["id"]
                             .as_str()
@@ -316,10 +324,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "plugins" => {
             let plugins = client.plugins()?;
             if json_out {
-                println!("{}", serde_json::to_string_pretty(&plugins)?);
+                outln!("{}", serde_json::to_string_pretty(&plugins)?);
             } else {
                 for p in plugins {
-                    println!(
+                    outln!(
                         "{}\t{}\t{}\t{}",
                         p["id"].as_str().unwrap_or("?"),
                         p["version"].as_str().unwrap_or("?"),
@@ -331,15 +339,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "plugin-run" => {
             let id = cmd_args.first().ok_or("plugin-run 需要 <plugin-id>")?;
-            println!("{}", client.plugin_run(id)?);
+            outln!("{}", client.plugin_run(id)?);
         }
         "devices" => {
             let devices = client.devices()?;
             if json_out {
-                println!("{}", serde_json::to_string_pretty(&devices)?);
+                outln!("{}", serde_json::to_string_pretty(&devices)?);
             } else {
                 for d in devices {
-                    println!(
+                    outln!(
                         "{}\t{}\t{}",
                         d["id"].as_str().unwrap_or("?"),
                         d["name"].as_str().unwrap_or("?"),
@@ -351,7 +359,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "revoke" => {
             let id = cmd_args.first().ok_or("revoke 需要 <device-id>")?;
             let remaining = client.revoke_device(id)?;
-            println!("{remaining}");
+            outln!("{remaining}");
         }
         "tail" => {
             let id = cmd_args.first().ok_or("tail 需要 <session>")?;
@@ -438,7 +446,7 @@ fn values(args: &[String], name: &str) -> Vec<String> {
 }
 
 fn print_help() {
-    println!(
+    outln!(
         "chorus-cli — 操作 Chorus daemon\n\n\
          全局: --socket <path> | --tcp <addr> --token <t> [--json]\n\n\
          子命令:\n  \
