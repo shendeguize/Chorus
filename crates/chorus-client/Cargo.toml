@@ -1,0 +1,12 @@
+[package]
+name = "chorus-client"
+description = "daemon 控制面客户端（NDJSON over Unix socket）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+chorus-proto = { path = "../chorus-proto" }
+serde_json.workspace = true
