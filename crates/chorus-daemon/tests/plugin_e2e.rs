@@ -121,6 +121,15 @@ fn daemon_loads_plugins_and_denies_undeclared_capabilities() {
         .expect("broken");
     assert_eq!(broken["status"], "error");
 
+    // 审计：三条加载记录
+    let entries = client.audit(10).expect("audit");
+    assert_eq!(entries.len(), 3, "entries={entries:?}");
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["id"] == "acme.net" && e["status"] == "ready")
+    );
+
     // 声明了 net：可用，host 函数返回 200
     assert_eq!(client.plugin_run("acme.net").expect("run net"), 200);
 
@@ -195,6 +204,18 @@ fn rejects_unsigned_plugins_when_pubkey_configured() {
     assert_eq!(status("unsigned.net"), "error");
     assert_eq!(status("tampered.net"), "error");
     assert_eq!(client.plugin_run("signed.net").expect("run signed"), 200);
+    // 审计标记签名已启用
+    let entries = client.audit(10).expect("audit");
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["id"] == "signed.net" && e["signature_verified"] == true)
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["id"] == "unsigned.net" && e["status"] == "error")
+    );
 
     std::fs::remove_dir_all(dir).ok();
 }

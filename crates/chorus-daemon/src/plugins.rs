@@ -3,8 +3,9 @@
 //! 目录约定：`plugins/<dir>/manifest.json` +（wasm 类型）`plugin.wasm`。
 //! 加载失败不致命：记录错误并在 `plugins` 列表里显示，daemon 继续服务。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chorus_plugin_host::signature::verify_wasm;
 use chorus_plugin_host::{Manifest, PluginError, PluginKind, WasmLimits, WasmPlugin};
@@ -19,17 +20,32 @@ struct PluginEntry {
     wasm: Option<Mutex<WasmPlugin>>,
 }
 
-/// 插件集合。
+/// 插件集合（含加载审计）。
 pub struct PluginManager {
     entries: Vec<PluginEntry>,
+    audit: Vec<Value>,
 }
 
 impl PluginManager {
     /// 扫描目录并尽力加载每个插件；`public_key` 非空时强制校验签名。
+    ///
+    /// 加载结果写入 `<data>/audit.log`（JSONL），并保留在内存供 `audit` 命令查询。
     pub fn load(dir: &Path, public_key: Option<&VerifyingKey>) -> Self {
+        let audit_path = dir.parent().map(|parent| parent.join("audit.log"));
+        Self::load_inner(dir, public_key, audit_path)
+    }
+
+    fn load_inner(
+        dir: &Path,
+        public_key: Option<&VerifyingKey>,
+        audit_path: Option<PathBuf>,
+    ) -> Self {
         let mut entries = Vec::new();
         let Ok(read_dir) = std::fs::read_dir(dir) else {
-            return Self { entries };
+            return Self {
+                entries,
+                audit: Vec::new(),
+            };
         };
         for entry in read_dir.flatten() {
             let path = entry.path();
@@ -43,7 +59,44 @@ impl PluginManager {
             entries.push(Self::load_one(&path, dir_name, public_key));
         }
         entries.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
-        Self { entries }
+
+        let audit: Vec<Value> = entries
+            .iter()
+            .map(|entry| {
+                let manifest = entry.manifest.as_ref();
+                json!({
+                    "ts_ms": now_ms(),
+                    "dir": entry.dir_name,
+                    "id": manifest.map(|m| m.id.clone()),
+                    "kind": manifest.map(|m| match m.kind {
+                        PluginKind::Native => "native",
+                        PluginKind::Wasm => "wasm",
+                    }),
+                    "status": if entry.error.is_some() { "error" } else { "ready" },
+                    "error": entry.error.clone(),
+                    "signature_verified": public_key.is_some(),
+                })
+            })
+            .collect();
+        if let Some(path) = &audit_path {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                for record in &audit {
+                    let _ = writeln!(file, "{record}");
+                }
+            }
+        }
+        Self { entries, audit }
+    }
+
+    /// 审计条目（最近 `limit` 条，内存版本）。
+    pub fn audit(&self, limit: usize) -> Vec<Value> {
+        let start = self.audit.len().saturating_sub(limit);
+        self.audit[start..].to_vec()
     }
 
     fn load_one(path: &Path, dir_name: String, public_key: Option<&VerifyingKey>) -> PluginEntry {
@@ -176,4 +229,11 @@ fn describe_plugin_error(err: PluginError) -> String {
         PluginError::Denied(msg) => format!("capability denied: {msg}"),
         other => other.to_string(),
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }

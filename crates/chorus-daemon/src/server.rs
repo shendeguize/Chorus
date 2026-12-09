@@ -366,6 +366,10 @@ pub(crate) fn execute(
             "devices": auth.device_count(),
         })),
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
+        "audit" => {
+            let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            Outcome::Reply(json!({"ok": true, "entries": plugins.audit(limit)}))
+        }
         "plugin-run" => {
             let id = request.get("id").and_then(Value::as_str).unwrap_or("");
             Outcome::Reply(match plugins.run(id) {
