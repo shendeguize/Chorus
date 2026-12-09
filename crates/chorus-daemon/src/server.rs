@@ -51,8 +51,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         }
-        println!("READY {}", path.display());
-        std::io::stdout().flush()?;
+        // 启动行用容错写：父进程若不再读 stdout，不能让 daemon 因 EPIPE 退出
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "READY {}", path.display());
+        let _ = stdout.flush();
         let manager = Arc::clone(&manager);
         let auth_for_unix = Arc::clone(&auth);
         let plugins_for_unix = Arc::clone(&plugins);
@@ -74,15 +76,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(addr) = tcp {
         let listener = TcpListener::bind(&addr)?;
         let local = listener.local_addr()?;
-        println!("READY {}", local);
+        // 启动行用容错写：父进程若不再读 stdout，不能让 daemon 因 EPIPE 退出
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "READY {local}");
         let code = auth.new_pairing_code()?;
-        println!("PAIRING {code}");
-        println!(
+        let _ = writeln!(stdout, "PAIRING {code}");
+        let _ = writeln!(
+            stdout,
             "INFO devices={} plugins={}",
             auth.device_count(),
             plugins.ready_count()
         );
-        std::io::stdout().flush()?;
+        let _ = stdout.flush();
         let manager = Arc::clone(&manager);
         let auth_for_tcp = Arc::clone(&auth);
         let plugins_for_tcp = Arc::clone(&plugins);
@@ -189,7 +194,11 @@ fn handle<S: Read + Write + Send + 'static>(
             }
             "pair" => {
                 let code = request.get("code").and_then(Value::as_str).unwrap_or("");
-                match auth.pair(code) {
+                let name = request
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("device");
+                match auth.pair(code, name) {
                     Ok(token) => {
                         authed = true;
                         if send(&mut stream, &json!({"ok": true, "token": token})).is_err() {
@@ -304,6 +313,22 @@ fn handle<S: Read + Write + Send + 'static>(
                 let reply = match manager.terminate(session) {
                     Ok(()) => json!({"ok": true}),
                     Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+            }
+            "devices" => {
+                let reply = json!({"ok": true, "devices": auth.devices()});
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+            }
+            "device-revoke" => {
+                let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+                let reply = match auth.revoke(id) {
+                    Ok(remaining) => json!({"ok": true, "remaining": remaining}),
+                    Err(err) => json!({"ok": false, "error": err.to_string()}),
                 };
                 if send(&mut stream, &reply).is_err() {
                     return;

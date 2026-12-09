@@ -12,6 +12,7 @@ chorus-core = { path = "../chorus-core" }
 chorus-host = { path = "../chorus-host" }
 chorus-proto = { path = "../chorus-proto" }
 chorus-plugin-host = { path = "../chorus-plugin-host" }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 sha2.workspace = true

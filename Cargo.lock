@@ -223,6 +223,7 @@ dependencies = [
  "chorus-plugin-host",
  "chorus-proto",
  "getrandom 0.4.4",
+ "serde",
  "serde_json",
  "sha2 0.11.0",
  "thiserror 2.0.21",
