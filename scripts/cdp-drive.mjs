@@ -194,8 +194,9 @@ if (mode === "dom") {
 
 if (mode === "script") {
   // 通用脚本模式：等基础就绪 → 执行用户脚本（可 await）→ 返回/断言结果
-  const readyExpression =
-    "(document.getElementById('out')?.textContent || '').includes('sessions=')";
+  const readyExpression = arg4 && arg4.length > 0
+    ? arg4
+    : "(document.getElementById('out')?.textContent || '').includes('sessions=')";
   if (!(await waitFor(readyExpression, 25000))) {
     console.error("CDP: 页面未就绪");
     process.exit(1);

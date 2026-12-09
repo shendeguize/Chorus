@@ -83,6 +83,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-pairing-browser.sh
   echo "==> e2e: browser-driven session"
   ./scripts/e2e-web-session-browser.sh
+  echo "==> e2e: web sync panel"
+  ./scripts/e2e-web-sync-panel-browser.sh
   echo "==> e2e: formal wasm client"
   ./scripts/e2e-wasm-client.sh
 fi
