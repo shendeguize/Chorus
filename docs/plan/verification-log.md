@@ -725,6 +725,19 @@
     CLI 轮换后面板显示 `epoch=1`
 - 结论：密钥轮换与同步状态在 TUI 与 Web 两个壳都可观测、可操作
 
+## V-2026-12-10-77 · WASM 壳同步状态面板
+
+- wasm 新增：`sync_status_refresh`、`vault_rotate`、`vault_status_*`、`peers_text_*`；
+  连接后自动拉取一次状态
+- 页面：同步状态区（版本/条数/冲突/epoch + 已配对设备）、刷新/轮换按钮
+- 验证 `./scripts/e2e-wasm-client.sh` 第四场景：
+  ```
+  CDP-PASS script result="step-sync-status,step-rotate-epoch1"
+  ```
+  （初始 epoch 0 → 点击轮换 → epoch 1，且能列出已配对设备 epoch）
+- wasm 产物 248,358 bytes（门禁 280 KB）
+- 结论：会话/配对/凭据/插件/同步五类能力在 TUI、Web、WASM 三壳对齐
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
