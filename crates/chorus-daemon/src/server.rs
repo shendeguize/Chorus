@@ -93,7 +93,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     let _ = secrets.push_sync(&peer, &addr);
                 }
-                std::thread::sleep(std::time::Duration::from_millis(interval_ms));
+                // 轮换等事件要求尽快同步：短暂轮询，比 interval 更快响应
+                for _ in 0..interval_ms / 100 {
+                    if secrets.take_sync_request() {
+                        for (peer, addr) in secrets.peers_with_addr() {
+                            if !addr.is_empty() {
+                                let _ = secrets.push_sync(&peer, &addr);
+                            }
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
             }
         });
     }
@@ -436,9 +446,20 @@ pub(crate) fn execute(
                 "pubkey": secrets.device_public_key(),
                 "peers": secrets.peers(),
                 "conflicts": secrets.conflicts(),
+                "key_epoch": secrets.key_epoch(),
             }))
         }
-        "peers" => Outcome::Reply(json!({"ok": true, "peers": secrets.peers()})),
+        "peers" => {
+            let detailed: Vec<Value> = secrets
+                .peers_with_addr()
+                .into_iter()
+                .map(|(peer, addr)| {
+                    let epoch = secrets.peer_epoch(&peer).unwrap_or(0);
+                    json!({"pubkey": peer, "addr": addr, "key_epoch": epoch})
+                })
+                .collect();
+            Outcome::Reply(json!({"ok": true, "peers": secrets.peers(), "detailed": detailed}))
+        }
         "sync-bundle" => {
             let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
             Outcome::Reply(match secrets.export_sync_bundle(peer) {

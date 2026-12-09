@@ -32,6 +32,9 @@ pub struct PeerRecord {
     /// 对端 Ed25519 验签公钥（hex，可空表示旧记录）。
     #[serde(default)]
     pub sig_pubkey: String,
+    /// 对端最近的密钥轮换 epoch（0 表示未知）。
+    #[serde(default)]
+    pub key_epoch: u64,
 }
 
 /// daemon 持有的凭据状态（跨连接共享）。
@@ -47,6 +50,10 @@ pub struct Secrets {
     sync_seen: Mutex<std::collections::BTreeMap<String, u64>>,
     /// 累计合并冲突数（同时间戳不同值）。
     conflicts: Mutex<u64>,
+    /// 本地密钥轮换 epoch（每次 vault-rotate +1，随同步包广播）。
+    key_epoch: Mutex<u64>,
+    /// 请求尽快同步一次（轮换后触发）。
+    sync_now: std::sync::atomic::AtomicBool,
 }
 
 impl Secrets {
@@ -58,6 +65,10 @@ impl Secrets {
             .map(|raw| parse_peers(&raw))
             .unwrap_or_default();
         let sync_seq = std::fs::read_to_string(dir.join("sync_seq"))
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let key_epoch = std::fs::read_to_string(dir.join("key_epoch"))
             .ok()
             .and_then(|raw| raw.trim().parse::<u64>().ok())
             .unwrap_or(0);
@@ -76,6 +87,8 @@ impl Secrets {
             sync_seq: Mutex::new(sync_seq),
             sync_seen: Mutex::new(sync_seen),
             conflicts: Mutex::new(0),
+            key_epoch: Mutex::new(key_epoch),
+            sync_now: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -196,6 +209,7 @@ impl Secrets {
             "v": 1,
             "sender": self.device_public_key(),
             "sig_pubkey": self.identity.signing_key_hex(),
+            "key_epoch": self.key_epoch(),
             "seq": seq,
             "ts_ms": std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -287,6 +301,16 @@ impl Secrets {
             }
         }
         let (_, count) = self.merge_value(value.clone())?;
+        if let Some(epoch) = value.get("key_epoch").and_then(serde_json::Value::as_u64) {
+            if let Ok(mut peers) = self.peers.lock() {
+                if let Some(record) = peers.get_mut(&sender) {
+                    record.key_epoch = epoch;
+                    if let Ok(raw) = serde_json::to_string_pretty(&*peers) {
+                        let _ = std::fs::write(self.dir.join("peers.json"), raw);
+                    }
+                }
+            }
+        }
         {
             let mut seen = self.sync_seen.lock().map_err(|_| SecretsError::Rng)?;
             seen.insert(sender, seq);
@@ -423,6 +447,14 @@ impl Secrets {
             .unwrap_or_default()
     }
 
+    /// 对端最近上报的密钥轮换 epoch。
+    pub fn peer_epoch(&self, peer: &str) -> Option<u64> {
+        self.peers
+            .lock()
+            .ok()
+            .and_then(|peers| peers.get(peer).map(|record| record.key_epoch))
+    }
+
     /// 记录已配对设备（持久化到 peers.json）。
     pub fn add_peer(&self, peer: &str, addr: Option<&str>, sig_pubkey: Option<&str>) {
         if let Ok(mut peers) = self.peers.lock() {
@@ -481,10 +513,30 @@ impl Secrets {
         Ok((vault.version(), vault.len()))
     }
 
-    /// 轮换本地主密钥（返回新版本）。
+    /// 轮换本地主密钥（返回新版本）；同时递增密钥 epoch 并触发一次即时同步。
     pub fn rotate(&self) -> Result<u64, SecretsError> {
-        let mut vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
-        vault.rotate()
+        let version = {
+            let mut vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+            vault.rotate()?
+        };
+        if let Ok(mut epoch) = self.key_epoch.lock() {
+            *epoch = epoch.saturating_add(1);
+            let _ = std::fs::write(self.dir.join("key_epoch"), epoch.to_string());
+        }
+        self.sync_now
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(version)
+    }
+
+    /// 当前密钥 epoch。
+    pub fn key_epoch(&self) -> u64 {
+        self.key_epoch.lock().map(|epoch| *epoch).unwrap_or(0)
+    }
+
+    /// 是否有待处理的即时同步请求。
+    pub fn take_sync_request(&self) -> bool {
+        self.sync_now
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 
     /// 一次共享目录同步：导出给每个 peer，并导入发给自己的密文文件。
@@ -563,6 +615,7 @@ fn parse_peers(raw: &str) -> std::collections::BTreeMap<String, PeerRecord> {
             PeerRecord {
                 addr: addr.to_string(),
                 sig_pubkey: String::new(),
+                key_epoch: 0,
             }
         } else {
             serde_json::from_value::<PeerRecord>(value.clone()).unwrap_or_default()

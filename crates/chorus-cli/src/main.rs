@@ -221,10 +221,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 outln!("{}", serde_json::to_string_pretty(&status)?);
             } else {
                 outln!(
-                    "version={} count={} conflicts={}",
+                    "version={} count={} conflicts={} epoch={}",
                     status["version"].as_u64().unwrap_or(0),
                     status["count"].as_u64().unwrap_or(0),
-                    status["conflicts"].as_u64().unwrap_or(0)
+                    status["conflicts"].as_u64().unwrap_or(0),
+                    status["key_epoch"].as_u64().unwrap_or(0)
                 );
                 for peer in status["peers"].as_array().cloned().unwrap_or_default() {
                     outln!("peer={}", peer.as_str().unwrap_or(""));
@@ -237,6 +238,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "vault-rotate" => outln!("version={}", client.vault_rotate()?),
+        "peers-json" => {
+            let reply = client.call(serde_json::json!({"cmd":"peers"}))?;
+            outln!("{}", serde_json::to_string_pretty(&reply)?);
+        }
         "sync-bundle" => {
             let peer = flag(cmd_args, "--peer").ok_or("sync-bundle 需要 --peer <pubkey>")?;
             outln!("{}", client.sync_bundle(&peer)?);
