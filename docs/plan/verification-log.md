@@ -481,6 +481,27 @@
   （浏览器内 wasm 客户端订阅成功、收到 PTY 输出并识别到 `hello from wasm`）
 - 结论：WASM 客户端不只「能列会话」，事件流/输出渲染也成立；与原生壳共用同一协议
 
+## V-2026-12-10-55 · WASM 客户端双通道（控制/事件）+ 真实输入
+
+- 问题：subscribe 会把 daemon 侧连接独占为推送流，同一连接再发 input 会被忽略
+- 修复：wasm 客户端开两条 WS——控制通道（hello/list/input）与事件通道（hello/subscribe）；
+  通道未 OPEN 时消息排队，避免首包丢失
+- 验证：
+  ```
+  CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=3 marker=true echo=true"
+  ```
+- 结论：WASM 客户端可「列会话 + 订阅输出 + 写入输入」，与 Web/TUI 壳能力对齐
+
+## V-2026-12-10-56 · Windows 运行时验证入口（job object）
+
+- 现状：本机无 Windows/虚拟化，无法本地跑 runtime；此前只有交叉编译检查
+- 变更：`chorus-host` 增加 `cfg(windows)` 测试：
+  - `job_object_terminates_process_tree_and_wait_returns`（ConPTY + Job Object 终止后 wait 返回）
+  - `pty_output_is_delivered_on_windows`（ConPTY 输出送达）
+- 执行位置：`.github/workflows/ci.yml` 的 `rust (windows-latest)` job 会跑 `cargo test --workspace`
+- 本机验证：`cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc` 通过（测试代码可编译）
+- 结论：Windows 运行时验证从「无」变成「有明确的 CI 入口」，实际结果需 CI/真机确认
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
