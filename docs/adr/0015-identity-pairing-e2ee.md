@@ -50,3 +50,9 @@
 - 配对状态机落地：`pair-initiate`（SAS）/`pair-confirm`/`pair-complete`/`pair-status`；
   未确认不可完成、完成后配对失效；双 daemon E2E 完成双向凭据交换。
 - 仍未做：TUI/Web 的配对界面、自动同步调度、密钥轮换/撤销、中间人确认的 UX 引导。
+
+## 实现进展补充 4（2026-12-10）
+
+- 自动同步：daemon `--sync-dir` 共享目录（轮询导出/导入，配对后自动记录 peers）；本机双 daemon E2E 验证双向同步。
+- 主密钥轮换：`vault-rotate` 重加密保险库并记录 `rotation.log`，设备身份不变。
+- 仍未做：真实网络端到端同步（当前是共享目录）、冲突合并策略（后写覆盖）、配对确认 UI 流程。

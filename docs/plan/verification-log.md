@@ -568,6 +568,19 @@
   - 小阈值下多次启动 → 出现 `audit.log.1` 且内容含审计记录
 - 结论：插件信任根可分发/可轮换，审计日志有界
 
+## V-2026-12-10-63 · 凭据自动同步（共享目录）+ 本地主密钥轮换
+
+- 自动同步：daemon 新增 `--sync-dir`（配合 `CHORUS_SYNC_INTERVAL_MS`，默认 2000ms）：
+  - 每轮把保险库加密导出给 `peers.json` 中每台已配对设备（原子写 `<self>-to-<peer>.sealed`）
+  - 扫描 `<peer>-to-<self>.sealed` 并解密导入，成功后删除文件
+  - `pair-complete` 自动把对端记入 peers
+- 状态/轮换命令：`vault-status`（版本/条数/公钥/peers）、`peers`、`vault-rotate`；
+  轮换生成新主密钥、重加密保险库并追加 `vault/rotation.log`，设备身份不变（配对关系不受影响）
+- 验证：
+  - Rust：`vault_daemon_e2e::shared_dir_sync_and_rotation_via_daemons`（双 daemon 真跑共享目录同步 + 轮换）
+  - 脚本：`./scripts/e2e-vault-sync-auto.sh` → 「配对后双向自动同步（3→4 轮换，凭据仍可读）」
+- 结论：凭据同步从「手工传密文」升级为「配对后自动同步」；主密钥可轮换且有记录
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
