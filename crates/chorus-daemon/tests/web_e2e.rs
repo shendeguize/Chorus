@@ -147,6 +147,19 @@ fn recv_json(socket: &mut Ws) -> Value {
     }
 }
 
+fn http_post_sync(addr: &str, pubkey: &str, body: &[u8]) -> String {
+    let mut stream = TcpStream::connect(addr).expect("connect http");
+    write!(
+        stream,
+        "POST /sync/{pubkey} HTTP/1.1\r\nHost: chorus\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .expect("send headers");
+    stream.write_all(body).expect("send body");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    response
+}
 #[test]
 fn serves_page_and_ws_control_plane() {
     let dir = tmp("run");
@@ -409,4 +422,105 @@ fn http_sync_endpoint_imports_sealed_bundle() {
     assert_eq!(recv_json(&mut ws)["value"], "sk-http");
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(peer_dir).ok();
+}
+
+#[test]
+fn http_sync_rejects_forged_and_replayed_bundles() {
+    let dir = tmp("syncsig");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let daemon = Daemon::start(&dir);
+    let http = daemon.http.trim_end_matches('/').to_string();
+
+    // A 的设备公钥
+    let (mut ws, _) = open_ws(&daemon.ws);
+    send_json(&mut ws, json!({"cmd":"hello","token":"web-token"}));
+    assert_eq!(recv_json(&mut ws)["authenticated"], true);
+    send_json(&mut ws, json!({"cmd":"device-pubkey"}));
+    let daemon_pub = recv_json(&mut ws)["pubkey"]
+        .as_str()
+        .expect("pubkey")
+        .to_string();
+    drop(ws);
+
+    // 对端身份 T：完成配对（A 记录 T 的验签公钥）
+    let peer = chorus_secrets::DeviceIdentity::load_or_create(tmp("syncsig-peer")).expect("peer");
+    let peer_pub = peer.public_key_hex();
+    let (mut ws, _) = open_ws(&daemon.ws);
+    send_json(&mut ws, json!({"cmd":"hello","token":"web-token"}));
+    recv_json(&mut ws);
+    send_json(&mut ws, json!({"cmd":"pair-initiate","peer":peer_pub}));
+    let id = recv_json(&mut ws)["id"].as_str().expect("id").to_string();
+    send_json(&mut ws, json!({"cmd":"pair-confirm","id":id}));
+    let sealed_for_peer = recv_json(&mut ws)["sealed"]
+        .as_str()
+        .expect("sealed")
+        .to_string();
+    drop(ws);
+
+    // T 解开 A 的配对包，回封自己的 sig_pubkey + 空 entries
+    let plain = peer
+        .open_sealed(&sealed_for_peer)
+        .expect("open pair bundle");
+    let pair_bundle = serde_json::from_slice::<Value>(&plain).expect("pair json");
+    assert!(pair_bundle["sig_pubkey"].as_str().is_some());
+    let reply = serde_json::json!({
+        "v": 1,
+        "sender": peer_pub,
+        "sig_pubkey": peer.signing_key_hex(),
+        "entries": {},
+    });
+    let sealed_back =
+        chorus_secrets::seal_to(&daemon_pub, &serde_json::to_vec(&reply).expect("json"))
+            .expect("seal back");
+    let (mut ws, _) = open_ws(&daemon.ws);
+    send_json(&mut ws, json!({"cmd":"hello","token":"web-token"}));
+    recv_json(&mut ws);
+    send_json(
+        &mut ws,
+        json!({"cmd":"pair-complete","id":id,"sealed":sealed_back}),
+    );
+    assert_eq!(recv_json(&mut ws)["ok"], true);
+    drop(ws);
+
+    // 伪造签名：另一把 Ed25519 私钥签名
+    let forger =
+        chorus_secrets::DeviceIdentity::load_or_create(tmp("syncsig-forger")).expect("forger");
+    let mut payload = serde_json::json!({
+        "v": 1,
+        "sender": peer_pub,
+        "sig_pubkey": peer.signing_key_hex(),
+        "seq": 1u64,
+        "ts_ms": 1u64,
+        "entries": {"forged.key": "nope"},
+    });
+    let wrong_sig = forger.sign(&serde_json::to_vec(&payload).expect("json"));
+    payload["sig"] = json!(wrong_sig);
+    let sealed_forged =
+        chorus_secrets::seal_to(&daemon_pub, &serde_json::to_vec(&payload).expect("json"))
+            .expect("seal forged");
+    let response = http_post_sync(&http, &peer_pub, sealed_forged.as_bytes());
+    assert!(
+        response.contains("\"ok\":false"),
+        "伪造签名应被拒: {response}"
+    );
+
+    // 正确签名：第一次接受，第二次重放被拒
+    let mut payload = serde_json::json!({
+        "v": 1,
+        "sender": peer_pub,
+        "sig_pubkey": peer.signing_key_hex(),
+        "seq": 1u64,
+        "ts_ms": 1u64,
+        "entries": {"signed.key": "ok"},
+    });
+    let sign = peer.sign(&serde_json::to_vec(&payload).expect("json"));
+    payload["sig"] = json!(sign);
+    let sealed_ok =
+        chorus_secrets::seal_to(&daemon_pub, &serde_json::to_vec(&payload).expect("json"))
+            .expect("seal ok");
+    let first = http_post_sync(&http, &peer_pub, sealed_ok.as_bytes());
+    assert!(first.contains("\"ok\":true"), "正确签名应接受: {first}");
+    let replay = http_post_sync(&http, &peer_pub, sealed_ok.as_bytes());
+    assert!(replay.contains("\"ok\":false"), "重放应被拒: {replay}");
+    std::fs::remove_dir_all(dir).ok();
 }

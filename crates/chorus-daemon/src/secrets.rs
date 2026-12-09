@@ -23,13 +23,24 @@ pub struct PendingPairing {
     pub addr: Option<String>,
 }
 
+/// 已配对设备记录。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+pub struct PeerRecord {
+    /// 对端网络地址（`host:port`，可空）。
+    #[serde(default)]
+    pub addr: String,
+    /// 对端 Ed25519 验签公钥（hex，可空表示旧记录）。
+    #[serde(default)]
+    pub sig_pubkey: String,
+}
+
 /// daemon 持有的凭据状态（跨连接共享）。
 pub struct Secrets {
     vault: Mutex<Vault>,
     identity: DeviceIdentity,
     pairings: Mutex<HashMap<String, PendingPairing>>,
     dir: PathBuf,
-    peers: Mutex<std::collections::BTreeMap<String, String>>,
+    peers: Mutex<std::collections::BTreeMap<String, PeerRecord>>,
     /// 本机同步序号（单调递增，持久化）。
     sync_seq: Mutex<u64>,
     /// 已见过的各发送方最新序号（持久化，防重放/回滚）。
@@ -42,9 +53,7 @@ impl Secrets {
         let dir = data_dir.join("vault");
         let peers = std::fs::read_to_string(dir.join("peers.json"))
             .ok()
-            .and_then(|raw| {
-                serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw).ok()
-            })
+            .map(|raw| parse_peers(&raw))
             .unwrap_or_default();
         let sync_seq = std::fs::read_to_string(dir.join("sync_seq"))
             .ok()
@@ -128,9 +137,10 @@ impl Secrets {
             let vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
             vault.entries().clone()
         };
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "v": 1,
             "sender": self.device_public_key(),
+            "sig_pubkey": self.identity.signing_key_hex(),
             "seq": seq,
             "ts_ms": std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -138,6 +148,9 @@ impl Secrets {
                 .unwrap_or(0),
             "entries": entries,
         });
+        // 签名覆盖除 sig 之外的全部字段（serde_json 对象键有序，重序列化稳定）
+        let signature = self.identity.sign(&serde_json::to_vec(&payload)?);
+        payload["sig"] = serde_json::json!(signature);
         let plain = serde_json::to_vec(&payload)?;
         chorus_secrets::seal_to(recipient, &plain)
     }
@@ -166,6 +179,34 @@ impl Secrets {
             .and_then(|v| v.as_str())
             .ok_or_else(|| SecretsError::BadPayload("同步包缺少 sender".into()))?
             .to_string();
+        let signature = value
+            .get("sig")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| SecretsError::BadPayload("同步包缺少签名".into()))?
+            .to_string();
+        let expected_sig_key = {
+            let peers = self.peers.lock().map_err(|_| SecretsError::Rng)?;
+            peers
+                .get(&sender)
+                .map(|record| record.sig_pubkey.clone())
+                .ok_or_else(|| {
+                    SecretsError::BadPayload(format!("未知发送方（未配对）: {sender}"))
+                })?
+        };
+        if expected_sig_key.is_empty() {
+            return Err(SecretsError::BadPayload(
+                "对端缺少签名公钥，请重新配对".into(),
+            ));
+        }
+        let mut unsigned = value.clone();
+        if let Some(object) = unsigned.as_object_mut() {
+            object.remove("sig");
+        }
+        chorus_secrets::verify_signature(
+            &expected_sig_key,
+            &signature,
+            &serde_json::to_vec(&unsigned)?,
+        )?;
         let seq = value
             .get("seq")
             .and_then(|v| v.as_u64())
@@ -246,7 +287,18 @@ impl Secrets {
                 return Ok(sealed.clone());
             }
         }
-        let sealed = self.export_to(&pending.peer)?;
+        let entries = {
+            let vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+            vault.entries().clone()
+        };
+        let payload = serde_json::json!({
+            "v": 1,
+            "sender": self.device_public_key(),
+            "sig_pubkey": self.identity.signing_key_hex(),
+            "entries": entries,
+        });
+        let plain = serde_json::to_vec(&payload)?;
+        let sealed = chorus_secrets::seal_to(&pending.peer, &plain)?;
         pending.confirmed = true;
         pending.sealed_for_peer = Some(sealed.clone());
         Ok(sealed)
@@ -271,9 +323,24 @@ impl Secrets {
                 .get(id)
                 .map(|pending| (pending.peer.clone(), pending.addr.clone()))
         };
-        let imported = self.import_sealed(sealed_from_peer)?;
+        // 配对包：{v,sender,sig_pubkey,entries}（兼容旧裸 entries map）
+        let plain = self.identity.open_sealed(sealed_from_peer)?;
+        let value: serde_json::Value = serde_json::from_slice(&plain)?;
+        let sig_pubkey = value
+            .get("sig_pubkey")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let entries: std::collections::BTreeMap<String, String> = match value.get("entries") {
+            Some(entries) => serde_json::from_value(entries.clone())?,
+            None => serde_json::from_slice(&plain)?,
+        };
+        let imported = entries.len();
+        self.vault
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .merge(entries)?;
         if let Some((peer, addr)) = peer {
-            self.add_peer(&peer, addr.as_deref());
+            self.add_peer(&peer, addr.as_deref(), sig_pubkey.as_deref());
         }
         self.pairings
             .lock()
@@ -294,18 +361,28 @@ impl Secrets {
     pub fn peers_with_addr(&self) -> Vec<(String, String)> {
         self.peers
             .lock()
-            .map(|peers| peers.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .map(|peers| {
+                peers
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.addr.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
-    /// 记录已配对设备（持久化到 peers.json；addr 可为空）。
-    pub fn add_peer(&self, peer: &str, addr: Option<&str>) {
+    /// 记录已配对设备（持久化到 peers.json）。
+    pub fn add_peer(&self, peer: &str, addr: Option<&str>, sig_pubkey: Option<&str>) {
         if let Ok(mut peers) = self.peers.lock() {
-            let entry = peers.entry(peer.to_string()).or_insert_with(String::new);
+            let entry = peers.entry(peer.to_string()).or_default();
             if let Some(addr) = addr
                 && !addr.is_empty()
             {
-                *entry = addr.to_string();
+                entry.addr = addr.to_string();
+            }
+            if let Some(sig) = sig_pubkey
+                && !sig.is_empty()
+            {
+                entry.sig_pubkey = sig.to_string();
             }
             if let Ok(raw) = serde_json::to_string_pretty(&*peers) {
                 let _ = std::fs::write(self.dir.join("peers.json"), raw);
@@ -416,4 +493,28 @@ fn random_id() -> Result<String, SecretsError> {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).map_err(|_| SecretsError::Rng)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// 解析 peers.json：兼容旧格式（值直接是地址字符串）与新格式（PeerRecord）。
+fn parse_peers(raw: &str) -> std::collections::BTreeMap<String, PeerRecord> {
+    use std::collections::BTreeMap;
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return BTreeMap::new();
+    };
+    let Some(object) = value.as_object() else {
+        return BTreeMap::new();
+    };
+    let mut peers = BTreeMap::new();
+    for (key, value) in object {
+        let record = if let Some(addr) = value.as_str() {
+            PeerRecord {
+                addr: addr.to_string(),
+                sig_pubkey: String::new(),
+            }
+        } else {
+            serde_json::from_value::<PeerRecord>(value.clone()).unwrap_or_default()
+        };
+        peers.insert(key.clone(), record);
+    }
+    peers
 }
