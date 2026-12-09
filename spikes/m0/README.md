@@ -22,3 +22,4 @@
 另有 S5（uniffi Swift/Kotlin 绑定冒烟）作为 M4 前置，不阻塞 M1。
 
 每个 spike 单独目录，包含 `README.md`（结论与数据）、最小可运行工程与测量脚本；结论回填本表。
+- `s6-wasm-client`：浏览器端 WASM 复用协议层（Node + Chrome 无头验证，见该目录 RESULTS.md）
