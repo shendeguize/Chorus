@@ -135,7 +135,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Web 壳真实浏览器验证：无头 Chrome 渲染出会话列表与输出（桌面/移动两种视口截图），支持 `?token=&demo=1` 与断线重连
 - Web 多会话 UI（输出缓存/退出状态/2s 刷新/localStorage token）+ daemon `info`（版本/协议/计数）
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
-- WASM 浏览器客户端（S7）：wasm 客户端经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
+- WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
   （产物 209 KB，CI 有 260 KB 体积阈值）
   **列会话 + 订阅输出 + 写入输入 + 多会话切换 + 断线自动重连/会话恢复**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）

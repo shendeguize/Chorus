@@ -637,6 +637,18 @@
   - 回归：`scripts/e2e-cli.sh` 增加 broken pipe 断言
 - 结论：CLI 在管道场景行为符合 Unix 习惯，不再污染输出/退出码
 
+## V-2026-12-10-69 · WASM 客户端正式化（crates/chorus-wasm）
+
+- 从 spike 提升为正式 crate：`crates/chorus-wasm`（`cdylib`+`rlib`，edition 2021，仅少量 unsafe 用于共享内存）
+- 构建脚本 `crates/chorus-wasm/build.sh`：wasm32 release（尺寸优化）+ 复制到 `www/` + 体积门禁（<280 KB）
+- 页面 `crates/chorus-wasm/www/index.html`；host 侧保留可单测的帧解码函数
+- 验证：
+  - `cargo test -p chorus-wasm`（帧解码单测）
+  - `./scripts/e2e-wasm-client.sh`：浏览器内输入回显、会话切换、断线重连全过，
+    产物 **233,998 bytes**（门禁 280 KB）
+- CI：S7 spike 退出 CI，新增正式 wasm E2E
+- 结论：浏览器端从原型走向可维护 crate，构建/体积/行为都有门禁
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
