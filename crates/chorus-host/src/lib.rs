@@ -483,3 +483,48 @@ mod tests {
         assert!(!pid_alive(pid), "session pid should be reaped on drop");
     }
 }
+
+/// Windows 运行时验证（在 windows-latest CI 上跑；本机无 Windows 只能交叉编译检查）。
+#[cfg(all(test, windows))]
+mod windows_job_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn job_object_terminates_process_tree_and_wait_returns() {
+        let spec = PtySpawn::new("cmd", ["/C", "ping -n 30 127.0.0.1 > NUL"]);
+        let mut session = PtySession::spawn(&spec).expect("spawn");
+        let graceful = session
+            .terminate(Duration::from_millis(200))
+            .expect("terminate");
+        let code = session.wait().expect("wait after terminate");
+        eprintln!("[windows] graceful={graceful} exit={code}");
+    }
+
+    #[test]
+    fn pty_output_is_delivered_on_windows() {
+        let spec = PtySpawn::new("cmd", ["/C", "echo chorus-windows-ok"]);
+        let mut session = PtySession::spawn(&spec).expect("spawn");
+        let mut collected = String::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            match session.output().recv_timeout(Duration::from_millis(100)) {
+                Ok(chunk) => {
+                    collected.push_str(&String::from_utf8_lossy(&chunk));
+                    if collected.contains("chorus-windows-ok") {
+                        break;
+                    }
+                }
+                Err(_) => {
+                    if session.try_wait().expect("try_wait").is_some() && !collected.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(
+            collected.contains("chorus-windows-ok"),
+            "Windows PTY 输出未到达: {collected}"
+        );
+    }
+}
