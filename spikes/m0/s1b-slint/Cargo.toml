@@ -8,4 +8,4 @@ publish = false
 
 # 仅验证后端可编译性；UI 代码在 S1 门禁确定主框架后补
 [dependencies]
-slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg"] }
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-18"] }

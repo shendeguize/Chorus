@@ -45,8 +45,15 @@
 
 ## V-2026-12-10-05 · S1 GPUI
 
-- 状态：未开始（依赖下载与编译较重，排在 S3 之后）
+- 状态：**阻塞（环境）**：本机仅有 Command Line Tools，缺 `metal` 编译器；GPUI 构建在 shader 编译阶段失败
+- 解除：安装完整 Xcode（约 10 GB）或在 Linux CI 验证（GPUI 支持 Linux）
 - 门禁内容：CJK 输入法、10 万行文件滚动、窗口/托盘/菜单、WASM 首屏与输入延迟
+
+## V-2026-12-10-06 · S1b Slint 回退路径
+
+- 命令：`cd spikes/m0/s1b-slint && cargo run --release`
+- 结果：PASS；Slint 1.19.1 在无 Xcode 机器上编译并创建 900×600 窗口，CJK 混排渲染正常，3 秒后自动退出 exit=0
+- 结论：ADR-0013 回退路径可用；需评估 Royalty-free 2.0 对插件 SDK 的限制（商业授权）
 
 ## V-2026-12-10-06 · S5 uniffi
 
