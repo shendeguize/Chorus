@@ -271,6 +271,15 @@
 - 结论：有了第一个**跨设备可视**的入口（浏览器直连本机 daemon），也是 WASM web 壳的前置验证
 - 说明：页面交互（点击/渲染）尚未做浏览器自动化，人工打开路径已写在 README
 
+## V-2026-12-10-34 · Web 壳的真实浏览器验证（无头 Chrome）
+
+- 命令：`./scripts/e2e-web-browser.sh`（未安装 Chrome 时 SKIP）
+- 流程：daemon 启动 `--http/--ws` → 无头 Chrome 打开 `/?token=web-token&demo=1`
+  → 页面自动连接/建演示会话/订阅 → `--dump-dom` 断言 DOM 出现 `demo-agent` 与 `hello from web`
+- 结果：PASS（3 次重试内），并输出截图 `docs/assets/web-shell.png`（1280×800）与 `docs/assets/web-shell-mobile.png`（390×844）
+- 附带改进：URL 参数（token/demo）、控制/订阅连接自动重连、移动端响应式布局
+- 结论：Web 壳不是「能返回 HTML」，而是**真实浏览器里能连上 daemon 并渲染会话输出**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

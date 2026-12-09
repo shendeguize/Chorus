@@ -12,7 +12,11 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
-> 状态：v0（M2 进行中）。事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、daemon 控制面（Unix + TCP，强制配对鉴权 + 设备吊销）、客户端、TUI、CLI、插件宿主（capability manifest + WASM 沙箱）已落地；真实 `claude` CLI 已验证到「信任提示 → 按�� → 进入 REPL」的交互闭环（不发模型 prompt）。S1（GPUI）受本机 Metal 工具链阻塞。Web 壳可用 `chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token <t>` 后浏览器打开 `http://127.0.0.1:8080/`。见 [验证日志](docs/plan/verification-log.md)。
+> 状态：v0（M2 进行中）。事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、daemon 控制面（Unix + TCP，强制配对鉴权 + 设备吊销）、客户端、TUI、CLI、插件宿主（capability manifest + WASM 沙箱）已落地；真实 `claude` CLI 已验证到「信任提示 → 按�� → 进入 REPL」的交互闭环（不发模型 prompt）。S1（GPUI）受本机 Metal 工具链阻塞。Web 壳可用 `chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token <t>` 后浏览器打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1` 自动连接/建演示会话）。
+
+![Chorus Web 壳](docs/assets/web-shell.png)
+
+见 [验证日志](docs/plan/verification-log.md)。
 
 ## 架构
 
