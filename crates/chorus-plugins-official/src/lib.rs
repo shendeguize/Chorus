@@ -1,6 +1,10 @@
-//! 官方插件集：agent 适配器、模型 provider、通知、看板、成本
+//! 官方插件集（骨架）。
 //!
-//! 当前为骨架，接口将在 M1 按 ADR-0003 / ADR-0006 落地。
+//! 当前实现 agent 适配器的**探测与启动规格**；模型 provider、通知、看板等插件在 M2 落地。
+//! 设计依据：ADR-0005（不自研 agent，只做外部接入）、ADR-0008（插件双层）。
 
-/// crate 版本（编译期注入）。
-pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
+#![forbid(unsafe_code)]
+
+pub mod agents;
+
+pub use agents::{AgentAdapter, ClaudeCode, Codex, Detection, detect_program};
