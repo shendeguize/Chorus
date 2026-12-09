@@ -75,6 +75,21 @@
 - 重启：杀掉 daemon 后以同一 data-dir 重启，`subscribe from=0` 完整回放 created/spawned/chunks/exited（含 code=7）
 - 结论：daemon 控制面（NDJSON over Unix socket）可用；事件流与命令通道互不阻塞（事件流独立线程）
 
+## V-2026-12-10-11 · TUI 端到端（daemon + ratatui）
+
+- 命令：`./scripts/e2e-tui.sh`
+- 结果：PASS
+  - 快照模式：daemon 启动 → `chorus-tui --snapshot --demo` 创建真实 PTY 会话 → 渲染出 `Sessions` / `Output` 面板、会话 id、`demo-agent` 与 `hello from chorus`
+  - 交互模式：在伪终端（`script -q /dev/null`）中启动 TUI，发送 `q` 后 10s 内正常退出
+- 单测：`cargo test -p chorus-tui` 3/3（渲染内容、退出事件、输出缓冲上限）
+- 结论：第一条可用界面链路（TUI → client → daemon → PTY）打通
+
+## V-2026-12-10-12 · Agent 适配器探测（真实 CLI）
+
+- 命令：`cargo test -p chorus-plugins-official -- --nocapture`
+- 结果：3/3；本机真实探测到 `claude 2.1.318 (Claude Code)` 与 `codex-cli 0.166.0`；不存在的程序返回未安装且不 panic
+- 结论：ADR-0005 的「只做外部接入」有了第一版适配器契约（id/program/detect/spawn_spec），M1 可直接接真实 agent CLI
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

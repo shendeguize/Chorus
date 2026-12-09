@@ -110,6 +110,9 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 跨目标编译：macOS x86_64 / Linux x86_64+aarch64 / Windows msvc 全部通过
 - `chorus-core`：`EventLog`（分段 CBOR 日志、截断容忍、断点续传）+ `SessionManager`（真实 PTY → 事件 → 多订阅者、冷会话回放、进程树回收）
 - `chorus-daemon`：Unix socket + NDJSON 控制面（create/subscribe/input/resize/kill/list），端到端测试覆盖「创建→交互→退出→重启回放」
+- `chorus-client`：daemon 客户端（控制连接 + 独立订阅连接，避免事件流阻塞命令）
+- `chorus-tui`：ratatui 会话列表 + 输出面板 + 状态栏；支持交互模式与 `--snapshot` 无 TTY 渲染
+- `chorus-plugins-official`：Agent 适配器契约（id/program/detect/spawn_spec），已真实探测 claude / codex
 
 ## 8. 风险
 
