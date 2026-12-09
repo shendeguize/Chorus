@@ -44,3 +44,9 @@
 - daemon 提供 `device-pubkey` / `pairing-code` / `vault-set|get|list` / `vault-export` / `vault-import`；
   跨 daemon E2E 验证「A 导出 → B 导入」与配对短码一致。
 - 仍未做：配对确认的 UI 流程、基于 daemon 的自动同步调度与冲突合并、密钥轮换/撤销。
+
+## 实现进展补充 3（2026-12-10）
+
+- 配对状态机落地：`pair-initiate`（SAS）/`pair-confirm`/`pair-complete`/`pair-status`；
+  未确认不可完成、完成后配对失效；双 daemon E2E 完成双向凭据交换。
+- 仍未做：TUI/Web 的配对界面、自动同步调度、密钥轮换/撤销、中间人确认的 UX 引导。

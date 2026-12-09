@@ -407,6 +407,16 @@
   - 新 `vault_daemon_e2e`：A daemon 写入 → 导出给 B 公钥 → B daemon 导入 → 值一致；密文无明文；两端配对短码一致
 - 结论：E2EE 凭据同步从「库级原型」变成「daemon 可提供的能力」，且有了防 MITM 的比对码
 
+## V-2026-12-10-48 · 设备配对工作流（SAS 确认 → 双向凭据交换）
+
+- daemon 新增配对状态机：`pair-initiate`（返回 id + 6 位 SAS）/ `pair-confirm`（返回发给对端的密文）/
+  `pair-complete`（导入对端密文）/ `pair-status`；**未确认不能完成**，完成后配对不可复用
+- CLI：`device-pubkey`、`vault-set/get/list`（远程，无 `--dir` 时走 daemon）、`pair-init/confirm/complete/status`
+- 验证：
+  - Rust E2E：双 daemon 互相发起 → SAS 一致 → 确认 → 双向导入（各 1 条）→ 双方 vault 可见对端凭据 → 未确认被拒、完成后不可重复
+  - `./scripts/e2e-pairing.sh`：CLI 全流程同样通过，密文无明文
+- 结论：ADR-0015 的「配对确认 + 凭据同步」有了可操作闭环（仍缺 UI 展示与自动调度）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
