@@ -17,11 +17,16 @@ cargo test --workspace
 
 if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
   echo "==> cross-target check"
-  # chorus-plugin-host 依赖 wasmtime，交叉编译需要目标平台 C 工具链；
-  # 本机只做我方 crates 的交叉检查，plugin-host 由各平台原生 CI 验证。
+  # wasmtime（plugin-host 及依赖它的 daemon）交叉编译需要目标平台 C 工具链。
+  # 本机对四个目标检查不依赖 wasm 的 crates；含 wasm 的 daemon/plugin-host 只检查
+  # 本机工具链可覆盖的目标（其余由各平台原生 CI 构建）。
   for t in x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
-    echo "  -> $t"
-    cargo check --workspace --exclude chorus-plugin-host --target "$t" --quiet
+    echo "  -> $t (无 wasm 依赖)"
+    cargo check --workspace --exclude chorus-plugin-host --exclude chorus-daemon --target "$t" --quiet
+  done
+  for t in x86_64-apple-darwin x86_64-pc-windows-msvc; do
+    echo "  -> $t (含 wasm 依赖)"
+    cargo check -p chorus-daemon --target "$t" --quiet
   done
 fi
 
