@@ -162,7 +162,14 @@ impl SessionManager {
         let keep_bytes = self.keep_bytes;
         std::thread::spawn(move || {
             let mut chunks: u64 = 0;
-            while let Ok(chunk) = output.recv_timeout(Duration::from_millis(200)) {
+            loop {
+                let chunk = match output.recv_timeout(Duration::from_millis(200)) {
+                    Ok(chunk) => chunk,
+                    // 空闲（超过 200ms 无输出）必须继续等，不能退出：
+                    // 否则会话在空闲后既丢输出也丢输入回显（回归测试 input_after_idle）。
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                };
                 if chunk.is_empty() {
                     continue;
                 }

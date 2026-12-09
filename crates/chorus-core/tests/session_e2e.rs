@@ -151,6 +151,32 @@ fn session_log_survives_restart() {
 }
 
 #[test]
+fn write_after_idle_reaches_child() {
+    // 回归：会话空闲 >200ms 后，读取线程曾因 recv_timeout 退出，导致输出/回显全丢。
+    let dir = tmp_dir("idle");
+    let mgr = SessionManager::new(&dir).expect("manager");
+    let id = mgr
+        .create(PtySpawn::new("cat", Vec::<String>::new()), "shell", "/tmp")
+        .expect("create");
+    std::thread::sleep(Duration::from_secs(1));
+    mgr.write(&id, b"late-input\n").expect("write");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let mut text = String::new();
+    while std::time::Instant::now() < deadline && !text.contains("late-input") {
+        std::thread::sleep(Duration::from_millis(50));
+        for record in mgr.log().replay(&id, 0).expect("replay") {
+            if let Event::PtyChunk { data, .. } = &record.event {
+                text.push_str(&String::from_utf8_lossy(data));
+            }
+        }
+    }
+    assert!(text.contains("late-input"), "text={text:?}");
+    mgr.terminate(&id).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn cold_session_replays_from_log_after_restart() {
     let dir = tmp_dir("cold");
     let id = {
