@@ -23,6 +23,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut ws: Option<String> = None;
     let mut plugin_pubkeys: Vec<String> = Vec::new();
     let mut sync_dir: Option<PathBuf> = None;
+    let mut static_dir: Option<PathBuf> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -34,6 +35,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--ws" => ws = Some(args.next().ok_or("--ws 需要参数")?),
             "--sync-dir" => {
                 sync_dir = Some(PathBuf::from(args.next().ok_or("--sync-dir 需要参数")?))
+            }
+            "--static-dir" => {
+                static_dir = Some(PathBuf::from(args.next().ok_or("--static-dir 需要参数")?))
             }
             "--plugin-pubkey" => {
                 plugin_pubkeys.push(args.next().ok_or("--plugin-pubkey 需要参数")?)
@@ -226,14 +230,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = stdout.flush();
         let ws_url = ws_url.clone();
         let secrets_http = Arc::clone(&secrets);
+        let static_dir = Arc::new(static_dir.clone());
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
                         let ws_url = ws_url.clone();
                         let secrets = Arc::clone(&secrets_http);
+                        let static_dir = Arc::clone(&static_dir);
                         std::thread::spawn(move || {
-                            crate::web::handle_http(stream, ws_url, secrets)
+                            crate::web::handle_http(stream, ws_url, secrets, static_dir)
                         });
                     }
                     Err(err) => eprintln!("http accept error: {err}"),

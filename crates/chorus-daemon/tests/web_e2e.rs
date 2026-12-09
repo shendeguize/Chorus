@@ -22,7 +22,12 @@ struct Daemon {
 
 impl Daemon {
     fn start(data_dir: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_chorus-daemon"))
+        Self::start_with(data_dir, &[])
+    }
+
+    fn start_with(data_dir: &Path, extra: &[&str]) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_chorus-daemon"));
+        command
             .arg("--http")
             .arg("127.0.0.1:0")
             .arg("--ws")
@@ -30,7 +35,11 @@ impl Daemon {
             .arg("--token")
             .arg("web-token")
             .arg("--data-dir")
-            .arg(data_dir)
+            .arg(data_dir);
+        for arg in extra {
+            command.arg(arg);
+        }
+        let mut child = command
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -522,5 +531,26 @@ fn http_sync_rejects_forged_and_replayed_bundles() {
     assert!(first.contains("\"ok\":true"), "正确签名应接受: {first}");
     let replay = http_post_sync(&http, &peer_pub, sealed_ok.as_bytes());
     assert!(replay.contains("\"ok\":false"), "重放应被拒: {replay}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn static_dir_serves_files_and_blocks_traversal() {
+    let dir = tmp("static");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let www = dir.join("www");
+    std::fs::create_dir_all(&www).expect("www");
+    std::fs::write(www.join("hello.html"), "<h1>chorus static</h1>").expect("write");
+    let www_arg = www.to_string_lossy().into_owned();
+    let daemon = Daemon::start_with(&dir, &["--static-dir", &www_arg]);
+
+    let page = http_get(&daemon.http, "/static/hello.html");
+    assert!(page.contains("<h1>chorus static</h1>"), "page={page}");
+    assert!(page.contains("Content-Type: text/html"), "page={page}");
+
+    let missing = http_get(&daemon.http, "/static/nope.txt");
+    assert!(missing.contains("404"), "missing={missing}");
+    let traversal = http_get(&daemon.http, "/static/../Cargo.toml");
+    assert!(traversal.contains("404"), "traversal={traversal}");
     std::fs::remove_dir_all(dir).ok();
 }

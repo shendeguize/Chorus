@@ -14,7 +14,12 @@ use crate::plugins::PluginManager;
 use crate::secrets::Secrets;
 
 /// 处理一个 HTTP 连接：`/` 返回页面，`POST /sync/<pubkey>` 接收加密快照，其余 404。
-pub fn handle_http(mut stream: TcpStream, ws_url: String, secrets: Arc<Secrets>) {
+pub fn handle_http(
+    mut stream: TcpStream,
+    ws_url: String,
+    secrets: Arc<Secrets>,
+    static_dir: Arc<Option<std::path::PathBuf>>,
+) {
     // 读满 HTTP 请求头（可能分片到达），避免带着未读字节关闭连接导致 RST
     let mut request = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -87,6 +92,14 @@ pub fn handle_http(mut stream: TcpStream, ws_url: String, secrets: Arc<Secrets>)
         return;
     }
 
+    if let Some(dir) = static_dir.as_ref() {
+        if let Some(rest) = path.strip_prefix("/static/") {
+            let rest = rest.split(['?', '#']).next().unwrap_or("");
+            serve_static(&mut stream, dir, rest);
+            return;
+        }
+    }
+
     if path == "/" || path.starts_with("/?") {
         let body = INDEX_HTML.replace("__WS_URL__", &ws_url);
         let response = format!(
@@ -99,6 +112,44 @@ pub fn handle_http(mut stream: TcpStream, ws_url: String, secrets: Arc<Secrets>)
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
+    let _ = stream.flush();
+}
+
+/// 从 `--static-dir` 提供静态文件（用于 WASM 页面等前端资源），阻止路径穿越。
+fn serve_static(stream: &mut TcpStream, dir: &std::path::Path, rest: &str) {
+    let relative = std::path::Path::new(rest);
+    let safe = !rest.is_empty()
+        && !relative.is_absolute()
+        && relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)));
+    if !safe {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    let path = dir.join(relative);
+    let Ok(body) = std::fs::read(&path) else {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    };
+    let content_type = match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "wasm" => "application/wasm",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(&body);
     let _ = stream.flush();
 }
 
