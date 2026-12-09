@@ -19,3 +19,9 @@
 ## 备选方案
 
 Slint（成熟但需商业授权，Royalty-free 2.0 限制对外暴露 API）；iced（无移动、无无障碍）；egui（工具级，不适合产品 UI）。
+
+## 实现进展（2026-12-10）
+
+- 桌面端：GPUI 受环境（缺 Metal 工具链）阻塞，Slint 回退已验证；TUI 已是可用主入口。
+- Web 端：先落 **HTML + WebSocket 直连 daemon** 的 MVP（`--http` / `--ws`），验证跨设备可视与协议复用；
+  WASM 化（同一 UI 代码编译到浏览器）仍按原计划推进。

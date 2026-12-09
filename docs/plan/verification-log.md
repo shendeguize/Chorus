@@ -258,6 +258,19 @@
 - 结果：PASS
 - 结论：**真实 agent 的交互完全在 TUI 内完成**（渲染 + 按键都经 Chorus），且未消耗模型额度
 
+## V-2026-12-10-33 · Web 壳（HTTP 页面 + WebSocket 控制面）
+
+- 命令：`./scripts/e2e-web.sh`、`cargo test -p chorus-daemon --test web_e2e`
+- 实现：
+  - `--http <addr>` 提供极简页面（token 输入、会话列表、创建演示会话、输出、输入）
+  - `--ws <addr>` 提供 WebSocket 端点，消息即 NDJSON 命令；与 TCP 一致采用「控制连接 + 订阅连接」两条连接
+  - 命令执行逻辑抽成 `execute()`，socket 与 WS 共用；WS 强制鉴权（hello/pair）
+- 结果：PASS
+  - HTTP GET `/` 返回 200，页面含标题与注入的 WS 地址
+  - 未认证 WS 命令返回 `unauthorized`；认证后可 list/create/subscribe，输入回显 `hello-web` 出现在事件流
+- 结论：有了第一个**跨设备可视**的入口（浏览器直连本机 daemon），也是 WASM web 壳的前置验证
+- 说明：页面交互（点击/渲染）尚未做浏览器自动化，人工打开路径已写在 README
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
