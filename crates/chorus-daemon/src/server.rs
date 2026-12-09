@@ -20,6 +20,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut bootstrap_token: Option<String> = None;
     let mut http: Option<String> = None;
     let mut ws: Option<String> = None;
+    let mut plugin_pubkey: Option<String> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -29,6 +30,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--token" => bootstrap_token = Some(args.next().ok_or("--token 需要参数")?),
             "--http" => http = Some(args.next().ok_or("--http 需要参数")?),
             "--ws" => ws = Some(args.next().ok_or("--ws 需要参数")?),
+            "--plugin-pubkey" => {
+                plugin_pubkey = Some(args.next().ok_or("--plugin-pubkey 需要参数")?)
+            }
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
             other => return Err(format!("未知参数: {other}").into()),
         }
@@ -39,7 +43,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
     let auth = Arc::new(Auth::open(&data_dir)?);
-    let plugins = Arc::new(PluginManager::load(&data_dir.join("plugins")));
+    let verifying_key = match &plugin_pubkey {
+        Some(hex) => Some(
+            chorus_plugin_host::signature::parse_public_key(hex)
+                .map_err(|e| format!("--plugin-pubkey 无效: {e}"))?,
+        ),
+        None => None,
+    };
+    let plugins = Arc::new(PluginManager::load(
+        &data_dir.join("plugins"),
+        verifying_key.as_ref(),
+    ));
     if let Some(token) = &bootstrap_token {
         auth.add(token)?;
     }

@@ -13,12 +13,17 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(socket: &Path, data_dir: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_chorus-daemon"))
+    fn start_with_args(socket: &Path, data_dir: &Path, extra: &[&str]) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_chorus-daemon"));
+        command
             .arg("--socket")
             .arg(socket)
             .arg("--data-dir")
-            .arg(data_dir)
+            .arg(data_dir);
+        for arg in extra {
+            command.arg(arg);
+        }
+        let mut child = command
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -29,6 +34,12 @@ impl Daemon {
             .expect("READY");
         assert!(line.starts_with("READY"));
         Self { child }
+    }
+}
+
+impl Daemon {
+    fn start(socket: &Path, data_dir: &Path) -> Self {
+        Self::start_with_args(socket, data_dir, &[])
     }
 }
 
@@ -120,6 +131,70 @@ fn daemon_loads_plugins_and_denies_undeclared_capabilities() {
 
     // 不存在的插件
     assert!(client.plugin_run("nope").is_err());
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn rejects_unsigned_plugins_when_pubkey_configured() {
+    use chorus_plugin_host::signature::{public_key_hex, sign_wasm, signing_key_from_seed};
+
+    let dir = tmp("signature");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let plugins_dir = dir.join("data").join("plugins");
+    let key = signing_key_from_seed(&[42u8; 32]);
+    let pubkey = public_key_hex(&key);
+
+    // 合法签名
+    let signed_wasm = NET_WAT;
+    write_plugin(
+        &plugins_dir,
+        "signed.net",
+        &format!(
+            r#"{{"id":"signed.net","name":"Signed Net","version":"0.1.0","kind":"wasm",
+                "capabilities":[{{"type":"net","hosts":["api.acme.dev"]}}],
+                "signature":"{}"}}"#,
+            sign_wasm(&key, signed_wasm.as_bytes())
+        ),
+        signed_wasm,
+    );
+    // 缺失签名
+    write_plugin(
+        &plugins_dir,
+        "unsigned.net",
+        r#"{"id":"unsigned.net","name":"Unsigned","version":"0.1.0","kind":"wasm",
+            "capabilities":[{"type":"net","hosts":["api.acme.dev"]}]}"#,
+        NET_WAT,
+    );
+    // 签名与内容不符
+    write_plugin(
+        &plugins_dir,
+        "tampered.net",
+        &format!(
+            r#"{{"id":"tampered.net","name":"Tampered","version":"0.1.0","kind":"wasm",
+                "capabilities":[{{"type":"net","hosts":["api.acme.dev"]}}],
+                "signature":"{}"}}"#,
+            sign_wasm(&key, b"different bytes")
+        ),
+        NET_WAT,
+    );
+
+    let socket = dir.join("d.sock");
+    let _daemon =
+        Daemon::start_with_args(&socket, &dir.join("data"), &["--plugin-pubkey", &pubkey]);
+    let mut client = DaemonClient::connect_unix(&socket).expect("connect");
+    let plugins = client.plugins().expect("plugins");
+    let status = |id: &str| {
+        plugins
+            .iter()
+            .find(|p| p["id"] == id)
+            .map(|p| p["status"].as_str().unwrap_or("").to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(status("signed.net"), "ready", "plugins={plugins:?}");
+    assert_eq!(status("unsigned.net"), "error");
+    assert_eq!(status("tampered.net"), "error");
+    assert_eq!(client.plugin_run("signed.net").expect("run signed"), 200);
 
     std::fs::remove_dir_all(dir).ok();
 }

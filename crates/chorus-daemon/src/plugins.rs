@@ -6,7 +6,9 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use chorus_plugin_host::signature::verify_wasm;
 use chorus_plugin_host::{Manifest, PluginError, PluginKind, WasmLimits, WasmPlugin};
+use ed25519_dalek::VerifyingKey;
 use serde_json::{Value, json};
 
 struct PluginEntry {
@@ -23,8 +25,8 @@ pub struct PluginManager {
 }
 
 impl PluginManager {
-    /// 扫描目录并尽力加载每个插件。
-    pub fn load(dir: &Path) -> Self {
+    /// 扫描目录并尽力加载每个插件；`public_key` 非空时强制校验签名。
+    pub fn load(dir: &Path, public_key: Option<&VerifyingKey>) -> Self {
         let mut entries = Vec::new();
         let Ok(read_dir) = std::fs::read_dir(dir) else {
             return Self { entries };
@@ -38,13 +40,13 @@ impl PluginManager {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            entries.push(Self::load_one(&path, dir_name));
+            entries.push(Self::load_one(&path, dir_name, public_key));
         }
         entries.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
         Self { entries }
     }
 
-    fn load_one(path: &Path, dir_name: String) -> PluginEntry {
+    fn load_one(path: &Path, dir_name: String, public_key: Option<&VerifyingKey>) -> PluginEntry {
         let manifest_path = path.join("manifest.json");
         let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
             return PluginEntry {
@@ -85,6 +87,24 @@ impl PluginManager {
                 };
             }
         };
+        if let Some(public_key) = public_key {
+            let result: Result<(), String> = match manifest.signature.as_deref() {
+                Some(signature) => {
+                    verify_wasm(public_key, signature, &wasm_bytes).map_err(|e| e.to_string())
+                }
+                None => Err("已启用插件签名校验，但清单未提供 signature".to_string()),
+            };
+            if let Err(err) = result {
+                return PluginEntry {
+                    dir_name,
+                    manifest: Some(manifest),
+                    error: Some(err),
+                    wasm: None,
+                };
+            }
+        } else if manifest.signature.is_some() {
+            // 未启用校验时签名仅作记录，不阻塞加载
+        }
         match WasmPlugin::load(manifest.clone(), wasm_bytes, WasmLimits::default()) {
             Ok(plugin) => PluginEntry {
                 dir_name,
