@@ -534,6 +534,15 @@
 - 附注：wasm 产物因引入 ciborium/serde 从 ~78KB 增到 ~357KB（可接受，后续可裁剪）
 - 结论：浏览器端与原生端共用同一线上协议编解码，不是「另一套 JSON 协议」
 
+## V-2026-12-10-60 · WASM 体积裁剪 + 回归阈值
+
+- 变更：S7 的 release profile 改为 `opt-level="z"`、`lto="fat"`、`codegen-units=1`、
+  `panic="abort"`、`strip="symbols"`
+- 结果：**357 KB → 209 KB**（减少 41%），功能不变（重连/多会话两场景仍全过）
+- 防护：`run.sh` 断言 wasm 体积 < 260 KB，并在成功输出里打印 `wasm_size`
+- 附注：本机无 wasm-opt（binaryen），后续可再加 `wasm-opt -Oz` 进一步裁剪
+- 结论：浏览器端产物进入可接受范围，且有体积回归门禁
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
