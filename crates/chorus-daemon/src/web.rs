@@ -137,6 +137,7 @@ const INDEX_HTML: &str = r#"<!doctype html>
   <div id="sessions"></div>
   <h4 style="margin:14px 0 6px">插件</h4>
   <div id="plugins" style="font-size:13px;color:#444"></div>
+  <div id="plugin-out" style="font-size:12px;color:#0a7;padding-top:4px"></div>
 </aside>
 <main>
   <div id="status">未连接</div>
@@ -148,7 +149,7 @@ const INDEX_HTML: &str = r#"<!doctype html>
 const WS_URL = "__WS_URL__";
 const params = new URLSearchParams(location.search);
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
-let outputs = {}; let sessionsCache = []; let infoText = "";
+let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -203,6 +204,10 @@ function connect() {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.authenticated) { log("已连接"); send({cmd: "info"}); send({cmd: "list"}); send({cmd: "plugins"}); }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
+    if (msg.result !== undefined && msg.ok) {
+      $("plugin-out").textContent = "插件返回: " + msg.result;
+      log("插件返回: " + msg.result);
+    }
     if (msg.plugins && Array.isArray(msg.plugins)) {
       const box = $("plugins"); box.innerHTML = "";
       if (msg.plugins.length === 0) box.textContent = "（无插件）";
@@ -213,9 +218,12 @@ function connect() {
         div.title = p.error || "";
         if (p.status === "ready") div.onclick = () => send({cmd: "plugin-run", id: p.id});
         box.appendChild(div);
+        if (!autoRunDone && params.get("runplugin") === p.id && p.status === "ready") {
+          autoRunDone = true;
+          send({cmd: "plugin-run", id: p.id});
+        }
       });
     }
-    if (msg.result !== undefined && msg.ok) log("插件返回: " + msg.result);
     if (msg.version) {
       infoText = "v" + msg.version + " · proto=" + msg.proto + " · plugins=" + msg.plugins + " · devices=" + msg.devices;
       $("info").textContent = infoText;

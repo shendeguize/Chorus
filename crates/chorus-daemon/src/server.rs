@@ -328,6 +328,21 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "snapshot" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let tail_bytes = request
+                .get("tail_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(4096) as usize;
+            match manager.snapshot(session, tail_bytes) {
+                Ok(snap) => Outcome::Reply(json!({"ok": true, "snapshot": {
+                    "id": snap.id, "agent": snap.agent, "workspace": snap.workspace,
+                    "pid": snap.pid, "exit_code": snap.exit_code,
+                    "last_seq": snap.last_seq, "truncated": snap.truncated, "tail": snap.tail,
+                }})),
+                Err(err) => Outcome::Reply(error_json(&err)),
+            }
+        }
         "info" => Outcome::Reply(json!({
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),

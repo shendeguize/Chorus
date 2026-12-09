@@ -210,6 +210,17 @@ fn serves_page_and_ws_control_plane() {
     assert_eq!(plugins["ok"], true);
     assert!(plugins["plugins"].is_array());
 
+    // 快照：元信息 + 最近输出
+    send_json(
+        &mut socket,
+        json!({"cmd":"snapshot","session":session,"tail_bytes":1024}),
+    );
+    let snap = recv_json(&mut socket);
+    assert_eq!(snap["ok"], true);
+    assert_eq!(snap["snapshot"]["id"], session);
+    assert!(snap["snapshot"]["tail"].as_str().is_some());
+    assert!(snap["snapshot"]["last_seq"].as_u64().unwrap_or(0) > 0);
+
     // 多会话：再建一个，list 应有 2 个
     send_json(
         &mut socket,

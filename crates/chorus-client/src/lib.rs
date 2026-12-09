@@ -114,6 +114,14 @@ impl DaemonClient {
         Ok(token)
     }
 
+    /// 会话快照（元信息 + 最近输出，用于压缩后的 UI 恢复）。
+    pub fn snapshot(&mut self, session: &str, tail_bytes: usize) -> std::io::Result<Value> {
+        let reply =
+            self.call(json!({"cmd":"snapshot","session":session,"tail_bytes":tail_bytes}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["snapshot"].clone())
+    }
+
     /// 列出已注册设备（id 为 token 摘要前缀）。
     pub fn devices(&mut self) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"devices"}))?;

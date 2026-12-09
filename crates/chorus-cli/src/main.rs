@@ -113,6 +113,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let id = cmd_args.first().ok_or("kill 需要 <session>")?;
             client.kill(id)?;
         }
+        "snapshot" => {
+            let id = cmd_args.first().ok_or("snapshot 需要 <session>")?;
+            let snap = client.snapshot(id, 4096)?;
+            println!("{}", serde_json::to_string_pretty(&snap)?);
+        }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
             if json_out {
@@ -245,6 +250,7 @@ fn print_help() {
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
          info                         守护进程信息\n  \
+         snapshot <session>           会话快照（元信息+最近输出）\n  \
          plugins | plugin-run <id>\n  \
          devices | revoke <device-id>"
     );
