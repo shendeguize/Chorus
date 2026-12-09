@@ -702,6 +702,19 @@
 - 验证 `./scripts/e2e-vault-sync-network.sh`：A 轮换 → epoch=1 → B 在秒级内看到 A 的 epoch=1
 - 结论：主密钥轮换在设备间「可感知、可传播」，不再只是本地事件
 
+## V-2026-12-10-75 · Web 壳同步状态面板
+
+- Web 页新增「同步状态」：保险库版本/凭据数/冲突数/密钥 epoch，已配对设备列表（地址 + epoch），
+  「刷新状态」「轮换密钥」按钮
+- 验证 `./scripts/e2e-web-sync-panel-browser.sh`（CDP 真实点击）：
+  - 状态显示 `版本 … 凭据 1 条 … epoch 0`
+  - 点击「轮换密钥」→ 状态刷新为 `epoch 1`
+  ```
+  CDP-PASS script result="step-status-visible,step-rotate-epoch1"
+  ```
+- 附带：`cdp-drive.mjs` 的 script 模式支持自定义就绪条件（非会话页也能用）
+- 结论：密钥轮换与同步状态在 Web 壳可观测、可操作
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
