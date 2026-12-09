@@ -1,6 +1,6 @@
 [package]
 name = "chorus-cli"
-description = "命令行入口"
+description = "命令行入口：会话/插件/设备管理（Unix socket 或 TCP+token）"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,6 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-client = { path = "../chorus-client" }
+serde_json.workspace = true
+chorus-proto = { path = "../chorus-proto" }

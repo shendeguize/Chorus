@@ -1,5 +1,235 @@
-//! 命令行入口（默认 member）（骨架入口）。
+//! chorus CLI：脚本化操作 daemon（会话、插件、设备）。
+//!
+//! 用法示例：
+//! ```text
+//! chorus-cli --socket /tmp/chorus.sock list
+//! chorus-cli --tcp 127.0.0.1:7000 --token <t> create --program sh --agent shell --workspace /tmp
+//! chorus-cli --socket /tmp/chorus.sock send <id> "hello\n"
+//! chorus-cli --socket /tmp/chorus.sock tail <id> --timeout 5
+//! ```
+
+use std::io::Write;
+use std::time::{Duration, Instant};
+
+use chorus_client::DaemonClient;
 
 fn main() {
-    println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+    if let Err(err) = run() {
+        eprintln!("chorus-cli: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg_attr(not(unix), allow(unused_variables, unused_mut, unused_assignments))]
+    let mut socket = Some("/tmp/chorus.sock".to_string());
+    let mut tcp: Option<String> = None;
+    let mut token: Option<String> = None;
+    let mut json_out = false;
+    let mut rest: Vec<String> = Vec::new();
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--socket" => socket = iter.next(),
+            "--tcp" => {
+                tcp = iter.next();
+                socket = None;
+            }
+            "--token" => token = iter.next(),
+            "--json" => json_out = true,
+            "-h" | "--help" => {
+                print_help();
+                return Ok(());
+            }
+            other => {
+                rest.push(other.to_string());
+                rest.extend(iter.by_ref());
+                break;
+            }
+        }
+    }
+
+    // Windows 只用 --tcp；这里显式消费 socket 以免 dead-code 告警
+    #[cfg(not(unix))]
+    let _ = socket.take();
+
+    let mut client = match &tcp {
+        Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+        None => {
+            #[cfg(unix)]
+            {
+                DaemonClient::connect_unix(socket.unwrap_or_default())?
+            }
+            #[cfg(not(unix))]
+            {
+                return Err("非 Unix 平台请使用 --tcp".into());
+            }
+        }
+    };
+    if let Some(token) = &token {
+        client.authenticate(token)?;
+    }
+
+    let (cmd, cmd_args) = rest.split_first().ok_or("缺少子命令（--help 查看）")?;
+    match cmd.as_str() {
+        "list" => {
+            let sessions = client.list()?;
+            if json_out {
+                let rows: Vec<_> = sessions
+                    .iter()
+                    .map(|s| {
+                        serde_json::json!({
+                            "id": s.id, "agent": s.agent, "workspace": s.workspace,
+                            "pid": s.pid, "exit_code": s.exit_code
+                        })
+                    })
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else {
+                for s in sessions {
+                    let state = match s.exit_code {
+                        Some(code) => format!("exit={code}"),
+                        None => "running".to_string(),
+                    };
+                    println!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
+                }
+            }
+        }
+        "create" => {
+            let program = flag(cmd_args, "--program").ok_or("create 需要 --program")?;
+            let agent = flag(cmd_args, "--agent").unwrap_or("unknown".to_string());
+            let workspace = flag(cmd_args, "--workspace").unwrap_or(".".to_string());
+            let extra: Vec<String> = values(cmd_args, "--arg");
+            let id = client.create(&program, &extra, &agent, &workspace)?;
+            println!("{id}");
+        }
+        "send" => {
+            let id = cmd_args.first().ok_or("send 需要 <session>")?;
+            let data = cmd_args.get(1).ok_or("send 需要 <data>")?;
+            client.input(id, data)?;
+        }
+        "kill" => {
+            let id = cmd_args.first().ok_or("kill 需要 <session>")?;
+            client.kill(id)?;
+        }
+        "plugins" => {
+            let plugins = client.plugins()?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&plugins)?);
+            } else {
+                for p in plugins {
+                    println!(
+                        "{}\t{}\t{}\t{}",
+                        p["id"].as_str().unwrap_or("?"),
+                        p["version"].as_str().unwrap_or("?"),
+                        p["status"].as_str().unwrap_or("?"),
+                        p["error"].as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
+        "plugin-run" => {
+            let id = cmd_args.first().ok_or("plugin-run 需要 <plugin-id>")?;
+            println!("{}", client.plugin_run(id)?);
+        }
+        "devices" => {
+            let devices = client.devices()?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&devices)?);
+            } else {
+                for d in devices {
+                    println!(
+                        "{}\t{}\t{}",
+                        d["id"].as_str().unwrap_or("?"),
+                        d["name"].as_str().unwrap_or("?"),
+                        d["created_at_ms"].as_u64().unwrap_or(0)
+                    );
+                }
+            }
+        }
+        "revoke" => {
+            let id = cmd_args.first().ok_or("revoke 需要 <device-id>")?;
+            let remaining = client.revoke_device(id)?;
+            println!("{remaining}");
+        }
+        "tail" => {
+            let id = cmd_args.first().ok_or("tail 需要 <session>")?;
+            let timeout = if let Some(ms) = flag(cmd_args, "--timeout-ms") {
+                Duration::from_millis(ms.parse::<u64>().unwrap_or(1000))
+            } else {
+                flag(cmd_args, "--timeout")
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .map(Duration::from_secs)
+                    .unwrap_or(Duration::from_secs(5))
+            };
+            let (replay, rx) = client.subscribe(id, 0)?;
+            let mut stdout = std::io::stdout();
+            for record in &replay {
+                if let chorus_proto::Event::PtyChunk { data, .. } = &record.event {
+                    stdout.write_all(data)?;
+                }
+                if let chorus_proto::Event::SessionExited { code, .. } = &record.event {
+                    stdout.flush()?;
+                    eprintln!("\n[exited code={code}]");
+                    return Ok(());
+                }
+            }
+            let deadline = Instant::now() + timeout;
+            while Instant::now() < deadline {
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(record) => match &record.event {
+                        chorus_proto::Event::PtyChunk { data, .. } => {
+                            stdout.write_all(data)?;
+                            stdout.flush()?;
+                        }
+                        chorus_proto::Event::SessionExited { code, .. } => {
+                            eprintln!("\n[exited code={code}]");
+                            return Ok(());
+                        }
+                        _ => {}
+                    },
+                    Err(_) => continue,
+                }
+            }
+        }
+        other => return Err(format!("未知子命令: {other}（--help 查看）").into()),
+    }
+    Ok(())
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
+fn values(args: &[String], name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name && i + 1 < args.len() {
+            out.push(args[i + 1].clone());
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn print_help() {
+    println!(
+        "chorus-cli — 操作 Chorus daemon\n\n\
+         全局: --socket <path> | --tcp <addr> --token <t> [--json]\n\n\
+         子命令:\n  \
+         list                         列出会话\n  \
+         create --program p [--arg x] [--agent a] [--workspace w]\n  \
+         send <session> <data>        写入输入（可含 \\n）\n  \
+         tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
+         kill <session>\n  \
+         plugins | plugin-run <id>\n  \
+         devices | revoke <device-id>"
+    );
 }
