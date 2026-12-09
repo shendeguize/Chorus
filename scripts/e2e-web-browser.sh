@@ -28,8 +28,8 @@ cat >"$tmp/data/plugins/acme.net/plugin.wasm" <<'WAT'
   (func (export "run") (result i32) (call $fetch (i32.const 0))))
 WAT
 
-./target/debug/chorus-daemon --http 127.0.0.1:0 --ws 127.0.0.1:0 --token web-token \
-  --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 50); do
   grep -q "READY http://" "$tmp/daemon.log" 2>/dev/null && grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && break
@@ -47,7 +47,8 @@ for attempt in 1 2 3; do
     --dump-dom "http://${http_addr}/?token=web-token&demo=1&runplugin=acme.net" >"$tmp/dom.html" 2>/dev/null || true
   if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html" \
      && grep -q "proto=" "$tmp/dom.html" && grep -q "acme.net" "$tmp/dom.html" \
-     && grep -q "插件返回: 200" "$tmp/dom.html"; then
+     && grep -q "插件返回: 200" "$tmp/dom.html" \
+; then
     ok=1
     break
   fi

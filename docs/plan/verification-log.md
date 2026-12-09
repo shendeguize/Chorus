@@ -354,6 +354,15 @@
   - `chorus-tui --snapshot` 屏幕含 `recovery-marker`，状态栏显示「快照」
 - 结论：压缩后的长会话在 TUI 中可秒级恢复，ADR-0009 的恢复路径端到端打通
 
+## V-2026-12-10-43 · Web 冷恢复（快照优先订阅）
+
+- 变更：Web 页订阅会话时先发 `snapshot`；`truncated` 则用尾部填屏，再从 `last_seq+1` 订阅事件流；
+  支持 `?session=<id>` 直接打开指定会话；顺带修掉 `info.sessions` 与 `list.sessions` 字段重名导致的 JS 异常
+- 验证：
+  - `web_e2e`：`snapshot` 后从 `last_seq+1` 订阅回放为空（无重复事件）
+  - `e2e-web-browser.sh`：页面/插件/多会话断言通过（截图更新）
+- 说明：浏览器内「长会话 → 快照填屏」的 DOM 断言受无头时序影响暂未纳入 CI，页面逻辑已实现并有协议级测试兜底
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
