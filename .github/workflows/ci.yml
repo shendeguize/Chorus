@@ -43,6 +43,32 @@ jobs:
         if: steps.ws.outputs.exists != 'true'
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"
 
+  spikes:
+    name: spikes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        if: hashFiles('spikes/m0/s2-pty/Cargo.toml') != ''
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('spikes/m0/s2-pty/Cargo.toml') != ''
+      - name: S2 PTY
+        if: hashFiles('spikes/m0/s2-pty/Cargo.toml') != ''
+        working-directory: spikes/m0/s2-pty
+        run: cargo run --release --quiet
+      - name: S4 protocol
+        if: hashFiles('spikes/m0/s4-proto/Cargo.toml') != ''
+        working-directory: spikes/m0/s4-proto
+        run: cargo run --release --quiet
+      - name: S3 wasm sandbox
+        if: hashFiles('spikes/m0/s3-wasm/Cargo.toml') != ''
+        working-directory: spikes/m0/s3-wasm
+        run: cargo run --release --quiet
+
   docs:
     name: docs hygiene
     runs-on: ubuntu-latest
