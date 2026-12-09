@@ -1,0 +1,109 @@
+//! S7：浏览器端 WASM 客户端原型（不依赖 wasm-bindgen，手写 JS 胶水）。
+//!
+//! wasm 侧负责：保存 token、JSON 解析、状态机（hello → list）；
+//! JS 侧负责：WebSocket 收发、内存读写（通过 alloc/dealloc 导出）。
+//!
+//! 目标：验证「WASM 直接复用协议/JSON 逻辑 + 浏览器 WS」可行。
+
+#![allow(static_mut_refs)]
+
+use serde_json::{Value, json};
+
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn js_ws_open(url_ptr: *const u8, url_len: usize);
+    fn js_ws_send(data_ptr: *const u8, data_len: usize);
+    fn js_log(msg_ptr: *const u8, msg_len: usize);
+}
+
+static mut TOKEN: String = String::new();
+static mut SESSION_COUNT: usize = 0;
+static mut AUTHED: bool = false;
+static mut LAST_SERVER: String = String::new();
+
+/// 分配 guest 内存供 JS 写入（返回指针）。
+#[no_mangle]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    let mut buffer = Vec::<u8>::with_capacity(len.max(1));
+    let ptr = buffer.as_mut_ptr();
+    std::mem::forget(buffer);
+    ptr
+}
+
+/// 释放 alloc 分配的内存。
+#[no_mangle]
+pub extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    unsafe {
+        drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+    }
+}
+
+/// 启动：保存 token 并打开 WebSocket。
+#[no_mangle]
+pub extern "C" fn start(url_ptr: *const u8, url_len: usize, token_ptr: *const u8, token_len: usize) {
+    let url = unsafe { std::slice::from_raw_parts(url_ptr, url_len) };
+    let token = unsafe { std::slice::from_raw_parts(token_ptr, token_len) };
+    unsafe {
+        TOKEN = String::from_utf8_lossy(token).into_owned();
+        SESSION_COUNT = 0;
+        AUTHED = false;
+        LAST_SERVER = String::from_utf8_lossy(url).into_owned();
+    }
+    unsafe { js_ws_open(url_ptr, url_len) };
+}
+
+/// JS 在 WS open 后调用：发送 hello。
+#[no_mangle]
+pub extern "C" fn on_ws_open() {
+    let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }}).to_string();
+    send(&hello);
+}
+
+/// JS 在收到 WS 消息后调用。
+#[no_mangle]
+pub extern "C" fn on_ws_message(ptr: *const u8, len: usize) {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return;
+    };
+    if value.get("authenticated").and_then(Value::as_bool) == Some(true) {
+        unsafe {
+            AUTHED = true;
+        }
+        send("{\"cmd\":\"list\"}");
+    }
+    if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
+        unsafe {
+            SESSION_COUNT = sessions.len();
+        }
+    }
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        log_line(&format!("ws error: {error}"));
+    }
+}
+
+/// 已认证。
+#[no_mangle]
+pub extern "C" fn authenticated() -> i32 {
+    unsafe { AUTHED as i32 }
+}
+
+/// 会话数量（list 结果）。
+#[no_mangle]
+pub extern "C" fn session_count() -> usize {
+    unsafe { SESSION_COUNT }
+}
+
+/// 最近一次连接地址（调试用）。
+#[no_mangle]
+pub extern "C" fn server_len() -> usize {
+    unsafe { LAST_SERVER.len() }
+}
+
+fn send(json: &str) {
+    unsafe { js_ws_send(json.as_ptr(), json.len()) };
+}
+
+fn log_line(message: &str) {
+    unsafe { js_log(message.as_ptr(), message.len()) };
+}

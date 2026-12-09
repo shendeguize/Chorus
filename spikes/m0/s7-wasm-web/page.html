@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><title>S7 WASM Web Client</title></head>
+<body>
+<pre id="out">pending</pre>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const wasmUrl = "./target/wasm32-unknown-unknown/release/chorus_spike_s7_wasm_web.wasm";
+const bytes = await (await fetch(wasmUrl)).arrayBuffer();
+
+let instance = null;
+let ws = null;
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function read(ptr, len) {
+  return decoder.decode(new Uint8Array(instance.exports.memory.buffer, ptr, len));
+}
+
+function writeInto(bytes) {
+  const ptr = instance.exports.alloc(bytes.length);
+  new Uint8Array(instance.exports.memory.buffer, ptr, bytes.length).set(bytes);
+  return ptr;
+}
+
+const imports = {
+  env: {
+    js_ws_open: (ptr, len) => {
+      const url = read(ptr, len);
+      ws = new WebSocket(url);
+      ws.onopen = () => instance.exports.on_ws_open();
+      ws.onclose = () => {};
+      ws.onerror = () => {};
+      ws.onmessage = (event) => {
+        const data = encoder.encode(event.data);
+        const p = writeInto(data);
+        instance.exports.on_ws_message(p, data.length);
+        instance.exports.dealloc(p, data.length);
+      };
+    },
+    js_ws_send: (ptr, len) => {
+      if (ws && ws.readyState === 1) ws.send(read(ptr, len));
+    },
+    js_log: (ptr, len) => console.log("wasm:", read(ptr, len)),
+  },
+};
+
+const wasm = await WebAssembly.instantiate(bytes, imports);
+instance = wasm.instance;
+
+const wsUrl = params.get("ws") || "ws://127.0.0.1:8090";
+const token = params.get("token") || "web-token";
+const u = encoder.encode(wsUrl);
+const tk = encoder.encode(token);
+const up = writeInto(u);
+const tp = writeInto(tk);
+instance.exports.start(up, u.length, tp, tk.length);
+
+setInterval(() => {
+  const authed = instance.exports.authenticated() === 1;
+  const count = instance.exports.session_count();
+  if (authed && count > 0) {
+    document.getElementById("out").textContent =
+      `WASM-WEB-PASS wire=ws-ndjson sessions=${count}`;
+  }
+}, 200);
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# S7 · 浏览器端 WASM 客户端（WS + NDJSON，手写胶水）
+
+目标：验证「WASM 直接在浏览器里说 Chorus 协议」可行（ADR-0013 的 WASM web 方向）。
+
+## 做法
+
+- `wasm32-unknown-unknown` cdylib，不依赖 wasm-bindgen：
+  - Rust 侧：保存 token、JSON 解析、状态机（hello → list），通过 `alloc/dealloc` 暴露内存；
+  - JS 侧：WebSocket 收发 + 内存读写（`js_ws_open/js_ws_send/js_log` 导入）。
+- 页面加载 wasm 后连接 daemon 的 `--ws` 端点，认证后发 `list`，把会话数写进 DOM。
+
+## 结果（2026-12-10）
+
+```
+CDP-PASS dom value=true      # 浏览器内 wasm 客户端渲染出 WASM-WEB-PASS sessions=N
+```
+
+- wasm 产物 78 KB（release, lto, opt-level=s）。
+
+## 结论
+
+- WASM 客户端可以直接复用协议/JSON 逻辑在浏览器里工作，与原生/其它壳共用同一控制面；
+- 未覆盖：浏览器端 UI 框架、订阅事件流、重连；后续可在 `chorus-web` 里做正式 WASM 壳。
