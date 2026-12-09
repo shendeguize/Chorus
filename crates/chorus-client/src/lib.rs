@@ -166,6 +166,40 @@ impl DaemonClient {
         Ok(reply["imported"].as_u64().unwrap_or(0))
     }
 
+    /// 发起配对：返回（配对 id, 短码）。
+    pub fn pair_initiate(&mut self, peer: &str) -> std::io::Result<(String, String)> {
+        let reply = self.call(json!({"cmd":"pair-initiate","peer":peer}))?;
+        ensure_ok(&reply)?;
+        Ok((
+            reply["id"].as_str().unwrap_or_default().to_string(),
+            reply["code"].as_str().unwrap_or_default().to_string(),
+        ))
+    }
+
+    /// 确认配对：返回发给对端的密文。
+    pub fn pair_confirm(&mut self, id: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"pair-confirm","id":id}))?;
+        ensure_ok(&reply)?;
+        reply["sealed"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing sealed"))
+    }
+
+    /// 完成配对：导入对端密文，返回条数。
+    pub fn pair_complete(&mut self, id: &str, sealed: &str) -> std::io::Result<u64> {
+        let reply = self.call(json!({"cmd":"pair-complete","id":id,"sealed":sealed}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["imported"].as_u64().unwrap_or(0))
+    }
+
+    /// 配对状态。
+    pub fn pair_status(&mut self, id: &str) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"pair-status","id":id}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["status"].clone())
+    }
+
     /// 与对端公钥的配对短码。
     pub fn pairing_code(&mut self, peer: &str) -> std::io::Result<String> {
         let reply = self.call(json!({"cmd":"pairing-code","peer":peer}))?;
