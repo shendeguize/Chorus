@@ -75,13 +75,38 @@ script='(async () => {
   evidence.push("step-reconnect");
   if (!(await waitRaw("marker-beta"))) return "FAIL no-resume";
   evidence.push("step-resume");
+
+  // 新建会话（页面按钮同款）：创建后选最后一个会话并验证输出/输入
+  window.s7_create();
+  for (let i = 0; i < 150; i++) {
+    if (instanceCount() >= 3) break;
+    await sleep(200);
+  }
+  function instanceCount() {
+    return window.s7_session_count ? window.s7_session_count() : 0;
+  }
+  if (!window.s7_select_last()) return "FAIL select-last";
+  if (!(await waitRaw("hello from wasm-shell"))) return "FAIL no-new-session; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-create");
+  window.s7_send("shell-input");
+  if (!(await waitRaw("echo:shell-input"))) return "FAIL no-shell-echo; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-shell-echo");
+
+  // 错误提示：启动不存在的程序应显示错误文本
+  window.s7_create_bad();
+  for (let i = 0; i < 150; i++) {
+    if (typeof window.s7_error === "function" && window.s7_error().length > 0) break;
+    await sleep(200);
+  }
+  if (typeof window.s7_error !== "function" || window.s7_error().length === 0) return "FAIL no-error";
+  evidence.push("step-error");
   return evidence.join(",");
 })()'
 
 node scripts/cdp-drive.mjs script \
   "http://127.0.0.1:8899/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume" \
+  "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume|step-create|step-shell-echo|step-error" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "e2e-wasm-client FAIL"; tail -8 "$tmp/cdp.err"; exit 1; }
 
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
-echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连均通过）"
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连/新建会话/错误提示均通过）"
