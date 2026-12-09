@@ -291,6 +291,26 @@
   - `./scripts/e2e-web-browser.sh`：无头 Chrome DOM 断言增加 `proto=`（信息栏渲染成功）
 - 结论：Web 壳从「能连」提升到「多会话可切换、断线可恢复、能看到 daemon 状态」
 
+## V-2026-12-10-36 · WASM 客户端协议层验证（S6）
+
+- 位置：`spikes/m0/s6-wasm-client`（RESULTS.md）
+- 做法：`chorus-proto` 编译到 `wasm32-unknown-unknown`（cdylib），导出 `proto_major / encode_sample / decode_ok`；
+  Node 与 Chrome 无头两条路径加载 wasm 执行往返
+- 结果：
+  ```
+  PASS proto=1 frame_len=69 head=c1 00 00 00 40 a3 63 73   (Node)
+  WASM-PASS proto=1 len=69                                  (Chrome headless)
+  ```
+- 结论：帧头 `0xC1` 与原生一致、截断帧被拒绝——「一份 Rust 协议代码多端复用」成立；已加入 CI spike 列表
+
+## V-2026-12-10-37 · Web 壳插件面板
+
+- 变更：Web 页新增插件列表（id/status/error，ready 插件可点击执行 `plugin-run`），连接后自动拉取 `plugins`
+- 验证：
+  - `web_e2e`：WS `plugins` 命令返回数组
+  - `e2e-web-browser.sh`：在 data dir 预置 `acme.net` wasm 插件，无头 Chrome DOM 断言出现 `acme.net`（插件面板真实渲染）
+- 结论：插件不再只是 daemon 内部能力，Web 壳能看到并触发
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
