@@ -44,17 +44,36 @@ pub enum SecretsError {
     Rng,
 }
 
+/// 一条凭据（含更新时间，用于冲突合并的 last-write-wins）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct Entry {
+    /// 凭据值。
+    pub value: String,
+    /// 更新时间（毫秒，0 表示旧格式/未知）。
+    #[serde(default)]
+    pub updated_ms: u64,
+}
+
+/// 合并结果。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MergeReport {
+    /// 实际写入/覆盖的条目数。
+    pub applied: usize,
+    /// 冲突数（同时间戳但值不同，保留本地）。
+    pub conflicts: usize,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct VaultFile {
     version: u64,
-    entries: BTreeMap<String, String>,
+    entries: BTreeMap<String, Entry>,
 }
 
 /// 本地凭据保险库。
 pub struct Vault {
     dir: PathBuf,
     key: [u8; 32],
-    entries: BTreeMap<String, String>,
+    entries: BTreeMap<String, Entry>,
     version: u64,
 }
 
@@ -83,11 +102,27 @@ impl Vault {
         let (entries, version) = match std::fs::read_to_string(&vault_path) {
             Ok(blob) => {
                 let plain = decrypt(&key, &blob)?;
-                match serde_json::from_slice::<VaultFile>(&plain) {
+                let value: serde_json::Value = serde_json::from_slice(&plain)?;
+                match serde_json::from_value::<VaultFile>(value.clone()) {
                     Ok(file) => (file.entries, file.version),
                     Err(_) => {
-                        // 兼容旧格式：直接是 entries map
-                        (serde_json::from_slice(&plain)?, 0)
+                        // 兼容旧格式：直接是 entries map（string→string）
+                        let legacy: BTreeMap<String, String> = serde_json::from_value(value)?;
+                        (
+                            legacy
+                                .into_iter()
+                                .map(|(name, value)| {
+                                    (
+                                        name,
+                                        Entry {
+                                            value,
+                                            updated_ms: 0,
+                                        },
+                                    )
+                                })
+                                .collect(),
+                            0,
+                        )
                     }
                 }
             }
@@ -103,13 +138,19 @@ impl Vault {
 
     /// 设置一条凭据并落盘。
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), SecretsError> {
-        self.entries.insert(name.to_string(), value.to_string());
+        self.entries.insert(
+            name.to_string(),
+            Entry {
+                value: value.to_string(),
+                updated_ms: now_ms(),
+            },
+        );
         self.save()
     }
 
     /// 读取一条凭据。
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.entries.get(name).map(String::as_str)
+        self.entries.get(name).map(|entry| entry.value.as_str())
     }
 
     /// 列出凭据名（不含值）。
@@ -127,14 +168,59 @@ impl Vault {
     }
 
     /// 全部凭据（供导出）。
-    pub fn entries(&self) -> &BTreeMap<String, String> {
+    pub fn entries(&self) -> &BTreeMap<String, Entry> {
         &self.entries
     }
 
-    /// 合并来自其他设备的凭据（后写覆盖）。
-    pub fn merge(&mut self, incoming: BTreeMap<String, String>) -> Result<(), SecretsError> {
-        self.entries.extend(incoming);
-        self.save()
+    /// 合并来自其他设备的凭据（按 updated_ms last-write-wins）。
+    pub fn merge(
+        &mut self,
+        incoming: BTreeMap<String, Entry>,
+    ) -> Result<MergeReport, SecretsError> {
+        let mut report = MergeReport::default();
+        for (name, incoming) in incoming {
+            match self.entries.get(&name) {
+                None => {
+                    self.entries.insert(name, incoming);
+                    report.applied += 1;
+                }
+                Some(current) => {
+                    if incoming.updated_ms > current.updated_ms {
+                        self.entries.insert(name, incoming);
+                        report.applied += 1;
+                    } else if incoming.updated_ms == current.updated_ms
+                        && incoming.value != current.value
+                    {
+                        report.conflicts += 1;
+                    }
+                }
+            }
+        }
+        if report.applied > 0 {
+            self.save()?;
+        }
+        Ok(report)
+    }
+
+    /// 合并旧格式（string→string，updated_ms=0）：只填补缺失项。
+    pub fn merge_legacy(
+        &mut self,
+        incoming: BTreeMap<String, String>,
+    ) -> Result<MergeReport, SecretsError> {
+        self.merge(
+            incoming
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name,
+                        Entry {
+                            value,
+                            updated_ms: 0,
+                        },
+                    )
+                })
+                .collect(),
+        )
     }
 
     /// 保险库目录。
@@ -359,6 +445,13 @@ pub fn pairing_code(public_a_hex: &str, public_b_hex: &str) -> Result<String, Se
     Ok(format!("{value:06}"))
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn derive_key(shared: &[u8; 32]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(b"chorus-secrets-v1");
@@ -480,6 +573,52 @@ mod tests {
         raw.push(if last == '0' { '1' } else { '0' });
         std::fs::write(dir.join("vault.enc"), raw).expect("write");
         assert!(Vault::open(&dir).is_err(), "篡改应导致解密失败");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn merge_is_last_write_wins_and_counts_conflicts() {
+        let dir = tmp_dir("merge");
+        let mut vault = Vault::open(&dir).expect("open");
+        vault.set("k", "local").expect("set");
+        let current = vault.entries()["k"].clone();
+
+        let mut older = BTreeMap::new();
+        older.insert(
+            "k".to_string(),
+            Entry {
+                value: "older".to_string(),
+                updated_ms: current.updated_ms.saturating_sub(10),
+            },
+        );
+        let report = vault.merge(older).expect("merge older");
+        assert_eq!(report.applied, 0);
+        assert_eq!(vault.get("k"), Some("local"));
+
+        let mut newer = BTreeMap::new();
+        newer.insert(
+            "k".to_string(),
+            Entry {
+                value: "newer".to_string(),
+                updated_ms: current.updated_ms + 10,
+            },
+        );
+        let report = vault.merge(newer).expect("merge newer");
+        assert_eq!(report.applied, 1);
+        assert_eq!(vault.get("k"), Some("newer"));
+
+        let latest = vault.entries()["k"].clone();
+        let mut same_ts = BTreeMap::new();
+        same_ts.insert(
+            "k".to_string(),
+            Entry {
+                value: "conflicting".to_string(),
+                updated_ms: latest.updated_ms,
+            },
+        );
+        let report = vault.merge(same_ts).expect("merge conflict");
+        assert_eq!(report.conflicts, 1);
+        assert_eq!(vault.get("k"), Some("newer"), "同时间戳保留本地值");
         std::fs::remove_dir_all(dir).ok();
     }
 
