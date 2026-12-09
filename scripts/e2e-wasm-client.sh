@@ -199,10 +199,32 @@ node scripts/cdp-drive.mjs script \
   >"$tmp/cdp-plugins.out" 2>"$tmp/cdp-plugins.err" || { echo "WASM 插件场景失败"; tail -8 "$tmp/cdp-plugins.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp-plugins.out" | tail -1
 
+# 第四场景：浏览器同步状态面板（版本/条数/epoch + 轮换）
+sync_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const status = () => window.s7_vault_status ? window.s7_vault_status() : '';
+  if (!(await wait(() => status().includes('保险库版本')))) return 'FAIL no-status; status=' + status();
+  if (!status().includes('epoch 0')) return 'FAIL initial-epoch; status=' + status();
+  window.s7_vault_rotate();
+  if (!(await wait(() => status().includes('epoch 1')))) return 'FAIL rotate; status=' + status();
+  if (!(await wait(() => (window.s7_peers_text() || '').includes('epoch=')))) return 'FAIL no-peers';
+  return 'step-sync-status,step-rotate-epoch1';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$sync_script" "step-sync-status|step-rotate-epoch1" \
+  "(document.getElementById('vault-status')?.textContent || '').includes('保险库版本')" \
+  >"$tmp/cdp-sync.out" 2>"$tmp/cdp-sync.err" || { echo "WASM 同步面板场景失败"; tail -8 "$tmp/cdp-sync.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp-sync.out" | tail -1
+
 # 浏览器配对后：A 有 B 的凭据，A 的 wasm.key 可读
 [ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get peer.key)" = "sk-peer" ] \
   || { echo "浏览器配对后 A 未拿到 peer.key"; exit 1; }
 [ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get wasm.key)" = "sk-wasm" ] \
   || { echo "浏览器写入的 wasm.key 不可读"; exit 1; }
 
-echo "e2e-wasm-client OK: wasm_size=${wasm_size}（会话/输入/切换/重连/新建/错误/配对/凭据/插件均通过）"
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（会话/输入/切换/重连/新建/错误/配对/凭据/插件/同步均通过）"
