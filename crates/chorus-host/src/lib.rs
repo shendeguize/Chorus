@@ -357,6 +357,46 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn try_wait_polling_does_not_break_io() {
+        use std::sync::{Arc, Mutex};
+        let session = Arc::new(Mutex::new(
+            PtySession::spawn(&PtySpawn::new("cat", Vec::<String>::new())).expect("spawn cat"),
+        ));
+        let monitor = Arc::clone(&session);
+        let handle = std::thread::spawn(move || {
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(30));
+                if let Ok(mut pty) = monitor.lock() {
+                    let _ = pty.try_wait();
+                }
+            }
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        {
+            let mut pty = session.lock().expect("lock");
+            pty.write(b"late-input\n").expect("write");
+        }
+        let text = {
+            let pty = session.lock().expect("lock");
+            collect(&pty, "late-input")
+        };
+        handle.join().ok();
+        assert!(text.contains("late-input"), "text={text:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_after_idle_still_delivered() {
+        let mut session =
+            PtySession::spawn(&PtySpawn::new("cat", Vec::<String>::new())).expect("spawn cat");
+        std::thread::sleep(Duration::from_secs(1));
+        session.write(b"late-input\n").expect("write");
+        let text = collect(&session, "late-input");
+        assert!(text.contains("late-input"), "text={text:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn resize_is_applied() {
         let mut session =
             PtySession::spawn(&PtySpawn::new("sh", ["-c", "sleep 30"])).expect("spawn");
