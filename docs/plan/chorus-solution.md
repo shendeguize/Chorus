@@ -137,7 +137,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
 - WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
   （产物 209 KB，CI 有 260 KB 体积阈值）
-  **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示**（CDP 验证）
+  **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示 +
+  配对/凭据面板**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）
 - 插件执行闭环：浏览器 `?runplugin=<id>` 自动执行并显示返回值（DOM 断言 `插件返回: 200`）
 - 会话快照：`snapshot` 命令返回元信息 + `last_seq` + `truncated` + 最近输出，供压缩后的 UI 恢复（core/daemon/client/CLI 全链路）
@@ -147,6 +148,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 插件信任根：`--plugin-pubkey` 可重复 + `trusted-keys.txt`，任一信任根验签通过即可
 - 凭据保险库 + 设备间 E2EE 同步原型（`chorus-secrets` + CLI + 双设备 E2E）
 - daemon 凭据服务：vault 读写/导出/导入命令 + 配对短码（SAS，防中间人比对）
+- daemon 静态资源托管：`--static-dir` 提供 `/static/*`（WASM 页面/资源）
 - 配对工作流：pair-initiate/confirm/complete/status 状态机（未确认拒绝、完成即失效），双向凭据交换 E2E
 - 凭据自动同步：`--sync-dir` 共享目录 + HTTP `POST /sync`（配对时交换地址，E2EE 密文载荷；
   同步包带 Ed25519 签名 + 单调 seq 防重放/防伪造；条目按时间戳 last-write-wins 合并），

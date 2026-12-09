@@ -659,6 +659,20 @@
 - 产物 236,665 bytes（门禁 280 KB）
 - 结论：WASM 壳具备与 Web 壳对齐的最小功能集（建会话/输入/切换/断线/错误提示）
 
+## V-2026-12-10-71 · WASM 壳配对/凭据面板 + daemon 静态资源托管
+
+- daemon 新增 `--static-dir <dir>`：HTTP 提供 `/static/*` 静态文件（含 Content-Type、路径穿越防护），
+  可直接托管 WASM 页面，不再依赖外部 http server
+- wasm 壳新增：`refresh_identity`、`pair_init/pair_confirm/pair_complete`、`vault_set`，
+  以及 device_pubkey / pairing_code / sealed / vault_names / imported 读取导出
+- 页面：配对面板（本机公钥、发起、SAS、确认生成密文、粘贴导入）+ 凭据保存/列表
+- 验证：
+  - `web_e2e::static_dir_serves_files_and_blocks_traversal`（含 `../` 穿越 404）
+  - `./scripts/e2e-wasm-client.sh` 两个场景：会话交互 9 步 + 浏览器内配对/凭据 4 步
+    （`step-pair-code, step-pair-confirm, step-pair-import, step-vault-set`，随后 CLI 双向核对）
+  - wasm 产物 243,114 bytes（门禁 280 KB）
+- 结论：WASM 壳与 Web 壳功能对齐；daemon 可直接托管前端资源
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
