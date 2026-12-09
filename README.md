@@ -12,7 +12,18 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
-> 状态：v0（M2 进行中）。事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、daemon 控制面（Unix + TCP，强制配对鉴权 + 设备吊销）、客户端、TUI、CLI、插件宿主（capability manifest + WASM 沙箱）已落地；真实 `claude` CLI 已验证到「信任提示 → 按�� → 进入 REPL」的交互闭环（不发模型 prompt）。S1（GPUI）受本机 Metal 工具链阻塞。Web 壳可用 `chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token <t>` 后浏览器打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1` 自动连接/建演示会话）。
+> 状态：v0（M1 收尾 / M2 进行中）。已落地：事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、
+> daemon 控制面（Unix + TCP + WS，强制配对鉴权 + 设备吊销）、客户端、TUI、CLI、Web 壳、WASM 客户端、
+> 插件宿主（capability manifest + WASM 沙箱 + 签名/多信任根 + 审计轮转）、凭据保险库（X25519+AEAD，
+> Ed25519 签名、seq 防重放、LWW 合并、主密钥轮换与 epoch 广播）。
+>
+> 三个薄壳（TUI / Web / WASM）已对齐同一套能力：会话、配对、凭据、插件、同步状态。
+> 真实 `claude` CLI 已验证到「信任提示 → 按键 → 进入 REPL」的交互闭环（不发模型 prompt）。
+> S1（GPUI）受本机 Metal 工具链阻塞（需完整 Xcode）。
+>
+> 验证规模：**93 个测试**、**27 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
+> `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
+> --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
 
 ![Chorus Web 壳](docs/assets/web-shell.png)
 
@@ -35,15 +46,26 @@ GPUI 桌面 │ Ratatui TUI │ WASM Web │ iOS/Android 原生壳 │ VS Code �
 ## 仓库结构
 
 ```
-crates/            Rust workspace（core / proto / daemon / host / plugin-host / plugins / cli）
-crates/            UI：ui-kit / desktop(GPUI) / tui(ratatui) / web(WASM)
-crates/mobile-core uniffi 导出 Swift/Kotlin 绑定
+crates/            Rust workspace
+  chorus-proto     协议 v1（CBOR 帧编解码）
+  chorus-core      事件日志 / 会话管理
+  chorus-host      PTY / 进程树回收
+  chorus-daemon    daemon（Unix/TCP/WS 控制面、Web 壳、插件、凭据、同步）
+  chorus-client    daemon 客户端
+  chorus-cli       CLI
+  chorus-tui       ratatui TUI
+  chorus-term      终端仿真
+  chorus-plugin-host / chorus-plugins-official
+  chorus-sign      ed25519 插件签名
+  chorus-secrets   凭据保险库 + 设备 E2EE
+  chorus-wasm      浏览器 WASM 客户端（cdylib，构建产物在 www/）
+  chorus-ui-kit / chorus-desktop(GPUI, 阻塞) / chorus-web / chorus-mobile-core
 platforms/ios      SwiftUI 薄壳
 platforms/android  Compose 薄壳
 clients/vscode     TS 薄扩展
-docs/adr          架构决策记录（0001–0019）
-docs/plan         方案清单
-spikes/           M0 技术验证工程
+docs/adr          架构决策记录（0001–0021）
+docs/plan         方案清单 + 验证日志
+spikes/           M0 技术验证工程（s1–s7）
 ```
 
 ## 文档

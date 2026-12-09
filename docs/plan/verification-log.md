@@ -771,6 +771,31 @@
   - A 的 peers 记录对端且 `peers.json` 落盘
 - 结论：TUI 的配对流程（发起/确认/导入）在真实按键下完整可用，非仅快照展示
 
+## V-2026-12-10-81 · 文档与验证清单一致性审计
+
+对 README、方案清单、ADR 与 CI 实际覆盖做了一次逐项核对，修正陈旧表述：
+
+| 位置 | 原表述 | 现状（已修正） |
+| --- | --- | --- |
+| README | ADR `0001–0019` | `0001–0021`（21 项决策 + 模板/索引） |
+| README | 仓库结构只列 7 类 crate | 补齐 proto/core/host/term/secrets/wasm/client 等 |
+| README | 状态段落停在「Web 壳 + 插件宿主」 | 补三壳对齐、凭据 E2EE、插件信任根、审计轮转、验证规模 |
+| 方案清单 | 「19 项已确认决策」 | 21 项（ADR-0001…0021，决策台账补 20/21 行） |
+| 方案清单 | workspace 列表缺 secrets/wasm/term/client | 已补齐 |
+| 方案清单 | 「chorus-host 5 个集成测试」 | 7 个测试（含 Windows Job Object） |
+| 方案清单 | 「chorus-proto 4 个单测」 | 5 个单测 |
+| 方案清单 | WASM 产物「209 KB / 260 KB 阈值」 | 248 KB / 280 KB 阈值 |
+| 方案清单 | 残留「真实 claude 仍拒绝按键」 | 已由 V-29 纠正，改为「根因是读取线程空闲退出」 |
+
+实测口径（对应命令）：
+- 测试：`cargo test --workspace` → **93 passed**
+- E2E：`grep -c '^\s*./scripts/e2e-.*\.sh' scripts/ci.sh` → **27**（23 组常规 + `--real-agent` 时 4 组）
+- Spike：`--spikes` 运行 s2/s3/s4/e2e-pipeline/s6 共 5 个脚本工程（S1/S1b/S5/S7 为阻塞、兜底或已正式化）
+- ADR：`ls docs/adr` → 21 个决策（0001–0021）+ README + 模板
+- 仓库：224 条提交 / 193 个文件（本轮审计前）
+
+结论：文档口径与实际实现/验证对齐，后续新增能力需同步更新本节引用的事实数字。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

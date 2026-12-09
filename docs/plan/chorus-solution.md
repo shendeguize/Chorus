@@ -1,6 +1,6 @@
 # Chorus 方案清单（v1）
 
-> 依据 238 个 ADE 项目全量字段分析 + 83 个仓库 README 实测，以及 19 项已确认决策。决策细节见 `docs/adr/`。
+> 依据 238 个 ADE 项目全量字段分析 + 83 个仓库 README 实测，以及 21 项已确认决策（ADR-0001…ADR-0021）。决策细节见 `docs/adr/`。
 
 ## 1. 定位
 
@@ -42,6 +42,8 @@ Web 与移动端为远程管控壳；接入用户自带的 Agent CLI 与模型�
 | 17 | trunk-based + Conventional Commits + 钩子 | 见 CONTRIBUTING |
 | 18 | 协议 v1：WS 二进制 CBOR + REST；只增不改 | 壳/插件独立发布 |
 | 19 | 测试与 M0 门禁 | 见 ADR-0019 |
+| 20 | 进程树回收（进程组 / Windows Job Object） | 见 ADR-0020 |
+| 21 | PTY 依赖策略（portable-pty） | 见 ADR-0021 |
 
 ## 4. 架构
 
@@ -56,8 +58,9 @@ GPUI 桌面 │ Ratatui TUI │ WASM Web │ iOS/Android 原生壳 │ VS Code �
 ```
 
 Cargo workspace：`chorus-core`、`chorus-proto`、`chorus-daemon`、`chorus-host`、`chorus-plugin-host`、
-`chorus-plugins-official`、`chorus-ui-kit`、`chorus-desktop`、`chorus-tui`、`chorus-web`、
-`chorus-mobile-core`、`chorus-cli`；另有 `clients/vscode`（TS 薄扩展）。
+`chorus-plugins-official`、`chorus-sign`、`chorus-secrets`、`chorus-wasm`、`chorus-ui-kit`、`chorus-desktop`、
+`chorus-tui`、`chorus-term`、`chorus-web`、`chorus-mobile-core`、`chorus-client`、`chorus-cli`；
+另有 `clients/vscode`（TS 薄扩展）。
 
 ## 5. 关键设计
 
@@ -102,11 +105,12 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 | S1 GPUI | **阻塞（环境）** | 缺少 Metal 编译器（仅 CLT，无 Xcode） | 装 Xcode / Linux CI；回退 Slint 已验证可运行 |
 | S5 uniffi | PASS（Swift）/ 部分（Kotlin） | Swift 绑定生成 + parse 通过；Kotlin 无 JDK 未编译 | 接口链路可用，完整验证留到 M4 |
 | E2E 心跳 | PASS | 1000 行→983 事件无损；续传一致；p95 709 ns | PTY→事件→回放链路成立 |
+| S7 WASM 客户端 | PASS | 双通道 WS + `chorus-proto` 二进制帧；浏览器内输入/切换/重连/配对/插件/同步 | WASM 壳与原生壳共用协议（产物 ~248 KB） |
 
 ## 7.6 已完成收敛（M0 → M1）
 
-- `chorus-proto`：Event + 帧编解码 + 4 个单测（来自 S4）
-- `chorus-host`：PtySession + 进程树终止 + 5 个集成测试（来自 S2/E2E）
+- `chorus-proto`：Event + 帧编解码 + 5 个单测（来自 S4）
+- `chorus-host`：PtySession + 进程树终止 + 7 个测试（含 Windows Job Object 运行时测试）
 - 跨目标编译：macOS x86_64 / Linux x86_64+aarch64 / Windows msvc 全部通过
 - `chorus-core`：`EventLog`（分段 CBOR 日志、截断容忍、断点续传）+ `SessionManager`（真实 PTY → 事件 → 多订阅者、冷会话回放、进程树回收）
 - `chorus-daemon`：Unix socket + NDJSON 控制面（create/subscribe/input/resize/kill/list），端到端测试覆盖「创建→交互→退出→重启回放」
@@ -136,7 +140,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Web 多会话 UI（输出缓存/退出状态/2s 刷新/localStorage token）+ daemon `info`（版本/协议/计数）
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
 - WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
-  （产物 209 KB，CI 有 260 KB 体积阈值）
+  （产物 ~248 KB，CI 有 280 KB 体积阈值）
   **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示 +
   配对/凭据面板 + 插件面板 + 同步状态面板**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）
@@ -161,9 +165,13 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 浏览器内配对交互经 CDP 真实点击验证（SAS 一致、密文生成、凭据导入）
 - 浏览器内会话交互经 CDP 验证：建会话→看输出→输入回显→凭据保存（值脱敏）
+- TUI/Web/WASM 同步面板与跨壳一致性 E2E：CLI 轮换→TUI/Web 可见，Web 轮换→CLI/TUI 可见，配对后三壳均显示对端
+- TUI 面板真实按键（PTY）验证：轮换（epoch=1）与配对发起（SAS）；TUI 配对完整闭环（确认→导入→凭据/peers 生效）
+- CLI 健壮性：stdout 提前关闭（broken pipe）不再 panic；有 E2E 断言
 - TUI 冷恢复：`snapshot` 填屏 + 从 `last_seq+1` 续订；退出时排空读取线程并无条件压缩，5 MB 会话日志稳定 ~1.05 MB
 - Web 冷恢复：页面订阅前先取 `snapshot`，truncated 时填屏再续订（`?session=<id>` 可直达）；协议级测试验证续订无重复回放
-- `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`；真实 claude 仍拒绝按键，需以 tmux/script 为参照对齐握手
+- `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`
+  （早期「真实 claude 拒绝按键」的结论已由 V-29 纠正：根因是会话读取线程空闲退出，修复后 TUI 可驱动真实 claude）
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
 ## 8. 风险
