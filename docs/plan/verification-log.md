@@ -685,6 +685,14 @@
 - wasm 产物 246,174 bytes（门禁 280 KB）
 - 结论：WASM 壳能力与 TUI/Web 壳对齐（会话/配对/凭据/插件）
 
+## V-2026-12-10-73 · Web 壳页面外置化（include_str!）
+
+- 把内联在 `web.rs` 的 10 KB HTML 抽到 `crates/chorus-daemon/web/index.html`，
+  由 `include_str!` 编入二进制（仍单文件分发、仍注入 `__WS_URL__`）
+- 验证：`web_e2e` 断言页面 200 / 含标题与 WS 逻辑 / 注入 WS 地址 / 占位符已替换；
+  `e2e-web-browser.sh` 浏览器 DOM 断言与截图仍通过
+- 结论：Web 壳前端资源可独立维护（语法高亮/工具链），不影响内嵌分发
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

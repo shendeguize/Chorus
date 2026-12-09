@@ -148,7 +148,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 插件信任根：`--plugin-pubkey` 可重复 + `trusted-keys.txt`，任一信任根验签通过即可
 - 凭据保险库 + 设备间 E2EE 同步原型（`chorus-secrets` + CLI + 双设备 E2E）
 - daemon 凭据服务：vault 读写/导出/导入命令 + 配对短码（SAS，防中间人比对）
-- daemon 静态资源托管：`--static-dir` 提供 `/static/*`（WASM 页面/资源）
+- daemon 静态资源托管：`--static-dir` 提供 `/static/*`（WASM 页面/资源）；
+  Web 壳页面外置为 `crates/chorus-daemon/web/index.html`（`include_str!` 编入）
 - 配对工作流：pair-initiate/confirm/complete/status 状态机（未确认拒绝、完成即失效），双向凭据交换 E2E
 - 凭据自动同步：`--sync-dir` 共享目录 + HTTP `POST /sync`（配对时交换地址，E2EE 密文载荷；
   同步包带 Ed25519 签名 + 单调 seq 防重放/防伪造；条目按时间戳 last-write-wins 合并），
