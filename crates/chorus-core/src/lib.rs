@@ -1,6 +1,14 @@
-//! 会话、事件日志、调度与注册表内核
+//! Chorus 内核：事件日志与会话管理。
 //!
-//! 当前为骨架，接口将在 M1 按 ADR-0003 / ADR-0006 落地。
+//! - [`EventLog`]：append-only 事件日志（每会话一个分段文件，CBOR 帧），支持断点续传与截断容忍；
+//! - [`SessionManager`]：启动 PTY 会话、把输出转成事件、广播给订阅者、回收进程树。
+//!
+//! 设计依据：ADR-0006（daemon 权威的五层模型）、ADR-0009（事件日志 + 快照）、ADR-0020（进程树回收）。
 
-/// crate 版本（编译期注入）。
-pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
+#![forbid(unsafe_code)]
+
+pub mod log;
+pub mod session;
+
+pub use log::{EventLog, LogError};
+pub use session::{CoreError, SessionInfo, SessionManager};

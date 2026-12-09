@@ -70,6 +70,7 @@ pub struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     output: Receiver<Vec<u8>>,
+    output_taken: bool,
     pid: u32,
     exited: bool,
 }
@@ -135,6 +136,7 @@ impl PtySession {
             master: pair.master,
             writer,
             output: rx,
+            output_taken: false,
             pid,
             exited: false,
         })
@@ -148,6 +150,33 @@ impl PtySession {
     /// 输出通道；会话结束后通道关闭。
     pub fn output(&self) -> &Receiver<Vec<u8>> {
         &self.output
+    }
+
+    /// 取出输出通道所有权（供上层把 PTY 放进共享结构前接管读取线程）。
+    pub fn take_output(&mut self) -> Option<Receiver<Vec<u8>>> {
+        if self.output_taken {
+            None
+        } else {
+            self.output_taken = true;
+            // 用空通道占位，保证 output() 在 take 之后仍可安全调用（返回已关闭通道）
+            let (_tx, rx) = channel::<Vec<u8>>();
+            Some(std::mem::replace(&mut self.output, rx))
+        }
+    }
+
+    /// 非阻塞探测退出码；仍在运行返回 `None`。
+    pub fn try_wait(&mut self) -> Result<Option<i32>, HostError> {
+        if self.exited {
+            return Ok(Some(0));
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) => {
+                self.exited = true;
+                Ok(Some(status.exit_code() as i32))
+            }
+            Ok(None) => Ok(None),
+            Err(e) => Err(HostError::Io(e.to_string())),
+        }
     }
 
     /// 向 PTY 写入输入。

@@ -1,0 +1,190 @@
+//! 会话管理的端到端测试：真实 PTY 进程 → 事件日志 → 多订阅者 / 断点续传 / 重启回放。
+
+#![cfg(unix)]
+
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use chorus_core::{EventLog, SessionManager};
+use chorus_host::PtySpawn;
+use chorus_proto::{Event, EventRecord};
+
+fn tmp_dir(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "chorus-core-e2e-{}-{}-{tag}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
+}
+
+/// 收集事件直到输出的文本包含 `needle`（同时保留 replay）。
+fn collect_until(
+    rx: &Receiver<EventRecord>,
+    mut seen: Vec<EventRecord>,
+    needle: &str,
+    timeout: Duration,
+) -> (Vec<EventRecord>, String) {
+    let deadline = Instant::now() + timeout;
+    let mut text = String::new();
+    for rec in &seen {
+        if let Event::PtyChunk { data, .. } = &rec.event {
+            text.push_str(&String::from_utf8_lossy(data));
+        }
+    }
+    while Instant::now() < deadline {
+        if text.contains(needle) {
+            break;
+        }
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(rec) => {
+                if let Event::PtyChunk { data, .. } = &rec.event {
+                    text.push_str(&String::from_utf8_lossy(data));
+                }
+                seen.push(rec);
+            }
+            Err(_) => continue,
+        }
+    }
+    (seen, text)
+}
+
+#[test]
+fn session_lifecycle_two_subscribers_and_resume() {
+    let dir = tmp_dir("lifecycle");
+    let mgr = SessionManager::new(&dir).expect("manager");
+    let spec = PtySpawn::new(
+        "sh",
+        [
+            "-c",
+            "printf 'ready\\n'; read line; printf 'echo:%s\\n' \"$line\"; exit 7",
+        ],
+    );
+    let id = mgr
+        .create(spec, "fake-agent", "/tmp/workspace")
+        .expect("create");
+
+    let (replay_a, rx_a) = mgr.subscribe(&id, 0).expect("subscribe a");
+    let (replay_b, rx_b) = mgr.subscribe(&id, 0).expect("subscribe b");
+    assert!(
+        !replay_a.is_empty(),
+        "创建后应已有 SessionCreated/AgentSpawned"
+    );
+    assert_eq!(replay_a[0].event, replay_b[0].event);
+
+    let (events, text) = collect_until(&rx_a, replay_a, "ready", Duration::from_secs(5));
+    assert!(text.contains("ready"), "text={text:?}");
+
+    mgr.write(&id, b"ping\n").expect("write");
+    let (_events, text) = collect_until(&rx_a, events, "echo:ping", Duration::from_secs(5));
+    assert!(text.contains("echo:ping"), "text={text:?}");
+
+    let code = mgr.wait_exit(&id, Duration::from_secs(5)).expect("wait");
+    assert_eq!(code, Some(7), "退出码应保真");
+
+    // 订阅者 B 也应收到退出事件
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut b_exit = false;
+    let mut b_events = replay_b;
+    while Instant::now() < deadline && !b_exit {
+        match rx_b.recv_timeout(Duration::from_millis(50)) {
+            Ok(rec) => {
+                if matches!(rec.event, Event::SessionExited { .. }) {
+                    b_exit = true;
+                }
+                b_events.push(rec);
+            }
+            Err(_) => continue,
+        }
+    }
+    assert!(b_exit, "第二个订阅者应收到 SessionExited");
+
+    // 日志序号连续
+    let log = mgr.log().replay(&id, 0).expect("replay log");
+    let seqs: Vec<u64> = log.iter().map(|r| r.seq).collect();
+    assert_eq!(
+        seqs,
+        (1..=log.len() as u64).collect::<Vec<_>>(),
+        "seq 应连续"
+    );
+
+    // 断点续传：从第 3 条开始
+    let tail = mgr.log().replay(&id, 3).expect("replay tail");
+    assert_eq!(tail.first().map(|r| r.seq), Some(3));
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn session_log_survives_restart() {
+    let dir = tmp_dir("restart");
+    let id = {
+        let mgr = SessionManager::new(&dir).expect("manager");
+        let spec = PtySpawn::new("sh", ["-c", "printf 'hi\\n'; exit 0"]);
+        let id = mgr
+            .create(spec, "fake-agent", "/tmp/workspace")
+            .expect("create");
+        let code = mgr.wait_exit(&id, Duration::from_secs(5)).expect("wait");
+        assert_eq!(code, Some(0));
+        id
+    }; // manager drop 终止会话
+
+    // 「重启」：重新打开同一目录
+    let log = EventLog::open(&dir).expect("reopen log");
+    let records = log.replay(&id, 0).expect("replay");
+    assert!(records.len() >= 4, "至少 created/spawned/chunk/exited");
+    assert!(matches!(records[0].event, Event::SessionCreated { .. }));
+    assert!(
+        matches!(
+            records.last().unwrap().event,
+            Event::SessionExited { code: 0, .. }
+        ),
+        "最后一条应为退出事件"
+    );
+    let seqs: Vec<u64> = records.iter().map(|r| r.seq).collect();
+    assert_eq!(seqs, (1..=records.len() as u64).collect::<Vec<_>>());
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn cold_session_replays_from_log_after_restart() {
+    let dir = tmp_dir("cold");
+    let id = {
+        let mgr = SessionManager::new(&dir).expect("manager");
+        let spec = PtySpawn::new("sh", ["-c", "printf 'cold\n'; exit 0"]);
+        let id = mgr
+            .create(spec, "fake-agent", "/tmp/workspace")
+            .expect("create");
+        mgr.wait_exit(&id, Duration::from_secs(5)).expect("wait");
+        id
+    };
+
+    // 重新打开同一目录（模拟 daemon 重启）：会话已不在内存，但日志仍在
+    let mgr2 = SessionManager::new(&dir).expect("manager2");
+    assert!(!mgr2.list().expect("list").iter().any(|s| s.id == id));
+    let (replay, rx) = mgr2.subscribe(&id, 0).expect("cold subscribe");
+    assert!(!replay.is_empty(), "冷会话应能从日志回放");
+    assert!(replay.len() >= 3);
+    assert!(rx.recv().is_err(), "冷会话的实时通道应已关闭");
+
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn terminate_reaps_tree_and_exits() {
+    let dir = tmp_dir("terminate");
+    let mgr = SessionManager::new(&dir).expect("manager");
+    let spec = PtySpawn::new("sh", ["-c", "trap '' TERM HUP; sleep 60"]);
+    let id = mgr
+        .create(spec, "fake-agent", "/tmp/workspace")
+        .expect("create");
+    std::thread::sleep(Duration::from_millis(200));
+    mgr.terminate(&id).expect("terminate");
+    let code = mgr.wait_exit(&id, Duration::from_secs(5)).expect("wait");
+    assert!(code.is_some(), "terminate 后应产生退出事件");
+    std::fs::remove_dir_all(dir).ok();
+}

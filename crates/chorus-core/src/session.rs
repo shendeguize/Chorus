@@ -1,0 +1,358 @@
+//! 会话管理：PTY 生命周期 → 事件日志 → 多订阅者广播。
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use chorus_host::{HostError, PtySession, PtySpawn};
+use chorus_proto::{Event, EventRecord};
+use serde_bytes::ByteBuf;
+
+use crate::log::{EventLog, LogError};
+
+/// 内核错误。
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    /// 日志层错误。
+    #[error(transparent)]
+    Log(#[from] LogError),
+    /// Host 层错误。
+    #[error(transparent)]
+    Host(#[from] HostError),
+    /// 会话不存在。
+    #[error("session not found: {0}")]
+    NotFound(String),
+    /// 内部锁被污染。
+    #[error("internal lock poisoned")]
+    Poisoned,
+    /// 等待超时。
+    #[error("operation timed out after {0:?}")]
+    Timeout(Duration),
+}
+
+/// 会话摘要（供 `list` 与上层 API 使用）。
+#[derive(Debug, Clone)]
+pub struct SessionInfo {
+    /// 会话 id。
+    pub id: String,
+    /// agent 适配器标识。
+    pub agent: String,
+    /// 工作区路径（字符串形式）。
+    pub workspace: String,
+    /// agent 进程 pid。
+    pub pid: u32,
+    /// 已退出时的退出码。
+    pub exit_code: Option<i32>,
+}
+
+struct Session {
+    id: String,
+    agent: String,
+    workspace: String,
+    pty: Mutex<PtySession>,
+    subs: Mutex<Vec<Sender<EventRecord>>>,
+    next_seq: AtomicU64,
+    exit: Mutex<Option<i32>>,
+    exit_cv: Condvar,
+}
+
+/// 管理多个 PTY 会话：负责事件落盘、广播与进程树回收。
+pub struct SessionManager {
+    log: Arc<EventLog>,
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    counter: AtomicU64,
+}
+
+impl SessionManager {
+    /// 以指定日志目录创建管理器。
+    pub fn new(log_dir: impl AsRef<std::path::Path>) -> Result<Self, CoreError> {
+        Ok(Self {
+            log: Arc::new(EventLog::open(log_dir)?),
+            sessions: Mutex::new(HashMap::new()),
+            counter: AtomicU64::new(0),
+        })
+    }
+
+    /// 事件日志句柄。
+    pub fn log(&self) -> &EventLog {
+        &self.log
+    }
+
+    /// 启动一个新会话，返回会话 id。
+    pub fn create(
+        &self,
+        spec: PtySpawn,
+        agent: &str,
+        workspace: &str,
+    ) -> Result<String, CoreError> {
+        let mut pty = PtySession::spawn(&spec)?;
+        let pid = pty.pid();
+        let output = pty
+            .take_output()
+            .ok_or_else(|| CoreError::Host(HostError::Io("pty output already taken".into())))?;
+
+        let id = new_session_id(self.counter.fetch_add(1, Ordering::SeqCst));
+        let session = Arc::new(Session {
+            id: id.clone(),
+            agent: agent.to_string(),
+            workspace: workspace.to_string(),
+            pty: Mutex::new(pty),
+            subs: Mutex::new(Vec::new()),
+            next_seq: AtomicU64::new(0),
+            exit: Mutex::new(None),
+            exit_cv: Condvar::new(),
+        });
+
+        emit(
+            &self.log,
+            &session,
+            Event::SessionCreated {
+                session: id.clone(),
+                host: "local".into(),
+                workspace: workspace.to_string(),
+            },
+        )?;
+        emit(
+            &self.log,
+            &session,
+            Event::AgentSpawned {
+                session: id.clone(),
+                agent: agent.to_string(),
+                pid,
+            },
+        )?;
+        self.sessions
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .insert(id.clone(), Arc::clone(&session));
+
+        // 读取 PTY 输出 → 事件
+        let reader_session = Arc::clone(&session);
+        let reader_log = Arc::clone(&self.log);
+        std::thread::spawn(move || {
+            while let Ok(chunk) = output.recv_timeout(Duration::from_millis(200)) {
+                if chunk.is_empty() {
+                    continue;
+                }
+                let data = ByteBuf::from(chunk);
+                if emit(
+                    &reader_log,
+                    &reader_session,
+                    Event::PtyChunk {
+                        seq: 0, // 由 emit 用真实序号重写
+                        data,
+                    },
+                )
+                .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        // 监控进程退出 → SessionExited 事件
+        let monitor_session = Arc::clone(&session);
+        let monitor_log = Arc::clone(&self.log);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(30));
+                let exited = {
+                    let mut pty = match monitor_session.pty.lock() {
+                        Ok(p) => p,
+                        Err(_) => return,
+                    };
+                    match pty.try_wait() {
+                        Ok(Some(code)) => Some(code),
+                        Ok(None) => None,
+                        Err(_) => return,
+                    }
+                };
+                if let Some(code) = exited {
+                    let _ = emit(
+                        &monitor_log,
+                        &monitor_session,
+                        Event::SessionExited {
+                            session: monitor_session.id.clone(),
+                            code,
+                        },
+                    );
+                    if let Ok(mut slot) = monitor_session.exit.lock() {
+                        *slot = Some(code);
+                    }
+                    monitor_session.exit_cv.notify_all();
+                    return;
+                }
+            }
+        });
+
+        Ok(id)
+    }
+
+    /// 订阅会话事件：返回（历史回放，实时通道）。
+    ///
+    /// 为了保证不丢事件，先注册实时通道再回放，因此 `replay` 与 `rx` 之间可能有少量重复，
+    /// 客户端按 `seq` 去重即可。
+    pub fn subscribe(
+        &self,
+        id: &str,
+        from_seq: u64,
+    ) -> Result<(Vec<EventRecord>, Receiver<EventRecord>), CoreError> {
+        // 冷会话（daemon 重启后仅存在于日志里）：只回放，实时通道立即关闭
+        let Some(session) = self
+            .sessions
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .get(id)
+            .cloned()
+        else {
+            let replay = self.log.replay(id, from_seq)?;
+            let (_tx, rx) = channel();
+            return Ok((replay, rx));
+        };
+
+        let (tx, rx) = channel();
+        session
+            .subs
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .push(tx);
+        let replay = self.log.replay(id, from_seq)?;
+        Ok((replay, rx))
+    }
+
+    /// 订阅不存在的会话时是否应返回空回放（由日志决定）。
+    pub fn session_exists_in_log(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(!self.log.replay(id, 0)?.is_empty())
+    }
+
+    /// 向会话写入输入。
+    pub fn write(&self, id: &str, data: &[u8]) -> Result<(), CoreError> {
+        let session = self.get(id)?;
+        session
+            .pty
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .write(data)?;
+        Ok(())
+    }
+
+    /// 调整 PTY 尺寸。
+    pub fn resize(&self, id: &str, rows: u16, cols: u16) -> Result<(), CoreError> {
+        let session = self.get(id)?;
+        session
+            .pty
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .resize(rows, cols)?;
+        Ok(())
+    }
+
+    /// 终止会话（回收整棵进程树）。
+    pub fn terminate(&self, id: &str) -> Result<(), CoreError> {
+        let session = self.get(id)?;
+        session
+            .pty
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .terminate(Duration::from_millis(500))?;
+        Ok(())
+    }
+
+    /// 等待会话退出，返回退出码。
+    pub fn wait_exit(&self, id: &str, timeout: Duration) -> Result<Option<i32>, CoreError> {
+        let session = self.get(id)?;
+        let deadline = Instant::now() + timeout;
+        let mut slot = session.exit.lock().map_err(|_| CoreError::Poisoned)?;
+        loop {
+            if let Some(code) = *slot {
+                return Ok(Some(code));
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(None);
+            }
+            let (guard, _) = session
+                .exit_cv
+                .wait_timeout(slot, deadline - now)
+                .map_err(|_| CoreError::Poisoned)?;
+            slot = guard;
+        }
+    }
+
+    /// 列出全部会话。
+    pub fn list(&self) -> Result<Vec<SessionInfo>, CoreError> {
+        let sessions = self.sessions.lock().map_err(|_| CoreError::Poisoned)?;
+        let mut out = Vec::new();
+        for session in sessions.values() {
+            let exit_code = *session.exit.lock().map_err(|_| CoreError::Poisoned)?;
+            let pid = session.pty.lock().map_err(|_| CoreError::Poisoned)?.pid();
+            out.push(SessionInfo {
+                id: session.id.clone(),
+                agent: session.agent.clone(),
+                workspace: session.workspace.clone(),
+                pid,
+                exit_code,
+            });
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    fn get(&self, id: &str) -> Result<Arc<Session>, CoreError> {
+        self.sessions
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound(id.to_string()))
+    }
+}
+
+impl Drop for SessionManager {
+    fn drop(&mut self) {
+        if let Ok(sessions) = self.sessions.lock() {
+            for session in sessions.values() {
+                if let Ok(mut pty) = session.pty.lock() {
+                    let _ = pty.terminate(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+}
+
+fn new_session_id(counter: u64) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    format!("s{nanos:x}{counter:x}")
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn emit(log: &EventLog, session: &Session, event: Event) -> Result<EventRecord, CoreError> {
+    let seq = session.next_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    // PtyChunk 内部的 seq 必须与记录序号一致
+    let event = match event {
+        Event::PtyChunk { data, .. } => Event::PtyChunk { seq, data },
+        other => other,
+    };
+    let record = EventRecord {
+        seq,
+        ts_ms: now_ms(),
+        event,
+    };
+    log.append(&session.id, &record)?;
+    let subs = session.subs.lock().map_err(|_| CoreError::Poisoned)?;
+    for tx in subs.iter() {
+        let _ = tx.send(record.clone());
+    }
+    Ok(record)
+}

@@ -8,3 +8,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-proto = { path = "../chorus-proto" }
+chorus-host = { path = "../chorus-host" }
+thiserror.workspace = true
+serde_bytes.workspace = true

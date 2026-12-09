@@ -105,6 +105,19 @@ impl Event {
     }
 }
 
+/// 事件日志记录：给事件加上全局单调序号与时间戳。
+///
+/// 日志层（`chorus-core`）写入的就是这个结构；客户端用 `seq` 做断点续传（ADR-0009）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventRecord {
+    /// 会话内单调递增序号（从 1 开始，无空洞）。
+    pub seq: u64,
+    /// Unix 毫秒时间戳。
+    pub ts_ms: u64,
+    /// 事件本体。
+    pub event: Event,
+}
+
 /// 帧编解码错误。
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum FrameError {
@@ -142,8 +155,17 @@ pub enum FrameError {
 
 /// 把事件编码为一帧并追加到 `out`，返回写入的字节数。
 pub fn encode_frame(event: &Event, out: &mut Vec<u8>) -> Result<usize, FrameError> {
+    encode_payload(event, out)
+}
+
+/// 把带序号的记录编码为一帧并追加到 `out`，返回写入的字节数。
+pub fn encode_record(record: &EventRecord, out: &mut Vec<u8>) -> Result<usize, FrameError> {
+    encode_payload(record, out)
+}
+
+fn encode_payload<T: Serialize>(value: &T, out: &mut Vec<u8>) -> Result<usize, FrameError> {
     let mut payload = Vec::new();
-    ciborium::into_writer(event, &mut payload).map_err(|e| FrameError::Decode(e.to_string()))?;
+    ciborium::into_writer(value, &mut payload).map_err(|e| FrameError::Decode(e.to_string()))?;
     if payload.len() > MAX_FRAME_LEN {
         return Err(FrameError::TooLarge {
             len: payload.len(),
@@ -156,8 +178,26 @@ pub fn encode_frame(event: &Event, out: &mut Vec<u8>) -> Result<usize, FrameErro
     Ok(FRAME_HEADER_LEN + payload.len())
 }
 
-/// 从 `buf` 解码一帧，返回 `(事件, 消耗字节数)`；数据不完整时返回错误。
-pub fn decode_frame(buf: &[u8]) -> Result<(Event, usize), FrameError> {
+/// 从 `buf` 解码一帧记录，返回 `(记录, 消耗字节数)`。
+pub fn decode_record(buf: &[u8]) -> Result<(EventRecord, usize), FrameError> {
+    let (payload, used) = split_frame(buf)?;
+    let record: EventRecord =
+        ciborium::from_reader(payload).map_err(|e| FrameError::Decode(e.to_string()))?;
+    Ok((record, used))
+}
+
+/// 解码整个缓冲区中的全部记录。
+pub fn decode_all_records(mut buf: &[u8]) -> Result<Vec<EventRecord>, FrameError> {
+    let mut records = Vec::new();
+    while !buf.is_empty() {
+        let (record, used) = decode_record(buf)?;
+        records.push(record);
+        buf = &buf[used..];
+    }
+    Ok(records)
+}
+
+fn split_frame(buf: &[u8]) -> Result<(&[u8], usize), FrameError> {
     if buf.len() < FRAME_HEADER_LEN {
         return Err(FrameError::TruncatedHeader {
             need: FRAME_HEADER_LEN,
@@ -181,9 +221,18 @@ pub fn decode_frame(buf: &[u8]) -> Result<(Event, usize), FrameError> {
             have: available,
         });
     }
-    let event: Event = ciborium::from_reader(&buf[FRAME_HEADER_LEN..FRAME_HEADER_LEN + len])
-        .map_err(|e| FrameError::Decode(e.to_string()))?;
-    Ok((event, FRAME_HEADER_LEN + len))
+    Ok((
+        &buf[FRAME_HEADER_LEN..FRAME_HEADER_LEN + len],
+        FRAME_HEADER_LEN + len,
+    ))
+}
+
+/// 从 `buf` 解码一帧，返回 `(事件, 消耗字节数)`；数据不完整时返回错误。
+pub fn decode_frame(buf: &[u8]) -> Result<(Event, usize), FrameError> {
+    let (payload, used) = split_frame(buf)?;
+    let event: Event =
+        ciborium::from_reader(payload).map_err(|e| FrameError::Decode(e.to_string()))?;
+    Ok((event, used))
 }
 
 /// 解码整段缓冲区中的全部事件；末尾残缺帧会报错（调用方可保留剩余字节重试）。
@@ -300,6 +349,28 @@ mod tests {
             decode_frame(&huge),
             Err(FrameError::TooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn record_roundtrip_with_sequence() {
+        let mut buf = Vec::new();
+        for seq in 1..=3u64 {
+            let rec = EventRecord {
+                seq,
+                ts_ms: 1_700_000_000_000 + seq,
+                event: Event::PtyChunk {
+                    seq,
+                    data: ByteBuf::from(vec![b'z'; 32]),
+                },
+            };
+            let before = buf.len();
+            let n = encode_record(&rec, &mut buf).unwrap();
+            assert_eq!(n, buf.len() - before);
+        }
+        let records = decode_all_records(&buf).unwrap();
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2].seq, 3);
+        assert_eq!(records[2].ts_ms, 1_700_000_000_003);
     }
 
     #[test]
