@@ -38,3 +38,9 @@
 - 凭据同步原型：`chorus-secrets`（ChaCha20-Poly1305 保险库 + X25519 封包），CLI `vault-*` / `device-keygen`；
   双设备 E2E 验证「A 导出 → B 导入」且密文无明文、错误设备被拒。
 - 仍未做：配对确认 UX（防中间人）、密钥轮换/撤销、基于 daemon 的自动同步与冲突合并策略。
+
+## 实现进展补充 2（2026-12-10）
+
+- daemon 提供 `device-pubkey` / `pairing-code` / `vault-set|get|list` / `vault-export` / `vault-import`；
+  跨 daemon E2E 验证「A 导出 → B 导入」与配对短码一致。
+- 仍未做：配对确认的 UI 流程、基于 daemon 的自动同步调度与冲突合并、密钥轮换/撤销。

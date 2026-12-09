@@ -278,6 +278,7 @@ dependencies = [
  "chorus-host",
  "chorus-plugin-host",
  "chorus-proto",
+ "chorus-secrets",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "serde",

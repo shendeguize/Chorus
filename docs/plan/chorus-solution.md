@@ -141,6 +141,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 插件签名：`chorus-sign`（ed25519）+ 清单 `signature` + daemon `--plugin-pubkey` 强制校验；CLI 提供 keygen/sign 工具，signed/unsigned/tampered 三态 E2E
 - 插件审计：加载结果写 `audit.log` 并可经 `audit` 命令/CLI 查询（含 signature_verified）
 - 凭据保险库 + 设备间 E2EE 同步原型（`chorus-secrets` + CLI + 双设备 E2E）
+- daemon 凭据服务：vault 读写/导出/导入命令 + 配对短码（SAS，防中间人比对）
 - TUI 冷恢复：`snapshot` 填屏 + 从 `last_seq+1` 续订；退出时排空读取线程并无条件压缩，5 MB 会话日志稳定 ~1.05 MB
 - Web 冷恢复：页面订阅前先取 `snapshot`，truncated 时填屏再续订（`?session=<id>` 可直达）；协议级测试验证续订无重复回放
 - `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`；真实 claude 仍拒绝按键，需以 tmux/script 为参照对齐握手

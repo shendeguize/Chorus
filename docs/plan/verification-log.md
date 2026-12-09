@@ -397,6 +397,16 @@
   - `./scripts/e2e-vault-sync.sh`：A 导出→B 导入，密文与 vault.enc 均无明文，错误设备被拒
 - 结论：ADR-0015 的「E2EE 凭据同步」有了可运行的端到端原型（本地两设备）；配对确认 UX、密钥轮换与真实网络同步仍待做
 
+## V-2026-12-10-47 · daemon 凭据服务 + 配对短码（SAS）
+
+- daemon 启动时在 `<data>/vault/` 打开保险库与设备身份，新增命令：
+  `device-pubkey` / `pairing-code` / `vault-set|get|list` / `vault-export` / `vault-import`
+- 配对短码：SHA-256("chorus-pairing-v1" || 排序后两公钥) 取 6 位数字，双方计算一致，供带外比对防中间人
+- 验证：
+  - `chorus-secrets` 单测 4/4（新增 SAS 对称性/区分度）
+  - 新 `vault_daemon_e2e`：A daemon 写入 → 导出给 B 公钥 → B daemon 导入 → 值一致；密文无明文；两端配对短码一致
+- 结论：E2EE 凭据同步从「库级原型」变成「daemon 可提供的能力」，且有了防 MITM 的比对码
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
