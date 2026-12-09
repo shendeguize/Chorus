@@ -1,0 +1,39 @@
+# 验证日志
+
+记录每次真实验证：命令、环境、结果、结论与后续动作。只写跑出来的事实，不写推测。
+
+## V-2026-12-10-01 · 仓库与流程基线
+
+- 环境：macOS 26（Apple Silicon），git 2.56，Rust 1.100.1
+- 命令：`git log --oneline`、`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`、`scripts/ci.sh`
+- 结果：3 条规范提交 → 现存 9 条；fmt/clippy/test 全绿；钩子负向测试（非法提交信息）被拒绝
+- 结论：本地 git 流程可用，提交门禁生效
+
+## V-2026-12-10-02 · S2 PTY / 进程树（macOS）
+
+- 命令：`cd spikes/m0/s2-pty && cargo run --release`
+- 结果：12/12 通过；22.3 MiB/s；spawn→首字节 p50 2.28 ms / p95 6.32 ms；SIGHUP 免疫孙进程在朴素 kill 后存活，`killpg` 可回收
+- 结论：`chorus-host` 必须实现进程树回收（ADR-0020）；PTY 依赖待定（ADR-0021）
+- 待办：Linux/Windows 由 CI 补齐；8 小时长会话压测
+
+## V-2026-12-10-03 · S4 协议帧与事件回放
+
+- 命令：`cd spikes/m0/s4-proto && cargo run --release`
+- 结果：10k 事件 8.3 MiB；编码 4.04 ms（2,059 MiB/s）；回放 3.66 ms（2.7M ev/s）；损坏/截断/随机帧均报错且不 panic
+- 结论：事件回放远低于 1.5 s 目标，`last_event_id` 续传方案可行
+- 待办：真实 WebSocket 背压与 >64 KiB 分片策略（M1）
+
+## V-2026-12-10-04 · S3 WASM 沙箱
+
+- 命令：`cd spikes/m0/s3-wasm && cargo run --release`
+- 状态：wasmtime 51 编译中（首次构建 ~400 MB target）
+- 待验证：允许能力、未授权能力拒绝、trap 隔离、燃料上限、内存上限、跨边界调用开销
+
+## V-2026-12-10-05 · S1 GPUI
+
+- 状态：未开始（依赖下载与编译较重，排在 S3 之后）
+- 门禁内容：CJK 输入法、10 万行文件滚动、窗口/托盘/菜单、WASM 首屏与输入延迟
+
+## V-2026-12-10-06 · S5 uniffi
+
+- 状态：未开始（M4 前置，不阻塞 M1）
