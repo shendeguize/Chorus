@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 chorus-core = { path = "../chorus-core" }
 chorus-host = { path = "../chorus-host" }
 chorus-proto = { path = "../chorus-proto" }
