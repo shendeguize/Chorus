@@ -11,16 +11,20 @@ use serde_json::{Value, json};
 
 #[link(wasm_import_module = "env")]
 extern "C" {
-    fn js_ws_open(url_ptr: *const u8, url_len: usize);
-    fn js_ws_send(data_ptr: *const u8, data_len: usize);
+    fn js_open(url_ptr: *const u8, url_len: usize, channel: i32);
+    fn js_send(data_ptr: *const u8, data_len: usize, channel: i32);
     fn js_log(msg_ptr: *const u8, msg_len: usize);
 }
+
+const CTRL: i32 = 0;
+const EVENT: i32 = 1;
 
 static mut TOKEN: String = String::new();
 static mut SESSION_COUNT: usize = 0;
 static mut AUTHED: bool = false;
 static mut LAST_SERVER: String = String::new();
 static mut SUBSCRIBED: bool = false;
+static mut SESSION_ID: String = String::new();
 static mut EVENT_COUNT: usize = 0;
 static mut OUTPUT: String = String::new();
 
@@ -51,34 +55,41 @@ pub extern "C" fn start(url_ptr: *const u8, url_len: usize, token_ptr: *const u8
         SESSION_COUNT = 0;
         AUTHED = false;
         SUBSCRIBED = false;
+        SESSION_ID.clear();
         EVENT_COUNT = 0;
         OUTPUT.clear();
         LAST_SERVER = String::from_utf8_lossy(url).into_owned();
     }
-    unsafe { js_ws_open(url_ptr, url_len) };
+    unsafe {
+        js_open(url_ptr, url_len, CTRL);
+        js_open(url_ptr, url_len, EVENT);
+    }
 }
 
-/// JS 在 WS open 后调用：发送 hello。
+/// JS 在某个通道 WS open 后调用。
 #[no_mangle]
-pub extern "C" fn on_ws_open() {
-    let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }}).to_string();
-    send(&hello);
+pub extern "C" fn on_ws_open(channel: i32) {
+    if channel == CTRL {
+        let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }}).to_string();
+        send(&hello, CTRL);
+    }
 }
 
 /// JS 在收到 WS 消息后调用。
 #[no_mangle]
-pub extern "C" fn on_ws_message(ptr: *const u8, len: usize) {
+pub extern "C" fn on_ws_message(ptr: *const u8, len: usize, channel: i32) {
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return;
     };
-    if value.get("authenticated").and_then(Value::as_bool) == Some(true) {
+    if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
         unsafe {
             AUTHED = true;
         }
-        send("{\"cmd\":\"list\"}");
+        send("{\"cmd\":\"list\"}", CTRL);
     }
-    if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
+    if channel == CTRL {
+        if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
         unsafe {
             SESSION_COUNT = sessions.len();
         }
@@ -86,12 +97,17 @@ pub extern "C" fn on_ws_message(ptr: *const u8, len: usize) {
         if !subscribed {
             if let Some(first) = sessions.first().and_then(|s| s.get("id")).and_then(Value::as_str)
             {
+                let hello = json!({"cmd":"hello","token": unsafe { TOKEN.clone() }}).to_string();
                 let subscribe = json!({"cmd":"subscribe","session":first,"from":0}).to_string();
                 unsafe {
                     SUBSCRIBED = true;
+                    SESSION_ID = first.to_string();
                 }
-                send(&subscribe);
+                // 事件通道先认证，再订阅（该连接随后被 daemon 独占用于推送）
+                send(&hello, EVENT);
+                send(&subscribe, EVENT);
             }
+        }
         }
     }
     if let Some(replay) = value.get("replay").and_then(Value::as_array) {
@@ -122,6 +138,19 @@ fn append_chunk(record: &Value) {
         OUTPUT.push_str(&String::from_utf8_lossy(&bytes));
         EVENT_COUNT += 1;
     }
+}
+
+/// 向当前会话写入输入（JS 传入 UTF-8 字节）。
+#[no_mangle]
+pub extern "C" fn send_input(ptr: *const u8, len: usize) {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let text = String::from_utf8_lossy(bytes);
+    let session = unsafe { SESSION_ID.clone() };
+    if session.is_empty() {
+        return;
+    }
+    let payload = json!({"cmd":"input","session":session,"data":text}).to_string();
+    send(&payload, CTRL);
 }
 
 /// 已订阅会话的事件数。
@@ -160,8 +189,8 @@ pub extern "C" fn server_len() -> usize {
     unsafe { LAST_SERVER.len() }
 }
 
-fn send(json: &str) {
-    unsafe { js_ws_send(json.as_ptr(), json.len()) };
+fn send(json: &str, channel: i32) {
+    unsafe { js_send(json.as_ptr(), json.len(), channel) };
 }
 
 fn log_line(message: &str) {

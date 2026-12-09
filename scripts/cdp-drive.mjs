@@ -163,8 +163,11 @@ process.exit(0);
 }
 
 if (mode === "dom") {
-  // 通用：等待页面中任意 JS 条件为真（用于验证 WASM/复杂页面渲染）
+  // 通用：等待条件 → 可选执行动作 → 可选等待最终条件（用于 WASM/复杂页面）
+  // 用法: dom <url> <waitExpr> [actionExpr] [finalExpr]
   const expression = arg2;
+  const action = arg3;
+  const finalExpression = arg4;
   if (!expression) {
     console.error("dom 模式需要 <expression>");
     process.exit(2);
@@ -173,7 +176,17 @@ if (mode === "dom") {
     console.error("CDP: 条件超时: " + expression);
     process.exit(1);
   }
-  const value = await evaluate(expression);
+  if (action) await evaluate(action);
+  let value = true;
+  if (finalExpression) {
+    if (!(await waitFor(finalExpression, 25000))) {
+      console.error("CDP: 最终条件超时: " + finalExpression);
+      process.exit(1);
+    }
+    value = await evaluate(finalExpression);
+  } else {
+    value = await evaluate(expression);
+  }
   console.log("CDP-PASS dom value=" + JSON.stringify(value));
   cleanup();
   process.exit(0);

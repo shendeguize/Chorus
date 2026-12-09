@@ -2,6 +2,7 @@
 <html lang="zh">
 <head><meta charset="utf-8"><title>S7 WASM Web Client</title></head>
 <body>
+<div style="margin-bottom:8px"><input id="input" placeholder="发送到会话"><button id="send">发送</button></div>
 <pre id="out">pending</pre>
 <script type="module">
 const params = new URLSearchParams(location.search);
@@ -9,7 +10,8 @@ const wasmUrl = "./target/wasm32-unknown-unknown/release/chorus_spike_s7_wasm_we
 const bytes = await (await fetch(wasmUrl)).arrayBuffer();
 
 let instance = null;
-let ws = null;
+const sockets = [null, null];
+const pendingSends = [[], []];
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -26,21 +28,28 @@ function writeInto(bytes) {
 
 const imports = {
   env: {
-    js_ws_open: (ptr, len) => {
+    js_open: (ptr, len, channel) => {
       const url = read(ptr, len);
-      ws = new WebSocket(url);
-      ws.onopen = () => instance.exports.on_ws_open();
+      const ws = new WebSocket(url);
+      sockets[channel] = ws;
+      ws.onopen = () => {
+        instance.exports.on_ws_open(channel);
+        for (const msg of pendingSends[channel].splice(0)) ws.send(msg);
+      };
       ws.onclose = () => {};
       ws.onerror = () => {};
       ws.onmessage = (event) => {
         const data = encoder.encode(event.data);
         const p = writeInto(data);
-        instance.exports.on_ws_message(p, data.length);
+        instance.exports.on_ws_message(p, data.length, channel);
         instance.exports.dealloc(p, data.length);
       };
     },
-    js_ws_send: (ptr, len) => {
-      if (ws && ws.readyState === 1) ws.send(read(ptr, len));
+    js_send: (ptr, len, channel) => {
+      const text = read(ptr, len);
+      const ws = sockets[channel];
+      if (ws && ws.readyState === 1) ws.send(text);
+      else pendingSends[channel].push(text);
     },
     js_log: (ptr, len) => console.log("wasm:", read(ptr, len)),
   },
@@ -57,6 +66,20 @@ const up = writeInto(u);
 const tp = writeInto(tk);
 instance.exports.start(up, u.length, tp, tk.length);
 
+function s7Send(text) {
+  if (!instance) return false;
+  const payload = text.endsWith("\n") ? text : text + "\n";
+  const bytes = encoder.encode(payload);
+  const ptr = writeInto(bytes);
+  instance.exports.send_input(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+}
+window.s7_send = s7Send;
+document.getElementById("send").onclick = () => {
+  if (s7Send(document.getElementById("input").value)) document.getElementById("input").value = "";
+};
+
 setInterval(() => {
   const authed = instance.exports.authenticated() === 1;
   const count = instance.exports.session_count();
@@ -66,9 +89,10 @@ setInterval(() => {
     ? new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), outLen))
     : "";
   const hasMarker = output.includes("hello from wasm");
+  const hasEcho = output.includes("echo:wasm-input");
   if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
-      `WASM-WEB-PASS wire=ws-ndjson sessions=${count} events=${events} marker=${hasMarker}`;
+      `WASM-WEB-PASS wire=ws-ndjson sessions=${count} events=${events} marker=${hasMarker} echo=${hasEcho}`;
   }
 }, 200);
 </script>
