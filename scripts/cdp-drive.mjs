@@ -18,19 +18,21 @@ if (!mode || !pageUrl) {
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const port = 9333 + Math.floor(Math.random() * 400);
 const profile = mkdtempSync(join(tmpdir(), "chorus-cdp-"));
-const chrome = spawn(
-  CHROME,
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${profile}`,
-    pageUrl,
-  ],
-  { stdio: "ignore" }
-);
+const launchArgs = () => [
+  "--headless=new",
+  "--disable-gpu",
+  "--no-first-run",
+  "--no-default-browser-check",
+  `--remote-debugging-port=${port}`,
+  `--user-data-dir=${profile}`,
+  pageUrl,
+];
+const chromeStdio = process.env.CDP_DEBUG ? "inherit" : "ignore";
+if (process.env.CDP_DEBUG) {
+  console.error("CDP debug argv:", JSON.stringify(process.argv.slice(2)));
+  console.error("CDP debug launchArgs:", JSON.stringify(launchArgs()));
+}
+let chrome = spawn(CHROME, launchArgs(), { stdio: chromeStdio });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cleanup = () => {
@@ -45,15 +47,23 @@ async function getJson(path) {
 }
 
 let target = null;
-for (let i = 0; i < 100; i++) {
-  try {
-    const list = await getJson("/json/list");
-    target = list.find(
-      (t) => t.type === "page" && t.webSocketDebuggerUrl && (t.url || "").includes("127.0.0.1")
-    );
-    if (target) break;
-  } catch {}
-  await sleep(100);
+for (let attempt = 0; attempt < 2 && !target; attempt++) {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const list = await getJson("/json/list");
+      target = list.find(
+        (t) => t.type === "page" && t.webSocketDebuggerUrl && (t.url || "").includes("127.0.0.1")
+      );
+      if (target) break;
+    } catch {}
+    await sleep(125);
+  }
+  if (!target && attempt === 0) {
+    // headless 启动偶发失败：重启一次
+    try { chrome.kill("SIGKILL"); } catch {}
+    await sleep(300);
+    chrome = spawn(CHROME, launchArgs(), { stdio: chromeStdio });
+  }
 }
 if (!target) { console.error("CDP: 未找到页面 target"); process.exit(1); }
 
