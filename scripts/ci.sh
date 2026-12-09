@@ -53,6 +53,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-tui.sh
   echo "==> e2e: cli"
   ./scripts/e2e-cli.sh
+  echo "==> e2e: web shell"
+  ./scripts/e2e-web.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
