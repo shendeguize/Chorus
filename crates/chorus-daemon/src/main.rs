@@ -12,6 +12,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(unix)]
+mod auth;
+#[cfg(unix)]
 mod server;
 
 #[cfg(unix)]

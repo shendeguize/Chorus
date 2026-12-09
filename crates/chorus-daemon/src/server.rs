@@ -11,15 +11,19 @@ use chorus_core::{CoreError, SessionManager};
 use chorus_host::PtySpawn;
 use serde_json::{Value, json};
 
+use crate::auth::Auth;
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket: Option<PathBuf> = None;
     let mut tcp: Option<String> = None;
+    let mut bootstrap_token: Option<String> = None;
     let mut data_dir = PathBuf::from("./.chorus-data");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--socket" => socket = Some(PathBuf::from(args.next().ok_or("--socket 需要参数")?)),
             "--tcp" => tcp = Some(args.next().ok_or("--tcp 需要参数")?),
+            "--token" => bootstrap_token = Some(args.next().ok_or("--token 需要参数")?),
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
             other => return Err(format!("未知参数: {other}").into()),
         }
@@ -29,6 +33,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
+    let auth = Arc::new(Auth::open(&data_dir)?);
+    if let Some(token) = &bootstrap_token {
+        auth.add(token)?;
+    }
     let mut threads = Vec::new();
 
     if let Some(path) = socket {
@@ -36,15 +44,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::fs::remove_file(&path)?;
         }
         let listener = std::os::unix::net::UnixListener::bind(&path)?;
+        // 本地 socket 视为可信，但只允许属主读写
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
         println!("READY {}", path.display());
         std::io::stdout().flush()?;
         let manager = Arc::clone(&manager);
+        let auth_for_unix = Arc::clone(&auth);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
                         let manager = Arc::clone(&manager);
-                        std::thread::spawn(move || handle(stream, manager));
+                        let auth = Arc::clone(&auth_for_unix);
+                        std::thread::spawn(move || handle(stream, manager, auth, false));
                     }
                     Err(err) => eprintln!("unix accept error: {err}"),
                 }
@@ -56,15 +71,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let listener = TcpListener::bind(&addr)?;
         let local = listener.local_addr()?;
         println!("READY {}", local);
+        let code = auth.new_pairing_code()?;
+        println!("PAIRING {code}");
+        println!("INFO devices={}", auth.device_count());
         std::io::stdout().flush()?;
         let manager = Arc::clone(&manager);
+        let auth_for_tcp = Arc::clone(&auth);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
                         stream.set_nodelay(true).ok();
                         let manager = Arc::clone(&manager);
-                        std::thread::spawn(move || handle(stream, manager));
+                        let auth = Arc::clone(&auth_for_tcp);
+                        std::thread::spawn(move || handle(stream, manager, auth, true));
                     }
                     Err(err) => eprintln!("tcp accept error: {err}"),
                 }
@@ -109,7 +129,13 @@ fn error_json(err: &CoreError) -> Value {
     json!({"ok": false, "error": err.to_string()})
 }
 
-fn handle<S: Read + Write + Send + 'static>(mut stream: S, manager: Arc<SessionManager>) {
+fn handle<S: Read + Write + Send + 'static>(
+    mut stream: S,
+    manager: Arc<SessionManager>,
+    auth: Arc<Auth>,
+    require_auth: bool,
+) {
+    let mut authed = !require_auth;
     let mut buf = Vec::new();
     loop {
         let line = match read_line(&mut stream, &mut buf) {
@@ -131,7 +157,43 @@ fn handle<S: Read + Write + Send + 'static>(mut stream: S, manager: Arc<SessionM
             }
         };
         let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
+        if require_auth && !authed && cmd != "hello" && cmd != "pair" {
+            if send(&mut stream, &json!({"ok": false, "error": "unauthorized"})).is_err() {
+                return;
+            }
+            continue;
+        }
         match cmd {
+            "hello" => {
+                let token = request.get("token").and_then(Value::as_str).unwrap_or("");
+                if auth.verify(token) {
+                    authed = true;
+                    if send(&mut stream, &json!({"ok": true, "authenticated": true})).is_err() {
+                        return;
+                    }
+                } else if send(&mut stream, &json!({"ok": false, "error": "unauthorized"})).is_err()
+                {
+                    return;
+                }
+            }
+            "pair" => {
+                let code = request.get("code").and_then(Value::as_str).unwrap_or("");
+                match auth.pair(code) {
+                    Ok(token) => {
+                        authed = true;
+                        if send(&mut stream, &json!({"ok": true, "token": token})).is_err() {
+                            return;
+                        }
+                    }
+                    Err(err) => {
+                        if send(&mut stream, &json!({"ok": false, "error": err.to_string()}))
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
             "ping" => {
                 if send(&mut stream, &json!({"ok": true})).is_err() {
                     return;
