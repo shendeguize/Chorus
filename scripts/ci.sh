@@ -100,6 +100,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-sync-panel-browser.sh
   echo "==> e2e: web interrupted resume"
   ./scripts/e2e-web-resume-browser.sh
+  echo "==> e2e: web resize"
+  ./scripts/e2e-web-resize-browser.sh
   echo "==> e2e: cross-shell consistency"
   ./scripts/e2e-cross-shell.sh
   echo "==> e2e: cross-shell interrupted resume"
@@ -108,6 +110,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-wasm-client.sh
   echo "==> e2e: wasm interrupted resume"
   ./scripts/e2e-wasm-resume.sh
+  echo "==> e2e: wasm resize"
+  ./scripts/e2e-wasm-resize.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then

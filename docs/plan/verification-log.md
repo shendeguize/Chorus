@@ -901,6 +901,16 @@
 - 结论：尺寸变化从 PTY 到事件流、快照与三端仿真器语义一致；按键事件分发无丢失
 - 附注：wasm 产物随会话列表/同步面板等功能增长到 270 KB，体积门禁从 280 KB 调整为 300 KB（保留余量）
 
+## V-2026-12-10-89 · Web/WASM 壳 resize 语义
+
+- Web：订阅会话后按输出区域计算并发送 `resize`（窗口 resize 时重发）；展示 `SessionResized` 的 `PTY rows×cols`
+- WASM：wasm 侧解析二进制/JSON 事件里的 `SessionResized` 并导出尺寸文本；页面订阅后按窗口尺寸同步 PTY，
+  窗口 resize 时重发
+- 验证：
+  - `./scripts/e2e-web-resize-browser.sh`：CLI resize 31×103 → Web 显示 `PTY 31×103`、输出正常、snapshot rows=31
+  - `./scripts/e2e-wasm-resize.sh`：页面按窗口算出 14×99 并同步 → wasm 显示 `14×99` → snapshot rows 与页面一致
+- 结论：resize 语义在 TUI/Web/WASM 三壳均成立（尺寸来源：TUI 终端、Web 输出区域、WASM 窗口）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
