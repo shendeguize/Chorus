@@ -523,6 +523,17 @@
   ```
 - 结论：WASM 壳具备断线自愈能力；重连后输入/输出/会话选择都正确恢复
 
+## V-2026-12-10-59 · WS 二进制事件帧 + wasm 复用 chorus-proto
+
+- daemon：WS 请求可带 `"frames": true`，事件流改为发送 `chorus-proto` 的二进制 v1 帧
+  （控制面回复仍是 JSON），与 Unix/TCP 传输共用同一编解码
+- Rust 测试：`web_e2e::ws_binary_frames_stream_events` —— hello(frames) → create/subscribe →
+  在二进制消息中用 `decode_record` 解出 `PtyChunk` 并命中 `frames-marker`
+- wasm：依赖 `chorus-proto`，`on_ws_binary` 走 `decode_record` 而非 JSON parse；hello 声明 frames=true
+- 验证：S7 两个场景全部通过（重连恢复 / 多会话切换），输出走真实帧解码
+- 附注：wasm 产物因引入 ciborium/serde 从 ~78KB 增到 ~357KB（可接受，后续可裁剪）
+- 结论：浏览器端与原生端共用同一线上协议编解码，不是「另一套 JSON 协议」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
