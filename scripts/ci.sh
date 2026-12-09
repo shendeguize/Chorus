@@ -61,6 +61,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-browser.sh
   echo "==> e2e: plugin signing"
   ./scripts/e2e-plugin-sign.sh
+  echo "==> e2e: plugin trust roots and audit rotation"
+  ./scripts/e2e-plugin-trust.sh
   echo "==> e2e: credential e2ee sync"
   ./scripts/e2e-vault-sync.sh
   echo "==> e2e: device pairing workflow"
