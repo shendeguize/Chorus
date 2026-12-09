@@ -23,7 +23,7 @@ docs(adr): add 0018 wire protocol v1
 ```
 
 type：`feat|fix|refactor|perf|docs|test|build|ci|chore|spike`
-scope：`core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|web|mobile|vscode|cli|repo|deps|release|adr|plan`
+scope：`core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|web|mobile|vscode|cli|repo|deps|release|adr|plan`，spike 提交额外允许 `s1..s5(-<slug>)`
 
 ## 本地钩子
 
