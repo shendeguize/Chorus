@@ -114,6 +114,23 @@ impl DaemonClient {
         Ok(token)
     }
 
+    /// 列出已装配插件。
+    pub fn plugins(&mut self) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"plugins"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["plugins"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// 执行 wasm 插件的 `run()`，返回其整数结果。
+    pub fn plugin_run(&mut self, id: &str) -> std::io::Result<i32> {
+        let reply = self.call(json!({"cmd":"plugin-run","id":id}))?;
+        ensure_ok(&reply)?;
+        reply["result"]
+            .as_i64()
+            .map(|v| v as i32)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing result"))
+    }
+
     /// 健康检查。
     pub fn ping(&mut self) -> std::io::Result<()> {
         ensure_ok(&self.call(json!({"cmd":"ping"}))?)
