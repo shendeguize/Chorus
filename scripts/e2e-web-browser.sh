@@ -44,9 +44,10 @@ for attempt in 1 2 3; do
   "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
     --virtual-time-budget=12000 --window-size=1280,800 \
     --screenshot="$tmp/web.png" \
-    --dump-dom "http://${http_addr}/?token=web-token&demo=1" >"$tmp/dom.html" 2>/dev/null || true
+    --dump-dom "http://${http_addr}/?token=web-token&demo=1&runplugin=acme.net" >"$tmp/dom.html" 2>/dev/null || true
   if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html" \
-     && grep -q "proto=" "$tmp/dom.html" && grep -q "acme.net" "$tmp/dom.html"; then
+     && grep -q "proto=" "$tmp/dom.html" && grep -q "acme.net" "$tmp/dom.html" \
+     && grep -q "插件返回: 200" "$tmp/dom.html"; then
     ok=1
     break
   fi
