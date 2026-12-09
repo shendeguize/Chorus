@@ -16,6 +16,33 @@ use ratatui::{
 /// 输出保留上限（字节），避免长会话吃满内存。
 const MAX_OUTPUT: usize = 64 * 1024;
 
+/// 输入行当前服务的目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputTarget {
+    /// 当前会话。
+    #[default]
+    Session,
+    /// 配对：输入对端公钥。
+    PairingPeer,
+    /// 配对：输入对端密文文件路径。
+    PairingSealed,
+}
+
+/// 设备配对面板状态。
+#[derive(Debug, Clone, Default)]
+pub struct PairingPanel {
+    /// 本机设备公钥。
+    pub own_pubkey: Option<String>,
+    /// 对端公钥。
+    pub peer: String,
+    /// 配对 id。
+    pub id: Option<String>,
+    /// 双方一致的 6 位短码。
+    pub code: Option<String>,
+    /// 面板提示（确认后密文保存路径等）。
+    pub message: String,
+}
+
 /// TUI 应用状态。
 pub struct App {
     /// daemon socket 展示串。
@@ -40,6 +67,10 @@ pub struct App {
     pub needs_attention: bool,
     /// 输入缓冲。
     pub input: String,
+    /// 输入行目标（会话 / 配对）。
+    pub input_target: InputTarget,
+    /// 配对面板（`p` 打开）。
+    pub pairing: Option<PairingPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -60,6 +91,8 @@ impl App {
             input_mode: false,
             needs_attention: false,
             input: String::new(),
+            input_target: InputTarget::Session,
+            pairing: None,
             running: true,
         }
     }
@@ -150,10 +183,56 @@ impl App {
         }
     }
 
-    /// 进入输入模式。
+    /// 进入输入模式（默认目标为会话）。
     pub fn begin_input(&mut self) {
+        self.input_target = InputTarget::Session;
         self.input_mode = true;
         self.input.clear();
+    }
+
+    /// 进入配对输入模式（输入对端公钥）。
+    pub fn begin_pairing_input(&mut self) {
+        self.input_target = InputTarget::PairingPeer;
+        self.input_mode = true;
+        self.input.clear();
+    }
+
+    /// 进入配对密文导入模式（输入文件路径）。
+    pub fn begin_pairing_sealed_input(&mut self) {
+        self.input_target = InputTarget::PairingSealed;
+        self.input_mode = true;
+        self.input.clear();
+    }
+
+    /// 打开配对面板。
+    pub fn open_pairing(&mut self, own_pubkey: Option<String>) {
+        self.pairing = Some(PairingPanel {
+            own_pubkey,
+            message: "i 输入对端公钥发起配对 · c 确认 · o 导入密文 · Esc 关闭".into(),
+            ..PairingPanel::default()
+        });
+    }
+
+    /// 关闭配对面板。
+    pub fn close_pairing(&mut self) {
+        self.pairing = None;
+        self.input_mode = false;
+    }
+
+    /// 记录配对发起结果。
+    pub fn pairing_initiated(&mut self, id: String, code: String) {
+        if let Some(panel) = &mut self.pairing {
+            panel.id = Some(id);
+            panel.code = Some(code);
+            panel.message = "核对短码后按 c 确认".into();
+        }
+    }
+
+    /// 记录配对确认结果（密文保存路径）。
+    pub fn pairing_confirmed(&mut self, path: String) {
+        if let Some(panel) = &mut self.pairing {
+            panel.message = format!("已确认，密文已保存: {path}");
+        }
     }
 
     /// 退出输入模式（丢弃缓冲）。
@@ -281,10 +360,34 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output = Paragraph::new(Text::from(self.output_text()))
-            .block(Block::default().borders(Borders::ALL).title("Output"))
-            .wrap(Wrap { trim: false });
-        frame.render_widget(output, body[1]);
+        let output_body = if let Some(panel) = &self.pairing {
+            let mut lines = vec![
+                Line::from(format!(
+                    "本机公钥: {}",
+                    panel.own_pubkey.as_deref().unwrap_or("(未知)")
+                )),
+                Line::from(String::new()),
+            ];
+            if let Some(id) = &panel.id {
+                lines.push(Line::from(format!("配对 id: {id}")));
+            }
+            if let Some(code) = &panel.code {
+                lines.push(Line::from(format!("短码 SAS: {code}")));
+            }
+            if !panel.peer.is_empty() {
+                lines.push(Line::from(format!("对端公钥: {}", panel.peer)));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.message.clone()));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("设备配对"))
+                .wrap(Wrap { trim: false })
+        } else {
+            Paragraph::new(Text::from(self.output_text()))
+                .block(Block::default().borders(Borders::ALL).title("Output"))
+                .wrap(Wrap { trim: false })
+        };
+        frame.render_widget(output_body, body[1]);
 
         let footer = if self.input_mode {
             format!("> {}_", self.input)
@@ -574,6 +677,25 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn pairing_panel_renders_pubkey_and_sas() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_pairing(Some("aabbccdd".into()));
+        app.begin_pairing_input();
+        for ch in "peer-key".chars() {
+            app.push_char(ch);
+        }
+        assert_eq!(app.take_input(), "peer-key");
+        assert_eq!(app.input_target, InputTarget::PairingPeer);
+        app.pairing_initiated("p1".into(), "123456".into());
+        let lines = app.snapshot_lines(100, 30).expect("snapshot");
+        let joined = lines.join("\n");
+        assert!(joined.contains("aabbccdd"), "应显示本机公钥:\n{joined}");
+        assert!(joined.contains("123456"), "应显示 SAS:\n{joined}");
+        assert!(joined.contains("P1") || joined.contains("p1"));
+        assert!(joined.replace(' ', "").contains("设备配对"));
     }
 
     #[test]

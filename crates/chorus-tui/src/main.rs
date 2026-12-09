@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::{App, encode_key};
+use app::{App, InputTarget, encode_key};
 use std::sync::mpsc::Receiver;
 
 fn main() {
@@ -26,6 +26,7 @@ fn main() {
     let mut demo = false;
     let mut session_arg: Option<String> = None;
     let mut wait_ms: u64 = 800;
+    let mut pairing_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -38,6 +39,7 @@ fn main() {
             "--demo" => demo = true,
             "--session" => session_arg = args.next(),
             "--token" => token = args.next(),
+            "--pairing" => pairing_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -48,13 +50,22 @@ fn main() {
         }
     }
 
-    if let Err(err) = run(socket, tcp, token, snapshot, demo, session_arg, wait_ms) {
+    if let Err(err) = run(RunOptions {
+        socket,
+        tcp,
+        token,
+        snapshot,
+        demo,
+        session_arg,
+        wait_ms,
+        pairing_panel,
+    }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
     }
 }
 
-fn run(
+struct RunOptions {
     socket: Option<PathBuf>,
     tcp: Option<String>,
     token: Option<String>,
@@ -62,7 +73,20 @@ fn run(
     demo: bool,
     session_arg: Option<String>,
     wait_ms: u64,
-) -> std::io::Result<()> {
+    pairing_panel: bool,
+}
+
+fn run(options: RunOptions) -> std::io::Result<()> {
+    let RunOptions {
+        socket,
+        tcp,
+        token,
+        snapshot,
+        demo,
+        session_arg,
+        wait_ms,
+        pairing_panel,
+    } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
         (None, Some(path)) => path.display().to_string(),
@@ -109,6 +133,15 @@ fn run(
 
     let Some(index) = selected else {
         if snapshot {
+            if pairing_panel {
+                let mut app = App::new(target, sessions, 0);
+                let pubkey = client.device_pubkey().ok();
+                app.open_pairing(pubkey);
+                for line in app.snapshot_lines(100, 30)? {
+                    println!("{line}");
+                }
+                return Ok(());
+            }
             println!("no sessions");
             return Ok(());
         }
@@ -131,6 +164,10 @@ fn run(
                 }
                 Err(_) => continue,
             }
+        }
+        if pairing_panel {
+            let pubkey = client.device_pubkey().ok();
+            app.open_pairing(pubkey);
         }
         let lines = app.snapshot_lines(100, 30)?;
         let mut stdout = std::io::stdout();
@@ -233,20 +270,90 @@ fn run_interactive(
                     // 输入模式优先：所有按键都进入输入缓冲
                     KeyCode::Esc if app.input_mode => app.cancel_input(),
                     KeyCode::Enter if app.input_mode => {
+                        let target = app.input_target;
                         let line = app.take_input();
-                        if let Some(id) = app.active.clone() {
-                            let payload = format!("{line}\n");
-                            match client.input(&id, &payload) {
-                                Ok(()) => {
-                                    app.status = format!("已发送: {line}");
-                                    app.clear_attention();
+                        match target {
+                            InputTarget::Session => {
+                                if let Some(id) = app.active.clone() {
+                                    let payload = format!("{line}\n");
+                                    match client.input(&id, &payload) {
+                                        Ok(()) => {
+                                            app.status = format!("已发送: {line}");
+                                            app.clear_attention();
+                                        }
+                                        Err(err) => app.status = format!("发送失败: {err}"),
+                                    }
                                 }
-                                Err(err) => app.status = format!("发送失败: {err}"),
+                            }
+                            InputTarget::PairingPeer => match client.pair_initiate(&line) {
+                                Ok((id, code)) => {
+                                    if let Some(panel) = &mut app.pairing {
+                                        panel.peer = line.clone();
+                                    }
+                                    app.pairing_initiated(id, code);
+                                    app.status = "配对已发起，请核对短码后按 c 确认".into();
+                                }
+                                Err(err) => app.status = format!("发起配对失败: {err}"),
+                            },
+                            InputTarget::PairingSealed => {
+                                let path = line.clone();
+                                match std::fs::read_to_string(&path) {
+                                    Ok(sealed) => {
+                                        let id = app
+                                            .pairing
+                                            .as_ref()
+                                            .and_then(|p| p.id.clone())
+                                            .unwrap_or_default();
+                                        match client.pair_complete(&id, sealed.trim()) {
+                                            Ok(imported) => {
+                                                app.status =
+                                                    format!("配对完成，导入 {imported} 条凭据");
+                                                app.close_pairing();
+                                            }
+                                            Err(err) => app.status = format!("导入失败: {err}"),
+                                        }
+                                    }
+                                    Err(err) => app.status = format!("读取密文文件失败: {err}"),
+                                }
                             }
                         }
                     }
                     KeyCode::Backspace if app.input_mode => app.backspace(),
                     KeyCode::Char(ch) if app.input_mode => app.push_char(ch),
+                    // 配对面板（非输入模式）
+                    KeyCode::Char('p') => {
+                        if app.pairing.is_some() {
+                            app.close_pairing();
+                            app.status = "已关闭配对面板".into();
+                        } else {
+                            match client.device_pubkey() {
+                                Ok(pubkey) => app.open_pairing(Some(pubkey)),
+                                Err(err) => {
+                                    app.open_pairing(None);
+                                    app.status = format!("读取设备公钥失败: {err}");
+                                }
+                            }
+                        }
+                    }
+                    KeyCode::Char('i') if app.pairing.is_some() => app.begin_pairing_input(),
+                    KeyCode::Char('c') if app.pairing.is_some() => {
+                        if let Some(id) = app.pairing.as_ref().and_then(|p| p.id.clone()) {
+                            match client.pair_confirm(&id) {
+                                Ok(sealed) => {
+                                    let path = format!("/tmp/chorus-pairing-{id}.sealed");
+                                    if let Err(err) = std::fs::write(&path, &sealed) {
+                                        app.status = format!("保存密文失败: {err}");
+                                    } else {
+                                        app.pairing_confirmed(path.clone());
+                                        app.status = format!("已确认，密文已保存: {path}");
+                                    }
+                                }
+                                Err(err) => app.status = format!("确认失败: {err}"),
+                            }
+                        }
+                    }
+                    KeyCode::Char('o') if app.pairing.is_some() => app.begin_pairing_sealed_input(),
+                    KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
                     KeyCode::Char('i') => app.begin_input(),
