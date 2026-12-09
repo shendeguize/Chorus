@@ -114,6 +114,20 @@ impl DaemonClient {
         Ok(token)
     }
 
+    /// 列出已注册设备（id 为 token 摘要前缀）。
+    pub fn devices(&mut self) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"devices"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["devices"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// 按 id 前缀吊销设备，返回剩余设备数。
+    pub fn revoke_device(&mut self, id: &str) -> std::io::Result<u64> {
+        let reply = self.call(json!({"cmd":"device-revoke","id":id}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["remaining"].as_u64().unwrap_or(0))
+    }
+
     /// 列出已装配插件。
     pub fn plugins(&mut self) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"plugins"}))?;
