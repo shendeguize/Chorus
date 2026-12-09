@@ -92,7 +92,11 @@ async function evaluate(expression) {
 async function waitFor(expression, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(expression)) return true;
+    try {
+      if (await evaluate(expression)) return true;
+    } catch {
+      // 页面尚未就绪/元素缺失：继续等待
+    }
     await sleep(150);
   }
   return false;
@@ -156,6 +160,23 @@ if (!(await waitFor(`(document.getElementById('vault-list')?.textContent || '').
 console.log(`CDP-PASS pairing sas=${sas} sealed_for_peer_len=${sealedForPeer.length} imported=${expectedName}`);
 cleanup();
 process.exit(0);
+}
+
+if (mode === "dom") {
+  // 通用：等待页面中任意 JS 条件为真（用于验证 WASM/复杂页面渲染）
+  const expression = arg2;
+  if (!expression) {
+    console.error("dom 模式需要 <expression>");
+    process.exit(2);
+  }
+  if (!(await waitFor(expression, 25000))) {
+    console.error("CDP: 条件超时: " + expression);
+    process.exit(1);
+  }
+  const value = await evaluate(expression);
+  console.log("CDP-PASS dom value=" + JSON.stringify(value));
+  cleanup();
+  process.exit(0);
 }
 
 if (mode === "session") {

@@ -92,6 +92,8 @@ if [ "$with_spikes" = 1 ]; then
   done
   echo "==> spike s6-wasm-client"
   ( cd spikes/m0/s6-wasm-client && ./run.sh | tail -2 )
+  echo "==> spike s7-wasm-web"
+  ( cd spikes/m0/s7-wasm-web && ./run.sh | tail -1 )
 fi
 
 echo "==> ok"
