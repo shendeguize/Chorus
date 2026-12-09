@@ -14,12 +14,22 @@ use crate::plugins::PluginManager;
 
 /// 处理一个 HTTP 连接：`/` 返回页面，其余 404。
 pub fn handle_http(mut stream: TcpStream, ws_url: String) {
-    let mut buf = [0u8; 4096];
-    let read = match stream.read(&mut buf) {
-        Ok(n) => n,
-        Err(_) => return,
-    };
-    let request = String::from_utf8_lossy(&buf[..read]);
+    // 读满 HTTP 请求头（可能分片到达），避免带着未读字节关闭连接导致 RST
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                request.extend_from_slice(&chunk[..n]);
+                if request.windows(4).any(|w| w == b"\r\n\r\n") || request.len() > 16 * 1024 {
+                    break;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    let request = String::from_utf8_lossy(&request);
     let path = request
         .lines()
         .next()
