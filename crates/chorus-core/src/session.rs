@@ -73,6 +73,8 @@ struct Session {
     exit_cv: Condvar,
     /// PTY 读取线程是否已排空并结束（退出收尾压缩前要等它）。
     reader_done: std::sync::atomic::AtomicBool,
+    /// 是否已有未处理的审批请求（避免同一提示重复发事件）。
+    approval_pending: std::sync::atomic::AtomicBool,
 }
 
 /// 会话快照：用于「日志压缩后」的 UI 恢复（元信息 + 最近输出）。
@@ -302,6 +304,7 @@ impl SessionManager {
             exit: Mutex::new(None),
             exit_cv: Condvar::new(),
             reader_done: std::sync::atomic::AtomicBool::new(false),
+            approval_pending: std::sync::atomic::AtomicBool::new(false),
         });
 
         emit(
@@ -336,6 +339,7 @@ impl SessionManager {
         let keep_bytes = self.keep_bytes;
         std::thread::spawn(move || {
             let mut chunks: u64 = 0;
+            let mut detected_tail = String::new();
             loop {
                 let chunk = match output.recv_timeout(Duration::from_millis(200)) {
                     Ok(chunk) => chunk,
@@ -366,7 +370,39 @@ impl SessionManager {
                             .store(true, std::sync::atomic::Ordering::SeqCst);
                         return;
                     }
+                    detected_tail.push_str(&String::from_utf8_lossy(slice));
+                    if detected_tail.len() > 4 * 1024 {
+                        let cut = detected_tail.len() - 4 * 1024;
+                        detected_tail.drain(..cut);
+                    }
                     chunks += 1;
+                }
+                // 通用审批/信任提示探测：扫描最近 4 KiB 尾部（开销恒定），
+                // 命中后只发一次 ApprovalRequested（直到被 resolve）
+                if !reader_session
+                    .approval_pending
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    && let Some(reason) = detect_approval_hint(&detected_tail)
+                {
+                    reader_session
+                        .approval_pending
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                    if emit(
+                        &reader_log,
+                        &reader_session,
+                        Event::ApprovalRequested {
+                            session: reader_session.id.clone(),
+                            reason,
+                        },
+                        true,
+                    )
+                    .is_err()
+                    {
+                        reader_session
+                            .reader_done
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                        return;
+                    }
                 }
                 // 每 32 个分片检查一次日志体积，超阈值就压缩（保留尾部）
                 // 分片大小取决于 PTY 读取，256 在高吞吐短会话里可能一次都不触发
@@ -525,6 +561,9 @@ impl SessionManager {
         approved: bool,
     ) -> Result<EventRecord, CoreError> {
         let session = self.get(id)?;
+        session
+            .approval_pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         emit(
             &self.log,
             &session,
@@ -706,6 +745,25 @@ fn now_ms() -> u64 {
 
 /// 追加事件并广播；`durable=true` 时先 flush+fsync 再广播，
 /// 保证订阅者收到的事件（如 SessionExited）已经落盘。
+/// 通用审批/信任提示探测（大小写不敏感，去空白）。
+fn detect_approval_hint(text: &str) -> Option<String> {
+    let lowered: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let patterns: [(&str, &str); 4] = [
+        ("doyoutrustthefiles", "agent 询问是否信任目录"),
+        ("trustthisfolder", "agent 询问是否信任目录"),
+        ("requiresapproval", "agent 请求审批"),
+        ("需要审批", "agent 请求审批"),
+    ];
+    patterns
+        .iter()
+        .find(|(needle, _)| lowered.contains(needle))
+        .map(|(_, reason)| (*reason).to_string())
+}
+
 fn emit(
     log: &EventLog,
     session: &Session,

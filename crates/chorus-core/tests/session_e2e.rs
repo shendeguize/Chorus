@@ -275,14 +275,22 @@ fn default_limits_bound_log_size_for_high_throughput_session() {
     let spec = PtySpawn::new("sh", ["-c", "yes bound-marker | head -c 5000000"]);
     let id = mgr.create(spec, "shell", "/tmp").expect("create");
     mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
-    std::thread::sleep(Duration::from_millis(300));
-    let size = mgr.log().file_size(&id).expect("size");
-    let truncated = mgr
-        .log()
-        .replay(&id, 0)
-        .expect("replay")
-        .iter()
-        .any(|r| matches!(r.event, Event::LogTruncated { .. }));
+    // 退出后的压缩是异步收尾：轮询等待（最多 10s）
+    let mut truncated = false;
+    let mut size = 0;
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(100));
+        size = mgr.log().file_size(&id).expect("size");
+        truncated = mgr
+            .log()
+            .replay(&id, 0)
+            .expect("replay")
+            .iter()
+            .any(|r| matches!(r.event, Event::LogTruncated { .. }));
+        if truncated {
+            break;
+        }
+    }
     assert!(truncated, "应发生压缩");
     assert!(size < 2 * 1024 * 1024, "压缩后日志应 <2MiB，实际 {size}");
     std::fs::remove_dir_all(dir).ok();
@@ -429,5 +437,56 @@ fn tool_call_and_approval_events_are_recorded() {
             .iter()
             .any(|r| matches!(&r.event, Event::ApprovalResolved { approved: true, .. }))
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn trust_prompt_emits_single_approval_request() {
+    let dir = tmp_dir("approval-watch");
+    let manager = SessionManager::new(&dir).expect("manager");
+    let id = manager
+        .create(
+            PtySpawn::new(
+                "sh",
+                [
+                    "-c",
+                    "printf 'Do you trust the files in this folder?\n'; sleep 0.4; \
+                     printf 'Do you trust the files in this folder?\n'; sleep 30",
+                ],
+            ),
+            "claude-code",
+            "/tmp",
+        )
+        .expect("create");
+    let mut requests = Vec::new();
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        requests = manager
+            .log()
+            .replay(&id, 0)
+            .expect("replay")
+            .into_iter()
+            .filter(|r| matches!(r.event, Event::ApprovalRequested { .. }))
+            .collect();
+        if !requests.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        requests.len(),
+        1,
+        "同一提示只应产生一次审批请求: {requests:?}"
+    );
+    // 处理后可再次触发
+    manager.emit_approval_resolved(&id, true).expect("resolve");
+    std::thread::sleep(Duration::from_millis(800));
+    let total = manager
+        .log()
+        .replay(&id, 0)
+        .expect("replay2")
+        .iter()
+        .filter(|r| matches!(r.event, Event::ApprovalRequested { .. }))
+        .count();
+    assert_eq!(total, 2, "resolve 之后再次出现提示应重新发审批请求");
     std::fs::remove_dir_all(dir).ok();
 }
