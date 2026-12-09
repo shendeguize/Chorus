@@ -170,6 +170,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - TUI 中断会话：列表标记 `interrupted`，`r` 一键恢复并切换到新会话
 - Web 中断会话：会话行显示「interrupted（点击恢复）」，点击恢复并订阅新会话
 - WASM 中断会话：会话列表 interrupted 行带「恢复」按钮，恢复后自动订阅新会话
+- 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 三壳 resize：TUI（终端尺寸）、Web（输出区域）、WASM（窗口）自动同步远端 PTY，并展示 SessionResized 尺寸

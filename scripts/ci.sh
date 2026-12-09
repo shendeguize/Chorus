@@ -116,6 +116,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-wasm-resume.sh
   echo "==> e2e: wasm resize"
   ./scripts/e2e-wasm-resize.sh
+  echo "==> e2e: wasm approval"
+  ./scripts/e2e-wasm-approval.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then

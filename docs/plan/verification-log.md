@@ -952,6 +952,18 @@
   - `e2e-real-agent`、`e2e-claude-trust`（含自动探测断言）、`e2e-tui-claude`、`e2e-tui-claude-drive`
 - 结论：审批自动探测在**真实 agent 输出**上成立，而不仅是合成文本
 
+## V-2026-12-10-93 · WASM 壳审批入口
+
+- wasm：解析 `ApprovalRequested/ApprovalResolved`（二进制帧 + JSON 回放）维护审批文本，
+  导出 `approval_text_*` 与 `approval_resolve(approved)`
+- 页面：出现审批时显示「需审批: …」+ 批准/拒绝按钮，提交后清空
+- 验证 `./scripts/e2e-wasm-approval.sh`：
+  ```
+  CDP-PASS script result="step-approval-visible,step-approve"
+  ```
+  会话打印信任提示 → daemon 自动探测 → WASM 页面展示 → 点击批准 → 事件流记录 ApprovalResolved
+- 结论：审批入口在 TUI/Web/WASM 三壳齐全
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
