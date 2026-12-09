@@ -110,7 +110,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 ## 7.6 已完成收敛（M0 → M1）
 
 - `chorus-proto`：Event + 帧编解码 + 5 个单测（来自 S4）
-- `chorus-host`：PtySession + 进程树终止 + 7 个测试（含 Windows Job Object 运行时测试）
+- `chorus-host`：PtySession + 进程树终止 + 7 个测试（含 Windows Job Object 运行时测试）；
+  `openpty` 资源紧张时 3 次重试（并发压测复现后修复）
 - 跨目标编译：macOS x86_64 / Linux x86_64+aarch64 / Windows msvc 全部通过
 - `chorus-core`：`EventLog`（分段 CBOR 日志、截断容忍、断点续传）+ `SessionManager`（真实 PTY → 事件 → 多订阅者、冷会话回放、进程树回收）
 - `chorus-daemon`：Unix socket + NDJSON 控制面（create/subscribe/input/resize/kill/list/resume），

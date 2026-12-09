@@ -874,6 +874,17 @@
   ```
 - 结论：崩溃场景的数据丢失窗口从「任意久」收敛到 ≤50ms，且三壳状态一致
 
+## V-2026-12-10-87 · 测试稳定性：定位并修复并发下的偶发失败
+
+- 复现方法：新增 `scripts/stress-tests.sh N`（并发跑 N 份 `cargo test --workspace --no-fail-fast`）
+- 定位到两类问题：
+  1. `chorus-host` 的 `openpty` 在系统资源紧张时偶发失败（`failed to openpty`），导致 spawn 类测试 panic
+     → `PtySession::spawn` 对 `openpty` 做 3 次、50ms 间隔重试（真实运行中也有价值）
+  2. `session_e2e::restart_marks_interrupted_and_resume_works` 的「模拟崩溃」用了 drop，
+     子进程退出事件与后续打开日志存在竞态 → 改用 `mem::forget(manager)` 模拟 SIGKILL（不产生 SessionExited）
+- 验证：`./scripts/stress-tests.sh 3` → 3 轮并发全部 ok（修复前 3 轮中有 2 轮失败）
+- 结论：并发/负载下的偶发失败已收敛；压力脚本保留为可选工具
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
