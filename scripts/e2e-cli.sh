@@ -33,6 +33,9 @@ grep -q "code=3" "$tmp/tail.err" || { echo "tail 未报告退出码: $(cat "$tmp
 # JSON 输出
 cli --json list | grep -q '"agent"' || { echo "list --json 格式不对"; exit 1; }
 
+# info 命令
+cli info | grep -q "version=" || { echo "info 输出异常"; exit 1; }
+
 # 插件与设备命令可用（空列表也应成功）
 cli plugins >/dev/null
 cli devices >/dev/null

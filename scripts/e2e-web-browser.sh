@@ -35,7 +35,8 @@ for attempt in 1 2 3; do
     --virtual-time-budget=12000 --window-size=1280,800 \
     --screenshot="$tmp/web.png" \
     --dump-dom "http://${http_addr}/?token=web-token&demo=1" >"$tmp/dom.html" 2>/dev/null || true
-  if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html"; then
+  if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html" \
+     && grep -q "proto=" "$tmp/dom.html"; then
     ok=1
     break
   fi
