@@ -18,6 +18,16 @@ tmp="$(mktemp -d /tmp/chorus-e2e-browser.XXXXXX)"
 cleanup() { { kill "${daemon_pid:-0}"; wait "${daemon_pid:-0}"; } 2>/dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
+mkdir -p "$tmp/data/plugins/acme.net"
+cat >"$tmp/data/plugins/acme.net/manifest.json" <<'PLUGIN'
+{"id":"acme.net","name":"Acme Net","version":"0.1.0","kind":"wasm","capabilities":[{"type":"net","hosts":["api.acme.dev"]}]}
+PLUGIN
+cat >"$tmp/data/plugins/acme.net/plugin.wasm" <<'WAT'
+(module
+  (import "chorus:net" "fetch" (func $fetch (param i32) (result i32)))
+  (func (export "run") (result i32) (call $fetch (i32.const 0))))
+WAT
+
 ./target/debug/chorus-daemon --http 127.0.0.1:0 --ws 127.0.0.1:0 --token web-token \
   --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
@@ -36,7 +46,7 @@ for attempt in 1 2 3; do
     --screenshot="$tmp/web.png" \
     --dump-dom "http://${http_addr}/?token=web-token&demo=1" >"$tmp/dom.html" 2>/dev/null || true
   if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html" \
-     && grep -q "proto=" "$tmp/dom.html"; then
+     && grep -q "proto=" "$tmp/dom.html" && grep -q "acme.net" "$tmp/dom.html"; then
     ok=1
     break
   fi
