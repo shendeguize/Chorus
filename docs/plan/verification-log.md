@@ -796,6 +796,25 @@
 
 结论：文档口径与实际实现/验证对齐，后续新增能力需同步更新本节引用的事实数字。
 
+## V-2026-12-10-82 · 文档事实自动校验（纳入 CI）
+
+- 新 `scripts/check-docs.sh`：把 README / 方案清单声明的数字与仓库实际状态比对
+  - 测试数：`cargo test --workspace -- --list` 计数 vs README「93 个测试」
+  - E2E 组数：`scripts/ci.sh` 中 `./scripts/e2e-*.sh` 调用数 vs README「27 组 E2E」
+  - ADR：README 范围（0001–0021）与实际末位、方案清单「21 项决策」与实际文件数
+  - WASM 体积：`www/chorus_wasm.wasm` 实际字节 < build.sh 阈值（280 KB）
+- 已接入 `scripts/ci.sh`（在 cross-target 之前执行），口径漂移会直接让 CI 失败
+- 首次运行结果：
+  ```
+  ok   单元/集成测试数: 文档=93 实际=93
+  ok   E2E 组数: 文档=27 实际=27
+  ok   ADR 范围末位: 文档=0021 实际=0021
+  ok   ADR 决策数: 文档=21 实际=21
+  ok   wasm 体积: 248358 < 280000
+  check-docs OK
+  ```
+- 结论：文档不再靠人工记忆维护，新增/删除测试或 E2E 时 CI 会提示同步
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
