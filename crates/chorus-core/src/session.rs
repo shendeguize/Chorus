@@ -194,23 +194,27 @@ impl SessionManager {
                 if chunk.is_empty() {
                     continue;
                 }
-                let data = ByteBuf::from(chunk);
-                if emit(
-                    &reader_log,
-                    &reader_session,
-                    Event::PtyChunk {
-                        seq: 0, // 由 emit 用真实序号重写
-                        data,
-                    },
-                    false,
-                )
-                .is_err()
-                {
-                    break;
+                // 把 PTY 大块输出切成 ≤32 KiB 的事件：避免单条事件过大导致
+                // 压缩无法生效（keep_bytes 小于单块时日志仍会很大），也便于断点续传粒度。
+                for slice in chunk.chunks(32 * 1024) {
+                    if emit(
+                        &reader_log,
+                        &reader_session,
+                        Event::PtyChunk {
+                            seq: 0, // 由 emit 用真实序号重写
+                            data: ByteBuf::from(slice.to_vec()),
+                        },
+                        false,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    chunks += 1;
                 }
-                chunks += 1;
-                // 每 256 个分片检查一次日志体积，超阈值就压缩（保留尾部）
-                if chunks % 256 == 0
+                // 每 32 个分片检查一次日志体积，超阈值就压缩（保留尾部）
+                // 分片大小取决于 PTY 读取，256 在高吞吐短会话里可能一次都不触发
+                if chunks % 32 == 0
                     && let Ok(size) = reader_log.file_size(&reader_session.id)
                     && size > compact_at
                 {
@@ -222,6 +226,8 @@ impl SessionManager {
         // 监控进程退出 → SessionExited 事件
         let monitor_session = Arc::clone(&session);
         let monitor_log = Arc::clone(&self.log);
+        let monitor_compact_at = self.compact_at_bytes;
+        let monitor_keep_bytes = self.keep_bytes;
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(30));
@@ -237,6 +243,14 @@ impl SessionManager {
                     }
                 };
                 if let Some(code) = exited {
+                    // 退出前补一次压缩检查：高吞吐短会话可能在最后一个分片检查后才超阈值
+                    if monitor_log
+                        .file_size(&monitor_session.id)
+                        .map(|size| size > monitor_compact_at)
+                        .unwrap_or(false)
+                    {
+                        let _ = monitor_log.compact(&monitor_session.id, monitor_keep_bytes);
+                    }
                     let _ = emit(
                         &monitor_log,
                         &monitor_session,
