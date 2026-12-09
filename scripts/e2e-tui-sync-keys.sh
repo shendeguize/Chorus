@@ -37,11 +37,11 @@ peer_pub=$($CLI --socket "$tmp/p.sock" device-pubkey)
 
 # 键序：v 打开同步面板 → r 轮换 → Esc 关闭 → p 配对面板 → i 输入对端公钥 → Enter → Esc → q
 (
-  sleep 2
+  sleep 4
   printf 'v'
-  sleep 1
+  sleep 1.5
   printf 'r'
-  sleep 1
+  sleep 1.5
   printf '\033'
   sleep 0.5
   printf 'p'

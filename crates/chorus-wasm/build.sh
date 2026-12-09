@@ -5,7 +5,7 @@ set -euo pipefail
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/../.."
 OUT=crates/chorus-wasm/www/chorus_wasm.wasm
-LIMIT=${WASM_SIZE_LIMIT:-280000}
+LIMIT=${WASM_SIZE_LIMIT:-300000}
 
 rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
 

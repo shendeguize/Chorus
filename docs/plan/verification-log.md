@@ -885,6 +885,22 @@
 - 验证：`./scripts/stress-tests.sh 3` → 3 轮并发全部 ok（修复前 3 轮中有 2 轮失败）
 - 结论：并发/负载下的偶发失败已收敛；压力脚本保留为可选工具
 
+## V-2026-12-10-88 · resize 事件语义与快照尺寸
+
+- 协议新增 `Event::SessionResized { session, rows, cols }`（增量变体）
+- core：`resize` 在调整 PTY 后写 `SessionResized` 事件；`snapshot` 返回 `rows/cols`（取最近一次 resize，默认 24×80）
+- daemon：`snapshot` JSON 增加 `rows/cols`
+- TUI：启动时按本端终端尺寸对齐远端 PTY；`TermEvent::Resize` 同步发 `resize`；应用 `SessionResized` 时调整仿真器尺寸
+- CLI：新增 `resize <id> <rows> <cols>`
+- 验证：
+  - core：`resize_is_emitted_and_reflected_in_snapshot`（事件 + snapshot 尺寸）
+  - TUI：`resize_event_updates_emulator_size`（仿真器尺寸随事件变化）
+  - 脚本：`./scripts/e2e-resize.sh` —— 会话内 `stty size` 看到 `30 100`，snapshot `rows=30/cols=100`
+- **同轮发现并修复的回归**：新增 Resize 处理后事件循环先 `read` 再匹配，非 Resize 事件会被丢弃，
+  导致所有按键首次丢失（TUI 交互 E2E 立刻暴露）——改为「读取一次事件后分派」
+- 结论：尺寸变化从 PTY 到事件流、快照与三端仿真器语义一致；按键事件分发无丢失
+- 附注：wasm 产物随会话列表/同步面板等功能增长到 270 KB，体积门禁从 280 KB 调整为 300 KB（保留余量）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

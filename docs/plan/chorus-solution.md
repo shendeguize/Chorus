@@ -64,8 +64,8 @@ Cargo workspace：`chorus-core`、`chorus-proto`、`chorus-daemon`、`chorus-hos
 
 ## 5. 关键设计
 
-- **事件**：`session.created / agent.spawned / pty.chunk / tool.call / approval.requested / file.changed /
-  session.exited`；CBOR；每 500 事件或 60 s 快照；`last_event_id` 续传。
+- **事件**：`session.created / agent.spawned / pty.chunk / session.resized / tool.call / approval.requested /
+  file.changed / session.exited / session.interrupted`；CBOR；每 500 事件或 60 s 快照；`last_event_id` 续传。
 - **多机**：Host 以 mTLS + host token 注册；server 只存事件索引、Host 元数据、凭据密文；会话不迁移，只重建。
 - **Agent 接入**：适配器契约 `spawn/parse/probe/health`；P0 五个 CLI，P1 扩至 10+ 并接 ACP。
 - **模型/订阅**：注册表 + Keychain + 运行时注入；用量解析 + 本机回环只读网关做预算熔断。
@@ -143,7 +143,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Web 多会话 UI（输出缓存/退出状态/2s 刷新/localStorage token）+ daemon `info`（版本/协议/计数）
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
 - WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
-  （产物 ~248 KB，CI 有 280 KB 体积阈值）
+  （产物 ~270 KB，CI 有 300 KB 体积阈值）
   **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示 +
   配对/凭据面板 + 插件面板 + 同步状态面板**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）
