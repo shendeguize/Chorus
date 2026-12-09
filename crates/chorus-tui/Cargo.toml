@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 chorus-client = { path = "../chorus-client" }
 chorus-proto = { path = "../chorus-proto" }
+chorus-plugins-official = { path = "../chorus-plugins-official" }
 ratatui.workspace = true
 crossterm.workspace = true
 

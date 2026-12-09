@@ -1,6 +1,7 @@
 //! TUI 状态与渲染（与终端后端解耦，便于用 `TestBackend` 做快照测试）。
 
 use chorus_client::{DaemonClient, SessionRow};
+use chorus_plugins_official::agents::{AgentAdapter, ClaudeCode};
 use chorus_proto::{Event, EventRecord};
 use ratatui::{
     Frame,
@@ -27,6 +28,10 @@ pub struct App {
     pub output: Vec<u8>,
     /// 状态栏消息。
     pub status: String,
+    /// 是否处于输入模式。
+    pub input_mode: bool,
+    /// 输入缓冲。
+    pub input: String,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -41,7 +46,9 @@ impl App {
             selected,
             active,
             output: Vec::new(),
-            status: "q 退出 · n 新建演示会话 · s 发送 ping · j/k 切换".into(),
+            status: "q 退出 · i 输入 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
+            input_mode: false,
+            input: String::new(),
             running: true,
         }
     }
@@ -86,6 +93,57 @@ impl App {
             self.selected = (self.selected + self.sessions.len() - 1) % self.sessions.len();
             self.active = self.sessions.get(self.selected).map(|s| s.id.clone());
         }
+    }
+
+    /// 进入输入模式。
+    pub fn begin_input(&mut self) {
+        self.input_mode = true;
+        self.input.clear();
+    }
+
+    /// 退出输入模式（丢弃缓冲）。
+    pub fn cancel_input(&mut self) {
+        self.input_mode = false;
+        self.input.clear();
+    }
+
+    /// 输入一个字符。
+    pub fn push_char(&mut self, ch: char) {
+        self.input.push(ch);
+    }
+
+    /// 退格。
+    pub fn backspace(&mut self) {
+        self.input.pop();
+    }
+
+    /// 取出输入内容（进入发送流程后调用）。
+    pub fn take_input(&mut self) -> String {
+        self.input_mode = false;
+        std::mem::take(&mut self.input)
+    }
+
+    /// 通过适配器创建 Claude 会话（未安装时返回错误）。
+    pub fn create_claude(&mut self, client: &mut DaemonClient) -> std::io::Result<()> {
+        let adapter = ClaudeCode;
+        let detection = adapter.detect();
+        if !detection.installed {
+            return Err(std::io::Error::other("未检测到 claude CLI"));
+        }
+        let spec = adapter.spawn_spec("/tmp");
+        let id = client.create(&spec.program, &spec.args, adapter.id(), "/tmp")?;
+        self.sessions = client.list()?;
+        self.selected = self
+            .sessions
+            .iter()
+            .position(|s| s.id == id)
+            .unwrap_or(self.selected);
+        self.active = Some(id);
+        self.status = format!(
+            "已创建 Claude 会话（{}）",
+            detection.version.unwrap_or_default()
+        );
+        Ok(())
     }
 
     /// 通过 daemon 创建演示会话。
@@ -173,8 +231,13 @@ impl App {
             .wrap(Wrap { trim: false });
         frame.render_widget(output, body[1]);
 
+        let footer = if self.input_mode {
+            format!("> {}_", self.input)
+        } else {
+            self.status.clone()
+        };
         frame.render_widget(
-            Paragraph::new(self.status.clone()).style(Style::default().bg(Color::DarkGray)),
+            Paragraph::new(footer).style(Style::default().bg(Color::DarkGray)),
             chunks[2],
         );
     }
@@ -266,6 +329,21 @@ mod tests {
         });
         assert!(!app.running);
         assert!(app.status.contains("7"), "status={}", app.status);
+    }
+
+    #[test]
+    fn input_mode_edits_and_renders() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.begin_input();
+        for ch in "ls -la".chars() {
+            app.push_char(ch);
+        }
+        app.backspace();
+        let lines = app.snapshot_lines(90, 24).expect("snapshot");
+        let joined = lines.join("\n");
+        assert!(joined.contains("> ls -l"), "输入行应渲染:\n{joined}");
+        assert_eq!(app.take_input(), "ls -l");
+        assert!(!app.input_mode);
     }
 
     #[test]

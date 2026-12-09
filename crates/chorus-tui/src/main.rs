@@ -18,14 +18,19 @@ use chorus_proto::EventRecord;
 use app::App;
 
 fn main() {
-    let mut socket = PathBuf::from("/tmp/chorus.sock");
+    let mut socket: Option<PathBuf> = Some(PathBuf::from("/tmp/chorus.sock"));
+    let mut tcp: Option<String> = None;
     let mut snapshot = false;
     let mut demo = false;
     let mut session_arg: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--socket" => socket = PathBuf::from(args.next().expect("--socket 需要参数")),
+            "--socket" => socket = Some(PathBuf::from(args.next().expect("--socket 需要参数"))),
+            "--tcp" => {
+                tcp = Some(args.next().expect("--tcp 需要参数"));
+                socket = None;
+            }
             "--snapshot" => snapshot = true,
             "--demo" => demo = true,
             "--session" => session_arg = args.next(),
@@ -36,19 +41,37 @@ fn main() {
         }
     }
 
-    if let Err(err) = run(&socket, snapshot, demo, session_arg) {
+    if let Err(err) = run(socket, tcp, snapshot, demo, session_arg) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
     }
 }
 
 fn run(
-    socket: &PathBuf,
+    socket: Option<PathBuf>,
+    tcp: Option<String>,
     snapshot: bool,
     demo: bool,
     session_arg: Option<String>,
 ) -> std::io::Result<()> {
-    let mut client = DaemonClient::connect(socket)?;
+    let target = match (&tcp, &socket) {
+        (Some(addr), _) => addr.clone(),
+        (None, Some(path)) => path.display().to_string(),
+        (None, None) => return Err(std::io::Error::other("需要 --socket 或 --tcp")),
+    };
+    let mut client = match &tcp {
+        Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+        None => {
+            #[cfg(unix)]
+            {
+                DaemonClient::connect_unix(socket.as_ref().expect("socket"))?
+            }
+            #[cfg(not(unix))]
+            {
+                return Err(std::io::Error::other("非 Unix 平台请使用 --tcp"));
+            }
+        }
+    };
     client.ping()?;
 
     let mut sessions = client.list()?;
@@ -83,7 +106,7 @@ fn run(
 
     let session_id = sessions[index].id.clone();
     let (replay, rx) = client.subscribe(&session_id, 0)?;
-    let mut app = App::new(socket.display().to_string(), sessions, index);
+    let mut app = App::new(target, sessions, index);
 
     for record in &replay {
         app.apply(record);
@@ -137,10 +160,31 @@ fn run_interactive(
                 && let TermEvent::Key(key) = event::read()?
             {
                 match key.code {
+                    // 输入模式优先：所有按键都进入输入缓冲
+                    KeyCode::Esc if app.input_mode => app.cancel_input(),
+                    KeyCode::Enter if app.input_mode => {
+                        let line = app.take_input();
+                        if let Some(id) = app.active.clone() {
+                            let payload = format!("{line}\n");
+                            match client.input(&id, &payload) {
+                                Ok(()) => app.status = format!("已发送: {line}"),
+                                Err(err) => app.status = format!("发送失败: {err}"),
+                            }
+                        }
+                    }
+                    KeyCode::Backspace if app.input_mode => app.backspace(),
+                    KeyCode::Char(ch) if app.input_mode => app.push_char(ch),
+                    // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
+                    KeyCode::Char('i') => app.begin_input(),
                     KeyCode::Char('n') => {
                         if let Err(err) = app.create_demo(client) {
                             app.status = format!("create failed: {err}");
+                        }
+                    }
+                    KeyCode::Char('c') => {
+                        if let Err(err) = app.create_claude(client) {
+                            app.status = format!("Claude 会话创建失败: {err}");
                         }
                     }
                     KeyCode::Char('s') => {
