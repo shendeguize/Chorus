@@ -57,6 +57,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web.sh
   echo "==> e2e: web shell in headless chrome"
   ./scripts/e2e-web-browser.sh
+  echo "==> e2e: plugin signing"
+  ./scripts/e2e-plugin-sign.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
