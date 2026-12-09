@@ -115,6 +115,22 @@
   - `--token` 引导路径可用；Unix socket 权限收紧为 0600
 - 结论：TCP 从「裸奔」变为「配对 + token」；ADR-0015 的 MVP 切面落地
 
+## V-2026-12-10-16 · 事件日志批量落盘与崩溃恢复
+
+- 命令：`cargo test -p chorus-core`、`cargo test -p chorus-daemon --test crash_recovery`
+- 结果：
+  - 批量策略：100 条事件在 `max_pending=16` 下 flush ≤10 次（远少于 100）；`replay` 前强制 flush，保证读到完整数据；`FlushPolicy::immediate` 每条 flush
+  - 退出事件改为「先 fsync 再广播」：订阅者看到 `SessionExited` 时该事件已落盘
+  - 崩溃恢复 E2E：`kill -9` daemon（会话正在输出）→ 重启 → 冷回放前缀完整、seq 连续、半帧被丢弃
+- 结论：ADR-0009 的落盘语义闭环；崩溃最多丢尾部未 flush 的一小段，且可被容忍
+
+## V-2026-12-10-17 · Windows Job Object（编译验证）
+
+- 命令：`cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings`
+- 结果：PASS；`chorus-host` 在 Windows 目标下用 `CreateJobObjectW + KILL_ON_JOB_CLOSE + AssignProcessToJobObject` 回收进程树，终止时 `TerminateJobObject`
+- 说明：本机无法运行 Windows，仅完成类型检查与 lint；运行时行为由后续 Windows CI/真机验证
+- 结论：ADR-0020 的 Windows 分支从占位变为实现
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

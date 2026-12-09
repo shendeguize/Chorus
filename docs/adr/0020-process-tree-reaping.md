@@ -20,3 +20,10 @@ S2 实测：`portable-pty` 的 `Child::kill()` 只杀死直接子进程；`trap 
 ## 备选方案
 
 只 kill(pid)（实测会漏，弃用）；依赖 CLI 自己退出（不可控）；容器化隔离（L1 可用，但 L0 仍需要进程树回收）。
+
+## 实现进展（2026-12-10）
+
+- Unix：进程组 `SIGTERM → 宽限期 → SIGKILL`，`killpg` 回收；S2/E2E 已验证。
+- Windows：每个会话创建 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），以 pid 打开进程并
+  `AssignProcessToJobObject`；终止时 `TerminateJobObject`，Job 关闭时整棵树结束。
+  交叉编译与 clippy（windows 目标）通过，运行时待 Windows 真机/CI。

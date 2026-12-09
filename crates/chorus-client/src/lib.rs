@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
