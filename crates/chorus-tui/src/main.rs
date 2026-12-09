@@ -24,6 +24,7 @@ fn main() {
     let mut snapshot = false;
     let mut demo = false;
     let mut session_arg: Option<String> = None;
+    let mut wait_ms: u64 = 800;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -36,6 +37,9 @@ fn main() {
             "--demo" => demo = true,
             "--session" => session_arg = args.next(),
             "--token" => token = args.next(),
+            "--wait-ms" => {
+                wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
+            }
             other => {
                 eprintln!("未知参数: {other}");
                 std::process::exit(2);
@@ -43,7 +47,7 @@ fn main() {
         }
     }
 
-    if let Err(err) = run(socket, tcp, token, snapshot, demo, session_arg) {
+    if let Err(err) = run(socket, tcp, token, snapshot, demo, session_arg, wait_ms) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
     }
@@ -56,6 +60,7 @@ fn run(
     snapshot: bool,
     demo: bool,
     session_arg: Option<String>,
+    wait_ms: u64,
 ) -> std::io::Result<()> {
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -121,7 +126,7 @@ fn run(
 
     if snapshot {
         // 给实时事件一点时间（demo 会话输出在创建后立即产生）
-        let deadline = Instant::now() + Duration::from_millis(800);
+        let deadline = Instant::now() + Duration::from_millis(wait_ms);
         while Instant::now() < deadline {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(record) => app.apply(&record),

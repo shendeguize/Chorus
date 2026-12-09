@@ -65,8 +65,18 @@ impl App {
                     let cut = self.output.len() - MAX_OUTPUT;
                     self.output.drain(..cut);
                 }
-                // 交互式 agent CLI 的前置提示（信任目录 / 登录）
-                if let Some(hint) = detect_prompt_hint(&String::from_utf8_lossy(data)) {
+                // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
+                // CLI 输出常被 PTY 分片、夹带光标控制序列，因此扫描「尾部全文」而非单分片。
+                let text = self.output_text();
+                let tail: String = text
+                    .chars()
+                    .rev()
+                    .take(4000)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                if let Some(hint) = detect_prompt_hint(&tail) {
                     self.status = hint;
                     self.needs_attention = true;
                 }
@@ -88,9 +98,9 @@ impl App {
         }
     }
 
-    /// 当前输出文本（lossy）。
+    /// 当前输出文本（lossy + 去除 ANSI 控制序列，便于终端渲染与断言）。
     pub fn output_text(&self) -> String {
-        String::from_utf8_lossy(&self.output).into_owned()
+        strip_ansi(&String::from_utf8_lossy(&self.output))
     }
 
     /// 用户回话（发送输入）后清除「需要关注」状态。
@@ -289,23 +299,63 @@ impl App {
     }
 }
 
+/// 去掉 ANSI 转义序列（CSI / OSC），保留可见文本。
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if next.is_ascii_alphabetic() {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if next == '\u{7}' {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// 只保留小写字母与数字，便于跨「空格/控制序列」匹配。
+fn normalize(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 /// 识别交互式 CLI 的前置提示（中英文），返回给用户的操作提示。
+///
+/// CLI 输出常把单词拆开并插入光标移动序列，所以先 normalize 再匹配关键词。
 fn detect_prompt_hint(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    let trust = lower.contains("trust this folder")
-        || lower.contains("do you trust")
-        || lower.contains("quick safety check");
-    if trust {
-        return Some("agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into());
+    let plain = normalize(&strip_ansi(text));
+    let last_pos = |patterns: &[&str]| patterns.iter().filter_map(|p| plain.rfind(p)).max();
+    let trust = last_pos(&["trustthisfolder", "doyoutrust", "quicksafetycheck"]);
+    let login = last_pos(&["selectloginmethod", "logini", "signin", "authenticate"]);
+    // 出现多个提示时，取文本中最后出现的那个（最能代表当前屏幕）
+    match (trust, login) {
+        (Some(t), Some(l)) if l > t => {
+            Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into())
+        }
+        (Some(_), _) => Some("agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into()),
+        (None, Some(_)) => Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into()),
+        (None, None) => None,
     }
-    let login = lower.contains("log in")
-        || lower.contains("sign in")
-        || lower.contains("select login method")
-        || lower.contains("authenticate");
-    if login {
-        return Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into());
-    }
-    None
 }
 
 trait Bold {
@@ -402,6 +452,22 @@ mod tests {
         app.apply(&chunk(2, "Select login method: 1) browser"));
         assert!(app.needs_attention);
         assert!(app.status.contains("登录"), "status={}", app.status);
+    }
+
+    #[test]
+    fn detects_prompt_split_by_control_sequences() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(
+            1,
+            "Quick\u{1b}[13Gsafety\u{1b}[20Gcheck: do you\u{1b}[30Gtrust this folder?",
+        ));
+        assert!(app.needs_attention, "应识别被控制序列拆开的提示");
+        assert!(app.status.contains("信任"), "status={}", app.status);
+        // 渲染文本不应包含 ANSI 序列
+        assert!(!app.output_text().contains('\u{1b}'));
+        let lines = app.snapshot_lines(100, 30).expect("snapshot");
+        let joined = lines.join("\n");
+        assert!(joined.contains("Quick"), "joined={joined}");
     }
 
     #[test]
