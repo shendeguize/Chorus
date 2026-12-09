@@ -237,6 +237,37 @@ fn long_session_compacts_and_replays_truncation_marker() {
 }
 
 #[test]
+fn snapshot_recovers_metadata_and_recent_output_after_compaction() {
+    let dir = tmp_dir("snapshot");
+    let mgr = SessionManager::new_with_limits(&dir, 32 * 1024, 8 * 1024).expect("manager");
+    let spec = PtySpawn::new(
+        "sh",
+        [
+            "-c",
+            "i=0; while [ $i -lt 20000 ]; do printf 'line%05d-abcdefghijklmnop\\n' $i; i=$((i+1)); done",
+        ],
+    );
+    let id = mgr
+        .create(spec, "chatty", "/tmp/workspace")
+        .expect("create");
+    mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
+
+    let snap = mgr.snapshot(&id, 4096).expect("snapshot");
+    assert_eq!(snap.id, id);
+    assert_eq!(snap.agent, "chatty");
+    assert!(snap.truncated, "长会话应已压缩");
+    assert!(snap.last_seq > 0);
+    assert!(snap.tail.len() <= 4096);
+    assert!(!snap.tail.is_empty(), "应带最近输出");
+    assert!(
+        snap.tail.contains("line"),
+        "tail={:?}",
+        &snap.tail[..snap.tail.len().min(80)]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn terminate_reaps_tree_and_exits() {
     let dir = tmp_dir("terminate");
     let mgr = SessionManager::new(&dir).expect("manager");

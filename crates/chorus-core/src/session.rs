@@ -58,6 +58,27 @@ struct Session {
     exit_cv: Condvar,
 }
 
+/// 会话快照：用于「日志压缩后」的 UI 恢复（元信息 + 最近输出）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSnapshot {
+    /// 会话 id。
+    pub id: String,
+    /// agent 标识。
+    pub agent: String,
+    /// 工作区。
+    pub workspace: String,
+    /// pid。
+    pub pid: u32,
+    /// 退出码。
+    pub exit_code: Option<i32>,
+    /// 已知最后事件序号。
+    pub last_seq: u64,
+    /// 日志是否已压缩（历史不完整）。
+    pub truncated: bool,
+    /// 最近输出（lossy，最多 `tail_bytes` 字节）。
+    pub tail: String,
+}
+
 /// 管理多个 PTY 会话：负责事件落盘、广播与进程树回收。
 pub struct SessionManager {
     log: Arc<EventLog>,
@@ -305,6 +326,54 @@ impl SessionManager {
             .map_err(|_| CoreError::Poisoned)?
             .terminate(Duration::from_millis(500))?;
         Ok(())
+    }
+
+    /// 会话快照：元信息 + 最近输出（压缩后也能让 UI 一次性恢复）。
+    pub fn snapshot(&self, id: &str, tail_bytes: usize) -> Result<SessionSnapshot, CoreError> {
+        let records = self.log.replay(id, 0)?;
+        let info = self.list()?.into_iter().find(|session| session.id == id);
+        if records.is_empty() && info.is_none() {
+            return Err(CoreError::NotFound(id.to_string()));
+        }
+
+        let mut agent = info.as_ref().map(|s| s.agent.clone()).unwrap_or_default();
+        let mut workspace = info
+            .as_ref()
+            .map(|s| s.workspace.clone())
+            .unwrap_or_default();
+        let mut pid = info.as_ref().map(|s| s.pid).unwrap_or(0);
+        let mut truncated = false;
+        for record in &records {
+            match &record.event {
+                Event::SessionCreated { workspace: ws, .. } => workspace = ws.clone(),
+                Event::AgentSpawned {
+                    agent: a, pid: p, ..
+                } => {
+                    agent = a.clone();
+                    pid = *p;
+                }
+                Event::LogTruncated { .. } => truncated = true,
+                _ => {}
+            }
+        }
+
+        let mut all = Vec::new();
+        for record in &records {
+            if let Event::PtyChunk { data, .. } = &record.event {
+                all.extend_from_slice(data);
+            }
+        }
+        let start = all.len().saturating_sub(tail_bytes);
+        Ok(SessionSnapshot {
+            id: id.to_string(),
+            agent,
+            workspace,
+            pid,
+            exit_code: info.and_then(|s| s.exit_code),
+            last_seq: records.last().map(|r| r.seq).unwrap_or(0),
+            truncated,
+            tail: String::from_utf8_lossy(&all[start..]).into_owned(),
+        })
     }
 
     /// 等待会话退出，返回退出码。
