@@ -207,6 +207,22 @@
 - 结论：要支持真实 agent 的交互式 TUI，Host 层需要 **vt100 终端仿真层**（回应 DA/DSR/kitty 查询、维护屏幕状态），并让 TUI 基于屏幕状态渲染而非原始字节流；已列为下一优先级
 - 说明：该实验脚本（期望交互成功）已移除，避免 CI 假绿；`drive_session` 示例保留为实验工具
 
+## V-2026-12-10-27 · 终端仿真层（chorus-term）
+
+- 命令：`cargo test -p chorus-term`
+- 结果：5/5
+  - 维护屏幕状态（`vt100`）：`screen_text`/`contains`/`resize`
+  - 自动应答：DA1 `ESC[c` → `ESC[?62;22c`；DA2 `ESC[>0c`；DSR5 → `ESC[0n`；DSR6 → 光标位置；kitty `ESC[?u` → `ESC[?0u`；XTVERSION `ESC[>0q`；OSC 10/11 颜色；OSC 7501（CLI 终端探测，负载可用 `CHORUS_OSC7501` 实验）
+  - 跨分片查询：半截序列先缓存，补全后应答
+- 集成：`interactive_probe` 示例把事件流喂入仿真器、自动回写应答，并打印**屏幕文本**（不再需要手动剥 ANSI）
+
+## V-2026-12-10-28 · 真实 claude 交互仍被阻塞（细化结论）
+
+- 实验：带终端仿真的 `interactive_probe`（应答全部已识别查询）向 claude 信任界面注入 `Enter`/`Down+Enter`/`y`/`Esc`/`Ctrl-C`
+- 结果：屏幕无反应；但**字节确实到达 PTY**（`cat -v` 验证 `^[[B^M` 原样送达）
+- 排除：传输/JSON/转义编码（已验证）、PTY 读写（普通与 `cat -v` 会话正常）、TERM 变量（`xterm-256color` 同样无反应）
+- 结论：阻塞在 claude 自身的终端握手/输入模式判定，需以真实终端为参照对比（下一实验：把 claude 放进 tmux/`script` 伪终端，抓取真实终端的应答序列并逐条对齐）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
