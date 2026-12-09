@@ -34,6 +34,9 @@ echo "==> cargo test"
 cargo test --workspace
 
 if [ "$with_cross" = 1 ]; then
+  echo "==> docs facts"
+  ./scripts/check-docs.sh
+
   echo "==> cross-target check"
   # wasmtime（plugin-host 及依赖它的 daemon）交叉编译需要目标平台 C 工具链。
   # 本机对四个目标检查不依赖 wasm 的 crates；含 wasm 的 daemon/plugin-host 只检查

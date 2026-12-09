@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# 文档事实校验：把 README/方案清单里的数字与仓库实际状态比对，防止口径漂移。
+set -uo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+cd "$(dirname "$0")/.."
+
+fail=0
+report() {
+  if [ "$2" = "$3" ]; then
+    echo "ok   $1: 文档=$2 实际=$3"
+  else
+    echo "FAIL $1: 文档=$2 实际=$3"
+    fail=1
+  fi
+}
+
+tests_actual=$(cargo test --workspace -- --list 2>/dev/null | grep -c ": test$" || true)
+e2e_actual=$(grep -cE '^  \./scripts/e2e-.*\.sh' scripts/ci.sh || true)
+adr_last=$(ls docs/adr/ | grep -oE '^0[0-9]{3}' | grep -v '^0000$' | sort | tail -1)
+adr_count=$(ls docs/adr/ | grep -E '^0[0-9]{3}-' | grep -v '^0000' | wc -l | tr -d ' ')
+
+tests_doc=$(grep -oE '\*\*[0-9]+ 个测试\*\*' README.md | grep -oE '[0-9]+' | head -1)
+e2e_doc=$(grep -oE '\*\*[0-9]+ 组 E2E\*\*' README.md | grep -oE '[0-9]+' | head -1)
+adr_doc=$(grep -oE 'docs/adr +架构决策记录（0001–[0-9]{4}）' README.md | grep -oE '[0-9]{4}' | tail -1)
+decisions_doc=$(grep -oE '[0-9]+ 项已确认决策' docs/plan/chorus-solution.md | grep -oE '[0-9]+' | head -1)
+
+report "单元/集成测试数" "${tests_doc:-?}" "$tests_actual"
+report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
+report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
+report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
+
+limit=$(grep -oE 'WASM_SIZE_LIMIT:-[0-9]+' crates/chorus-wasm/build.sh | grep -oE '[0-9]+' || true)
+limit=${limit:-280000}
+size=$(wc -c < crates/chorus-wasm/www/chorus_wasm.wasm 2>/dev/null | tr -d ' ' || true)
+if [ -n "$size" ]; then
+  if [ "$size" -lt "$limit" ]; then
+    echo "ok   wasm 体积: ${size} < ${limit}"
+  else
+    echo "FAIL wasm 体积: ${size} >= ${limit}"; fail=1
+  fi
+else
+  echo "skip wasm 体积（未构建产物）"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
+  exit 1
+fi
+echo "check-docs OK"
