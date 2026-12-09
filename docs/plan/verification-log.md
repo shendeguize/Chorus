@@ -842,6 +842,19 @@
   - `./scripts/e2e-web-resume-browser.sh`：浏览器看到 interrupted → 点击 → 新会话 running（CDP 真实点击）
 - 结论：daemon 的中断/恢复语义已贯通到 TUI 与 Web 两个壳，用户可自助恢复会话
 
+## V-2026-12-10-85 · WASM 壳中断会话可见与恢复
+
+- wasm 新增：`sessions_refresh`、`resume_session(id)`、`sessions_text_*`（`id|agent|state` 每行）；
+  自动选择 resume 后的新会话（PENDING_SELECT）并重新订阅
+- 页面：会话列表（interrupted 行带「恢复」按钮），恢复后自动切到新会话
+- 验证 `./scripts/e2e-wasm-resume.sh`：
+  ```
+  CDP-PASS script result="step-interrupted-visible,step-resume-click,step-resume-interactive"
+  ```
+  （浏览器看到 interrupted → 恢复 → 订阅到 `started` 输出 → 输入 `wasm-resume` 收到回显）
+- wasm 产物 259,391 bytes（门禁 280 KB）
+- 结论：中断/恢复能力在 TUI/Web/WASM 三壳全部具备
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
