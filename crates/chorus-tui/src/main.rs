@@ -191,7 +191,10 @@ fn run_interactive(
                         if let Some(id) = app.active.clone() {
                             let payload = format!("{line}\n");
                             match client.input(&id, &payload) {
-                                Ok(()) => app.status = format!("已发送: {line}"),
+                                Ok(()) => {
+                                    app.status = format!("已发送: {line}");
+                                    app.clear_attention();
+                                }
                                 Err(err) => app.status = format!("发送失败: {err}"),
                             }
                         }

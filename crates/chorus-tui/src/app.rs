@@ -30,6 +30,8 @@ pub struct App {
     pub status: String,
     /// 是否处于输入模式。
     pub input_mode: bool,
+    /// 是否需要用户注意（检测到 agent 的信任/登录提示）。
+    pub needs_attention: bool,
     /// 输入缓冲。
     pub input: String,
     /// 是否仍在运行（收到退出事件后置 false）。
@@ -48,6 +50,7 @@ impl App {
             output: Vec::new(),
             status: "q 退出 · i 输入 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
             input_mode: false,
+            needs_attention: false,
             input: String::new(),
             running: true,
         }
@@ -61,6 +64,11 @@ impl App {
                 if self.output.len() > MAX_OUTPUT {
                     let cut = self.output.len() - MAX_OUTPUT;
                     self.output.drain(..cut);
+                }
+                // 交互式 agent CLI 的前置提示（信任目录 / 登录）
+                if let Some(hint) = detect_prompt_hint(&String::from_utf8_lossy(data)) {
+                    self.status = hint;
+                    self.needs_attention = true;
                 }
             }
             Event::SessionExited { code, .. } => {
@@ -77,6 +85,11 @@ impl App {
     /// 当前输出文本（lossy）。
     pub fn output_text(&self) -> String {
         String::from_utf8_lossy(&self.output).into_owned()
+    }
+
+    /// 用户回话（发送输入）后清除「需要关注」状态。
+    pub fn clear_attention(&mut self) {
+        self.needs_attention = false;
     }
 
     /// 清空输出缓冲（切换会话时用）。
@@ -241,10 +254,12 @@ impl App {
         } else {
             self.status.clone()
         };
-        frame.render_widget(
-            Paragraph::new(footer).style(Style::default().bg(Color::DarkGray)),
-            chunks[2],
-        );
+        let style = if self.needs_attention && !self.input_mode {
+            Style::default().bg(Color::Yellow).fg(Color::Black)
+        } else {
+            Style::default().bg(Color::DarkGray)
+        };
+        frame.render_widget(Paragraph::new(footer).style(style), chunks[2]);
     }
 
     /// 无 TTY 快照：用 `TestBackend` 渲染并返回纯文本行。
@@ -266,6 +281,25 @@ impl App {
         }
         Ok(lines)
     }
+}
+
+/// 识别交互式 CLI 的前置提示（中英文），返回给用户的操作提示。
+fn detect_prompt_hint(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let trust = lower.contains("trust this folder")
+        || lower.contains("do you trust")
+        || lower.contains("quick safety check");
+    if trust {
+        return Some("agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into());
+    }
+    let login = lower.contains("log in")
+        || lower.contains("sign in")
+        || lower.contains("select login method")
+        || lower.contains("authenticate");
+    if login {
+        return Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into());
+    }
+    None
 }
 
 trait Bold {
@@ -349,6 +383,19 @@ mod tests {
         assert!(joined.contains("> ls -l"), "输入行应渲染:\n{joined}");
         assert_eq!(app.take_input(), "ls -l");
         assert!(!app.input_mode);
+    }
+
+    #[test]
+    fn detects_trust_and_login_prompts() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "Quick safety check: do you trust this folder?"));
+        assert!(app.needs_attention);
+        assert!(app.status.contains("信任"), "status={}", app.status);
+        app.clear_attention();
+        assert!(!app.needs_attention);
+        app.apply(&chunk(2, "Select login method: 1) browser"));
+        assert!(app.needs_attention);
+        assert!(app.status.contains("登录"), "status={}", app.status);
     }
 
     #[test]
