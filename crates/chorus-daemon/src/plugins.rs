@@ -1,0 +1,159 @@
+//! daemon 侧插件装配：从 `<data>/plugins/<id>/` 加载清单与 WASM，暴露列表与执行。
+//!
+//! 目录约定：`plugins/<dir>/manifest.json` +（wasm 类型）`plugin.wasm`。
+//! 加载失败不致命：记录错误并在 `plugins` 列表里显示，daemon 继续服务。
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use chorus_plugin_host::{Manifest, PluginError, PluginKind, WasmLimits, WasmPlugin};
+use serde_json::{Value, json};
+
+struct PluginEntry {
+    dir_name: String,
+    manifest: Option<Manifest>,
+    error: Option<String>,
+    /// wasm 插件实例（需要 &mut 执行，放在 Mutex 里）。
+    wasm: Option<Mutex<WasmPlugin>>,
+}
+
+/// 插件集合。
+pub struct PluginManager {
+    entries: Vec<PluginEntry>,
+}
+
+impl PluginManager {
+    /// 扫描目录并尽力加载每个插件。
+    pub fn load(dir: &Path) -> Self {
+        let mut entries = Vec::new();
+        let Ok(read_dir) = std::fs::read_dir(dir) else {
+            return Self { entries };
+        };
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let dir_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            entries.push(Self::load_one(&path, dir_name));
+        }
+        entries.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
+        Self { entries }
+    }
+
+    fn load_one(path: &Path, dir_name: String) -> PluginEntry {
+        let manifest_path = path.join("manifest.json");
+        let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+            return PluginEntry {
+                dir_name,
+                manifest: None,
+                error: Some("缺少 manifest.json".into()),
+                wasm: None,
+            };
+        };
+        let manifest = match Manifest::parse(&raw) {
+            Ok(m) => m,
+            Err(err) => {
+                return PluginEntry {
+                    dir_name,
+                    manifest: None,
+                    error: Some(err.to_string()),
+                    wasm: None,
+                };
+            }
+        };
+        if manifest.kind == PluginKind::Native {
+            return PluginEntry {
+                dir_name,
+                manifest: Some(manifest),
+                error: Some("native 插件需编译进宿主，不能从目录加载".into()),
+                wasm: None,
+            };
+        }
+        let wasm_path = path.join("plugin.wasm");
+        let wasm_bytes = match std::fs::read(&wasm_path) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                return PluginEntry {
+                    dir_name,
+                    manifest: Some(manifest),
+                    error: Some(format!("读取 plugin.wasm 失败: {err}")),
+                    wasm: None,
+                };
+            }
+        };
+        match WasmPlugin::load(manifest.clone(), wasm_bytes, WasmLimits::default()) {
+            Ok(plugin) => PluginEntry {
+                dir_name,
+                manifest: Some(manifest),
+                wasm: Some(Mutex::new(plugin)),
+                error: None,
+            },
+            Err(err) => PluginEntry {
+                dir_name,
+                manifest: Some(manifest),
+                error: Some(err.to_string()),
+                wasm: None,
+            },
+        }
+    }
+
+    /// 列表（供 `plugins` 命令）。
+    pub fn list(&self) -> Vec<Value> {
+        self.entries
+            .iter()
+            .map(|entry| {
+                let manifest = entry.manifest.as_ref();
+                json!({
+                    "dir": entry.dir_name,
+                    "id": manifest.map(|m| m.id.clone()),
+                    "name": manifest.map(|m| m.name.clone()),
+                    "version": manifest.map(|m| m.version.clone()),
+                    "kind": manifest.map(|m| match m.kind {
+                        PluginKind::Native => "native",
+                        PluginKind::Wasm => "wasm",
+                    }),
+                    "capabilities": manifest.map(|m| m.capabilities.iter().map(|c| c.kind().to_string()).collect::<Vec<_>>()),
+                    "status": if entry.error.is_some() { "error" } else { "ready" },
+                    "error": entry.error.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// 执行 wasm 插件的 `run()`。
+    pub fn run(&self, id: &str) -> Result<i32, String> {
+        let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| e.manifest.as_ref().is_some_and(|m| m.id == id))
+        else {
+            return Err(format!("plugin not found: {id}"));
+        };
+        if let Some(error) = &entry.error {
+            return Err(error.clone());
+        }
+        let Some(wasm) = &entry.wasm else {
+            return Err(format!("plugin {id} 不可执行"));
+        };
+        let mut plugin = wasm
+            .lock()
+            .map_err(|_| "plugin lock poisoned".to_string())?;
+        plugin.run().map_err(describe_plugin_error)
+    }
+
+    /// 已就绪插件数。
+    pub fn ready_count(&self) -> usize {
+        self.entries.iter().filter(|e| e.error.is_none()).count()
+    }
+}
+
+fn describe_plugin_error(err: PluginError) -> String {
+    match err {
+        PluginError::Denied(msg) => format!("capability denied: {msg}"),
+        other => other.to_string(),
+    }
+}

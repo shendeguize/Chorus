@@ -220,6 +220,7 @@ dependencies = [
  "chorus-client",
  "chorus-core",
  "chorus-host",
+ "chorus-plugin-host",
  "chorus-proto",
  "getrandom 0.4.4",
  "serde_json",

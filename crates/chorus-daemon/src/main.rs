@@ -14,6 +14,8 @@
 #[cfg(unix)]
 mod auth;
 #[cfg(unix)]
+mod plugins;
+#[cfg(unix)]
 mod server;
 
 #[cfg(unix)]

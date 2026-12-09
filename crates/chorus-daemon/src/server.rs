@@ -12,6 +12,7 @@ use chorus_host::PtySpawn;
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
+use crate::plugins::PluginManager;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket: Option<PathBuf> = None;
@@ -34,6 +35,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
     let auth = Arc::new(Auth::open(&data_dir)?);
+    let plugins = Arc::new(PluginManager::load(&data_dir.join("plugins")));
     if let Some(token) = &bootstrap_token {
         auth.add(token)?;
     }
@@ -53,13 +55,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::io::stdout().flush()?;
         let manager = Arc::clone(&manager);
         let auth_for_unix = Arc::clone(&auth);
+        let plugins_for_unix = Arc::clone(&plugins);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
                         let manager = Arc::clone(&manager);
                         let auth = Arc::clone(&auth_for_unix);
-                        std::thread::spawn(move || handle(stream, manager, auth, false));
+                        let plugins = Arc::clone(&plugins_for_unix);
+                        std::thread::spawn(move || handle(stream, manager, auth, plugins, false));
                     }
                     Err(err) => eprintln!("unix accept error: {err}"),
                 }
@@ -73,10 +77,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("READY {}", local);
         let code = auth.new_pairing_code()?;
         println!("PAIRING {code}");
-        println!("INFO devices={}", auth.device_count());
+        println!(
+            "INFO devices={} plugins={}",
+            auth.device_count(),
+            plugins.ready_count()
+        );
         std::io::stdout().flush()?;
         let manager = Arc::clone(&manager);
         let auth_for_tcp = Arc::clone(&auth);
+        let plugins_for_tcp = Arc::clone(&plugins);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -84,7 +93,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         stream.set_nodelay(true).ok();
                         let manager = Arc::clone(&manager);
                         let auth = Arc::clone(&auth_for_tcp);
-                        std::thread::spawn(move || handle(stream, manager, auth, true));
+                        let plugins = Arc::clone(&plugins_for_tcp);
+                        std::thread::spawn(move || handle(stream, manager, auth, plugins, true));
                     }
                     Err(err) => eprintln!("tcp accept error: {err}"),
                 }
@@ -133,6 +143,7 @@ fn handle<S: Read + Write + Send + 'static>(
     mut stream: S,
     manager: Arc<SessionManager>,
     auth: Arc<Auth>,
+    plugins: Arc<PluginManager>,
     require_auth: bool,
 ) {
     let mut authed = !require_auth;
@@ -293,6 +304,22 @@ fn handle<S: Read + Write + Send + 'static>(
                 let reply = match manager.terminate(session) {
                     Ok(()) => json!({"ok": true}),
                     Err(err) => error_json(&err),
+                };
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+            }
+            "plugins" => {
+                let reply = json!({"ok": true, "plugins": plugins.list()});
+                if send(&mut stream, &reply).is_err() {
+                    return;
+                }
+            }
+            "plugin-run" => {
+                let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+                let reply = match plugins.run(id) {
+                    Ok(code) => json!({"ok": true, "result": code}),
+                    Err(err) => json!({"ok": false, "error": err}),
                 };
                 if send(&mut stream, &reply).is_err() {
                     return;
