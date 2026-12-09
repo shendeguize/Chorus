@@ -88,6 +88,18 @@ pub enum Event {
         /// 进程退出码。
         code: i32,
     },
+    /// 日志已压缩：早于等于 `dropped_through_seq` 的事件被删除（只保留尾部）。
+    ///
+    /// 客户端看到该事件应视为「历史不完整」，按需重新拉取状态；
+    /// 其 `seq` 取被丢弃的最后一条的序号，保证回放序号单调。
+    LogTruncated {
+        /// 会话 ULID。
+        session: String,
+        /// 被丢弃事件的最后序号。
+        dropped_through_seq: u64,
+        /// 压缩后保留的字节数。
+        kept_bytes: u64,
+    },
 }
 
 impl Event {
@@ -99,7 +111,8 @@ impl Event {
             | Event::ToolCall { session, .. }
             | Event::ApprovalRequested { session, .. }
             | Event::FileChanged { session, .. }
-            | Event::SessionExited { session, .. } => Some(session),
+            | Event::SessionExited { session, .. }
+            | Event::LogTruncated { session, .. } => Some(session),
             Event::PtyChunk { .. } => None,
         }
     }
