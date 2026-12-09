@@ -543,6 +543,18 @@
 - 附注：本机无 wasm-opt（binaryen），后续可再加 `wasm-opt -Oz` 进一步裁剪
 - 结论：浏览器端产物进入可接受范围，且有体积回归门禁
 
+## V-2026-12-10-61 · TUI 插件面板
+
+- 变更：`l` 打开插件面板，列出 `id [kind] status`；↑/↓ 选择（越界截断）、`r` 运行选中插件并显示结果、
+  `Esc` 关闭；与配对面板共用右侧覆盖区
+- 验证：
+  - 单测 12/12（新增列表渲染与选择移动）
+  - `./scripts/e2e-tui-plugins.sh`：签名插件启动 daemon，`--snapshot --plugins` 渲染出
+    `good.net [wasm] ready` 与「插件」标题
+- 说明：运行路径复用 client 的 `plugin-run`（该方法已由插件签名 E2E / Web 插件按钮覆盖）；
+  交互式按键路径由单测覆盖选择逻辑，未做 PTY 级自动化
+- 结论：插件能力在 TUI 有可视化入口（替换此前只能 CLI/Web 操作）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
