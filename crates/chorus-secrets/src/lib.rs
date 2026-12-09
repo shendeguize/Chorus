@@ -44,11 +44,18 @@ pub enum SecretsError {
     Rng,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct VaultFile {
+    version: u64,
+    entries: BTreeMap<String, String>,
+}
+
 /// 本地凭据保险库。
 pub struct Vault {
     dir: PathBuf,
     key: [u8; 32],
     entries: BTreeMap<String, String>,
+    version: u64,
 }
 
 impl Vault {
@@ -73,14 +80,25 @@ impl Vault {
             }
         };
         let vault_path = dir.join("vault.enc");
-        let entries = match std::fs::read_to_string(&vault_path) {
+        let (entries, version) = match std::fs::read_to_string(&vault_path) {
             Ok(blob) => {
                 let plain = decrypt(&key, &blob)?;
-                serde_json::from_slice(&plain)?
+                match serde_json::from_slice::<VaultFile>(&plain) {
+                    Ok(file) => (file.entries, file.version),
+                    Err(_) => {
+                        // 兼容旧格式：直接是 entries map
+                        (serde_json::from_slice(&plain)?, 0)
+                    }
+                }
             }
-            Err(_) => BTreeMap::new(),
+            Err(_) => (BTreeMap::new(), 0),
         };
-        Ok(Self { dir, key, entries })
+        Ok(Self {
+            dir,
+            key,
+            entries,
+            version,
+        })
     }
 
     /// 设置一条凭据并落盘。
@@ -124,8 +142,56 @@ impl Vault {
         &self.dir
     }
 
-    fn save(&self) -> Result<(), SecretsError> {
-        let plain = serde_json::to_vec(&self.entries)?;
+    /// 当前版本（每次落盘 +1）。
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// 凭据条数。
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// 是否为空。
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// 轮换本地主密钥：生成新 key、重加密保险库并记录 rotation.log。
+    ///
+    /// 返回新的保险库版本号。设备身份（X25519）不变，因此 E2EE 配对关系不受影响。
+    pub fn rotate(&mut self) -> Result<u64, SecretsError> {
+        let mut new_key = [0u8; 32];
+        getrandom::fill(&mut new_key).map_err(|_| SecretsError::Rng)?;
+        self.key = new_key;
+        write_private(
+            &self.dir.join("master.key"),
+            encode_hex(&new_key).as_bytes(),
+        )?;
+        self.save()?;
+        let record = serde_json::json!({
+            "ts_ms": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+            "version": self.version,
+        });
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("rotation.log"))?;
+        use std::io::Write;
+        writeln!(log, "{record}")?;
+        Ok(self.version)
+    }
+
+    fn save(&mut self) -> Result<(), SecretsError> {
+        self.version = self.version.saturating_add(1);
+        let file = VaultFile {
+            version: self.version,
+            entries: self.entries.clone(),
+        };
+        let plain = serde_json::to_vec(&file)?;
         let blob = encrypt(&self.key, &plain)?;
         write_private(&self.dir.join("vault.enc"), blob.as_bytes())
     }
@@ -360,6 +426,26 @@ mod tests {
         raw.push(if last == '0' { '1' } else { '0' });
         std::fs::write(dir.join("vault.enc"), raw).expect("write");
         assert!(Vault::open(&dir).is_err(), "篡改应导致解密失败");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn rotation_preserves_entries_and_changes_key() {
+        let dir = tmp_dir("rotate");
+        let mut vault = Vault::open(&dir).expect("open");
+        vault.set("k", "v").expect("set");
+        let version_before = vault.version();
+        let key_before = std::fs::read_to_string(dir.join("master.key")).expect("key");
+        vault.rotate().expect("rotate");
+        assert!(vault.version() > version_before);
+        assert_ne!(
+            std::fs::read_to_string(dir.join("master.key")).expect("key"),
+            key_before,
+            "轮换后主密钥应变化"
+        );
+        let reopened = Vault::open(&dir).expect("reopen");
+        assert_eq!(reopened.get("k"), Some("v"), "轮换后凭据仍可解密");
+        assert!(dir.join("rotation.log").exists(), "应记录 rotation.log");
         std::fs::remove_dir_all(dir).ok();
     }
 
