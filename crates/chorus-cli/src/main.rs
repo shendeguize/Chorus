@@ -198,6 +198,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "resize" => {
+            let session = cmd_args.first().ok_or("resize 需要 <session-id>")?;
+            let rows: u16 = cmd_args.get(1).ok_or("resize 需要 <rows>")?.parse()?;
+            let cols: u16 = cmd_args.get(2).ok_or("resize 需要 <cols>")?.parse()?;
+            client.resize(session, rows, cols)?;
+            outln!("ok");
+        }
         "resume" => {
             let session = cmd_args.first().ok_or("resume 需要 <session-id>")?;
             let new_id = client.resume(session)?;
@@ -465,6 +472,7 @@ fn print_help() {
          create --program p [--arg x] [--agent a] [--workspace w]\n  \
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>                  恢复中断会话\n  \
+         resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
          info                         守护进程信息\n  \

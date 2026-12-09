@@ -59,6 +59,11 @@ impl Emulator {
     }
 
     /// 调整尺寸。
+    /// 当前终端尺寸（行, 列）。
+    pub fn size(&self) -> (u16, u16) {
+        (self.rows.get(), self.cols.get())
+    }
+
     pub fn resize(&mut self, rows: u16, cols: u16) {
         self.rows = NonZeroU16::new(rows).unwrap_or(NonZeroU16::MIN);
         self.cols = NonZeroU16::new(cols).unwrap_or(NonZeroU16::MIN);

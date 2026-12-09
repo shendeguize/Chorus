@@ -324,9 +324,21 @@ fn run_interactive(
                     let _ = client.input(&id, &String::from_utf8_lossy(&replies));
                 }
             }
-            if event::poll(Duration::from_millis(50))?
-                && let TermEvent::Key(key) = event::read()?
-            {
+            if event::poll(Duration::from_millis(50))? {
+                let term_event = event::read()?;
+                if let TermEvent::Resize(cols, rows) = term_event {
+                    app.emulator.resize(rows, cols);
+                    if let Some(id) = app.active.clone() {
+                        let _ = client.resize(&id, rows, cols);
+                    }
+                }
+                // 只处理按键事件；其它事件（鼠标/焦点）忽略
+                let TermEvent::Key(key) = term_event else {
+                    if !app.running {
+                        break;
+                    }
+                    continue;
+                };
                 match key.code {
                     // Ctrl+B：原始按键转发开关；开启后所有按键原样发给会话（含方向键/Esc）
                     KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::CONTROL) => {

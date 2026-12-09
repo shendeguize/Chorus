@@ -163,6 +163,9 @@ impl App {
                     self.needs_attention = true;
                 }
             }
+            Event::SessionResized { rows, cols, .. } => {
+                self.emulator.resize(*rows, *cols);
+            }
             Event::SessionExited { code, .. } => {
                 self.status = format!("会话已退出，code={code}");
                 self.running = false;
@@ -842,6 +845,22 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn resize_event_updates_emulator_size() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        let record = EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: Event::SessionResized {
+                session: "s1".into(),
+                rows: 30,
+                cols: 100,
+            },
+        };
+        app.apply(&record);
+        assert_eq!(app.emulator.size(), (30, 100));
     }
 
     #[test]
