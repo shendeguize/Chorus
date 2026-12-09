@@ -831,6 +831,17 @@
     —— 真杀 daemon → 重启 → `list` 显示 interrupted → `resume` → 新会话可输入并回显
 - 结论：daemon 重启后的会话状态语义与恢复路径已端到端成立
 
+## V-2026-12-10-84 · 中断会话在 TUI/Web 可见并可恢复
+
+- TUI：会话列表显示 `interrupted`；`r` 对选中中断会话执行 `resume`，切换到新会话并自动重新订阅
+- Web：会话行显示 `interrupted（点击恢复）`，点击即 `resume` 并刷新列表/订阅新会话
+- 验证：
+  - 单测：TUI `interrupted_session_marks_and_can_be_selected`（替换列表/选中/中断标记）
+  - `./scripts/e2e-tui-resume.sh`：真杀 daemon→重启→快照显示 interrupted→按 `r`→旧会话保持 interrupted、
+    产生可交互新会话（输入 `hello-resume` 收到回显）
+  - `./scripts/e2e-web-resume-browser.sh`：浏览器看到 interrupted → 点击 → 新会话 running（CDP 真实点击）
+- 结论：daemon 的中断/恢复语义已贯通到 TUI 与 Web 两个壳，用户可自助恢复会话
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -88,12 +88,16 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-tui-sync-keys.sh
   echo "==> e2e: tui pairing complete"
   ./scripts/e2e-tui-pair-complete.sh
+  echo "==> e2e: tui interrupted resume"
+  ./scripts/e2e-tui-resume.sh
   echo "==> e2e: browser-driven pairing"
   ./scripts/e2e-web-pairing-browser.sh
   echo "==> e2e: browser-driven session"
   ./scripts/e2e-web-session-browser.sh
   echo "==> e2e: web sync panel"
   ./scripts/e2e-web-sync-panel-browser.sh
+  echo "==> e2e: web interrupted resume"
+  ./scripts/e2e-web-resume-browser.sh
   echo "==> e2e: cross-shell consistency"
   ./scripts/e2e-cross-shell.sh
   echo "==> e2e: formal wasm client"
