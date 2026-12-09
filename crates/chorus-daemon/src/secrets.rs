@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chorus_secrets::{DeviceIdentity, SecretsError, Vault};
+use chorus_secrets::{DeviceIdentity, Entry, SecretsError, Vault};
 
 /// 待确认的配对会话（SAS 比对 + 凭据交换）。
 #[derive(Clone)]
@@ -45,6 +45,8 @@ pub struct Secrets {
     sync_seq: Mutex<u64>,
     /// 已见过的各发送方最新序号（持久化，防重放/回滚）。
     sync_seen: Mutex<std::collections::BTreeMap<String, u64>>,
+    /// 累计合并冲突数（同时间戳不同值）。
+    conflicts: Mutex<u64>,
 }
 
 impl Secrets {
@@ -73,6 +75,7 @@ impl Secrets {
             peers: Mutex::new(peers),
             sync_seq: Mutex::new(sync_seq),
             sync_seen: Mutex::new(sync_seen),
+            conflicts: Mutex::new(0),
         })
     }
 
@@ -111,13 +114,65 @@ impl Secrets {
     /// 导入其它设备的密文，返回导入条数。
     pub fn import_sealed(&self, sealed: &str) -> Result<usize, SecretsError> {
         let plain = self.identity.open_sealed(sealed)?;
-        let incoming: std::collections::BTreeMap<String, String> = serde_json::from_slice(&plain)?;
-        let count = incoming.len();
-        self.vault
-            .lock()
-            .map_err(|_| SecretsError::Rng)?
-            .merge(incoming)?;
+        let value: serde_json::Value = serde_json::from_slice(&plain)?;
+        let (report, count) = self.merge_value(value)?;
+        let _ = report;
         Ok(count)
+    }
+
+    /// 解析并合并 `entries`（优先新格式 records，回退旧 string map）。
+    fn merge_value(
+        &self,
+        value: serde_json::Value,
+    ) -> Result<(chorus_secrets::MergeReport, usize), SecretsError> {
+        let entries_value = value.get("entries").cloned().unwrap_or(value);
+        let (incoming, legacy): (std::collections::BTreeMap<String, Entry>, bool) =
+            match serde_json::from_value::<std::collections::BTreeMap<String, Entry>>(
+                entries_value.clone(),
+            ) {
+                Ok(map) => (map, false),
+                Err(_) => (
+                    serde_json::from_value::<std::collections::BTreeMap<String, String>>(
+                        entries_value,
+                    )?
+                    .into_iter()
+                    .map(|(name, value)| {
+                        (
+                            name,
+                            Entry {
+                                value,
+                                updated_ms: 0,
+                            },
+                        )
+                    })
+                    .collect(),
+                    true,
+                ),
+            };
+        let count = incoming.len();
+        let mut vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+        let report = if legacy {
+            vault.merge_legacy(
+                incoming
+                    .into_iter()
+                    .map(|(name, entry)| (name, entry.value))
+                    .collect(),
+            )?
+        } else {
+            vault.merge(incoming)?
+        };
+        drop(vault);
+        if report.conflicts > 0
+            && let Ok(mut conflicts) = self.conflicts.lock()
+        {
+            *conflicts += report.conflicts as u64;
+        }
+        Ok((report, count))
+    }
+
+    /// 累计合并冲突数。
+    pub fn conflicts(&self) -> u64 {
+        self.conflicts.lock().map(|c| *c).unwrap_or(0)
     }
 
     /// 生成给对端的同步包：`{v,sender,seq,ts_ms,entries}` 密封后返回 hex。
@@ -171,7 +226,7 @@ impl Secrets {
             self.vault
                 .lock()
                 .map_err(|_| SecretsError::Rng)?
-                .merge(entries)?;
+                .merge_legacy(entries)?;
             return Ok(count);
         }
         let sender = value
@@ -231,13 +286,7 @@ impl Secrets {
                 )));
             }
         }
-        let entries: std::collections::BTreeMap<String, String> =
-            serde_json::from_value(value.get("entries").cloned().unwrap_or_default())?;
-        let count = entries.len();
-        self.vault
-            .lock()
-            .map_err(|_| SecretsError::Rng)?
-            .merge(entries)?;
+        let (_, count) = self.merge_value(value.clone())?;
         {
             let mut seen = self.sync_seen.lock().map_err(|_| SecretsError::Rng)?;
             seen.insert(sender, seq);
@@ -330,15 +379,19 @@ impl Secrets {
             .get("sig_pubkey")
             .and_then(|v| v.as_str())
             .map(str::to_string);
-        let entries: std::collections::BTreeMap<String, String> = match value.get("entries") {
-            Some(entries) => serde_json::from_value(entries.clone())?,
-            None => serde_json::from_slice(&plain)?,
+        let imported = if value.get("entries").is_some() {
+            let (_, count) = self.merge_value(value.clone())?;
+            count
+        } else {
+            let legacy: std::collections::BTreeMap<String, String> =
+                serde_json::from_slice(&plain)?;
+            let count = legacy.len();
+            self.vault
+                .lock()
+                .map_err(|_| SecretsError::Rng)?
+                .merge_legacy(legacy)?;
+            count
         };
-        let imported = entries.len();
-        self.vault
-            .lock()
-            .map_err(|_| SecretsError::Rng)?
-            .merge(entries)?;
         if let Some((peer, addr)) = peer {
             self.add_peer(&peer, addr.as_deref(), sig_pubkey.as_deref());
         }

@@ -429,6 +429,7 @@ pub(crate) fn execute(
                 "count": count,
                 "pubkey": secrets.device_public_key(),
                 "peers": secrets.peers(),
+                "conflicts": secrets.conflicts(),
             }))
         }
         "peers" => Outcome::Reply(json!({"ok": true, "peers": secrets.peers()})),

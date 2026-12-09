@@ -122,12 +122,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     flag(cmd_args, "--sealed").ok_or("vault-import 需要 --sealed <hex>")?;
                 let identity = chorus_secrets::DeviceIdentity::load_or_create(&dir)?;
                 let plain = identity.open_sealed(&sealed)?;
-                let incoming: std::collections::BTreeMap<String, String> =
-                    serde_json::from_slice(&plain)?;
                 let mut vault = chorus_secrets::Vault::open(&dir)?;
-                let count = incoming.len();
-                vault.merge(incoming)?;
-                println!("imported {count}");
+                let value: serde_json::Value = serde_json::from_slice(&plain)?;
+                let entries_value = value.get("entries").cloned().unwrap_or(value);
+                let report = match serde_json::from_value::<
+                    std::collections::BTreeMap<String, chorus_secrets::Entry>,
+                >(entries_value.clone())
+                {
+                    Ok(incoming) => vault.merge(incoming)?,
+                    Err(_) => {
+                        let legacy: std::collections::BTreeMap<String, String> =
+                            serde_json::from_value(entries_value)?;
+                        vault.merge_legacy(legacy)?
+                    }
+                };
+                println!("imported {}", report.applied);
                 return Ok(());
             }
             _ => {}
@@ -204,9 +213,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
                 println!(
-                    "version={} count={}",
+                    "version={} count={} conflicts={}",
                     status["version"].as_u64().unwrap_or(0),
-                    status["count"].as_u64().unwrap_or(0)
+                    status["count"].as_u64().unwrap_or(0),
+                    status["conflicts"].as_u64().unwrap_or(0)
                 );
                 for peer in status["peers"].as_array().cloned().unwrap_or_default() {
                     println!("peer={}", peer.as_str().unwrap_or(""));
