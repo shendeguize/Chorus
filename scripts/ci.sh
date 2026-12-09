@@ -61,6 +61,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-browser.sh
   echo "==> e2e: plugin signing"
   ./scripts/e2e-plugin-sign.sh
+  echo "==> e2e: credential e2ee sync"
+  ./scripts/e2e-vault-sync.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
