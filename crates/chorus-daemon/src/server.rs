@@ -552,6 +552,7 @@ pub(crate) fn execute(
                     "id": snap.id, "agent": snap.agent, "workspace": snap.workspace,
                     "pid": snap.pid, "exit_code": snap.exit_code,
                     "last_seq": snap.last_seq, "truncated": snap.truncated, "tail": snap.tail,
+                    "rows": snap.rows, "cols": snap.cols,
                 }})),
                 Err(err) => Outcome::Reply(error_json(&err)),
             }
