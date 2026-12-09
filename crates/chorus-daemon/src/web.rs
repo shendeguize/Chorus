@@ -138,6 +138,7 @@ const INDEX_HTML: &str = r#"<!doctype html>
 </aside>
 <main>
   <div id="status">未连接</div>
+  <div id="info" style="color:#888;font-size:12px"></div>
   <div id="output">（输出）</div>
   <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
 </main>
@@ -145,20 +146,24 @@ const INDEX_HTML: &str = r#"<!doctype html>
 const WS_URL = "__WS_URL__";
 const params = new URLSearchParams(location.search);
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
+let outputs = {}; let sessionsCache = []; let infoText = "";
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
 function send(obj) { if (ctrl && ctrl.readyState === 1) ctrl.send(JSON.stringify(obj)); }
 function render() { $("output").textContent = strip(output).slice(-20000); $("output").scrollTop = 1e9; }
 function drawSessions(rows) {
+  sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
   rows.forEach((s) => {
     const div = document.createElement("div");
     div.className = "session";
-    div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent : "");
+    const state = s.exit_code === null || s.exit_code === undefined ? "running" : ("exit=" + s.exit_code);
+    div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent + " · " + state : "");
     div.onclick = () => subscribeSession(s.id);
     box.appendChild(div);
   });
+  $("info").textContent = infoText + " · sessions=" + rows.length;
 }
 function applyEvent(record) {
   const e = record && record.event;
@@ -170,7 +175,8 @@ function applyEvent(record) {
   }
 }
 function subscribeSession(id) {
-  session = id; output = ""; render();
+  if (session && session !== id) outputs[session] = output;
+  session = id; output = outputs[id] || ""; render();
   if (events) { try { events.close(); } catch (e) {} }
   events = new WebSocket(WS_URL);
   events.onopen = () => {
@@ -179,7 +185,7 @@ function subscribeSession(id) {
   };
   events.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.replay) { for (const r of msg.replay) applyEvent(r); render(); }
+    if (msg.replay) { output = ""; for (const r of msg.replay) applyEvent(r); render(); }
     if (msg.type === "event") { applyEvent(msg.record); render(); }
     if (msg.ok === false) log("订阅错误: " + (msg.error || "?"));
   };
@@ -193,8 +199,12 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.authenticated) { log("已连接"); send({cmd: "list"}); }
+    if (msg.authenticated) { log("已连接"); send({cmd: "info"}); send({cmd: "list"}); }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
+    if (msg.version) {
+      infoText = "v" + msg.version + " · proto=" + msg.proto + " · plugins=" + msg.plugins + " · devices=" + msg.devices;
+      $("info").textContent = infoText;
+    }
     if (msg.sessions) {
       drawSessions(msg.sessions);
       if (params.get("demo") === "1" && !autoDemoDone && msg.sessions.length === 0) {
@@ -211,7 +221,10 @@ $("refresh").onclick = () => send({cmd: "list"});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
-if (params.get("token")) { $("token").value = params.get("token"); connect(); }
+$("token").value = params.get("token") || localStorage.getItem("chorus-token") || "";
+if ($("token").value) connect();
+setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list"}); }, 2000);
+$("token").addEventListener("change", () => localStorage.setItem("chorus-token", $("token").value.trim()));
 </script>
 </body>
 </html>

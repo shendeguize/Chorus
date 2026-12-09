@@ -328,6 +328,14 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "info" => Outcome::Reply(json!({
+            "ok": true,
+            "version": env!("CARGO_PKG_VERSION"),
+            "proto": chorus_proto::PROTO_MAJOR,
+            "sessions": manager.list().map(|s| s.len()).unwrap_or(0),
+            "plugins": plugins.ready_count(),
+            "devices": auth.device_count(),
+        })),
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
         "plugin-run" => {
             let id = request.get("id").and_then(Value::as_str).unwrap_or("");

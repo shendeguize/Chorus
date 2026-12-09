@@ -150,6 +150,14 @@ fn serves_page_and_ws_control_plane() {
     send_json(&mut socket, json!({"cmd":"hello","token":"web-token"}));
     assert_eq!(recv_json(&mut socket)["authenticated"], true);
 
+    // info：版本/协议/计数
+    send_json(&mut socket, json!({"cmd":"info"}));
+    let info = recv_json(&mut socket);
+    assert_eq!(info["ok"], true);
+    assert!(info["version"].as_str().is_some_and(|v| !v.is_empty()));
+    assert!(info["proto"].as_u64().is_some_and(|v| v >= 1));
+    assert!(info["sessions"].is_u64());
+
     send_json(&mut socket, json!({"cmd":"list"}));
     assert!(recv_json(&mut socket)["sessions"].is_array());
 
@@ -175,6 +183,7 @@ fn serves_page_and_ws_control_plane() {
         &mut socket,
         json!({"cmd":"input","session":session,"data":"hello-web\n"}),
     );
+    assert_eq!(recv_json(&mut socket)["ok"], true);
     let mut got = String::new();
     for _ in 0..20 {
         let frame = recv_json(&mut stream_conn);
@@ -194,6 +203,47 @@ fn serves_page_and_ws_control_plane() {
         }
     }
     assert!(got.contains("hello-web"), "got={got:?}");
+
+    // 多会话：再建一个，list 应有 2 个
+    send_json(
+        &mut socket,
+        json!({"cmd":"create","program":"cat","agent":"second","workspace":"/tmp"}),
+    );
+    let created2 = recv_json(&mut socket);
+    assert!(created2["session"].as_str().is_some());
+    send_json(&mut socket, json!({"cmd":"list"}));
+    let list = recv_json(&mut socket);
+    assert_eq!(
+        list["sessions"].as_array().map(|a| a.len()),
+        Some(2),
+        "list={list}"
+    );
+
+    // 断线重连：新订阅连接从 0 回放应包含刚才的输出
+    drop(stream_conn);
+    let (mut reconnect, _) = open_ws(&daemon.ws);
+    send_json(&mut reconnect, json!({"cmd":"hello","token":"web-token"}));
+    assert_eq!(recv_json(&mut reconnect)["authenticated"], true);
+    send_json(
+        &mut reconnect,
+        json!({"cmd":"subscribe","session":session,"from":0}),
+    );
+    let sub2 = recv_json(&mut reconnect);
+    let replay_text = sub2["replay"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r.pointer("/event/PtyChunk/data"))
+                .filter_map(|data| data.as_array())
+                .flat_map(|bytes| bytes.iter().filter_map(|v| v.as_u64()))
+                .map(|v| v as u8 as char)
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    assert!(
+        replay_text.contains("hello-web"),
+        "重连回放应包含历史输出: {replay_text:?}"
+    );
 
     drop(daemon);
     std::fs::remove_dir_all(dir).ok();
