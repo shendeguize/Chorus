@@ -181,6 +181,7 @@ fn serves_page_and_ws_control_plane() {
     assert!(page.contains("Chorus"), "页面应含标题");
     assert!(page.contains("WebSocket"), "页面应含 WS 逻辑");
     assert!(page.contains(&daemon.ws), "页面应注入 WS 地址");
+    assert!(!page.contains("__WS_URL__"), "占位符应被替换");
 
     // 2) 未认证：命令被拒
     let (mut anon, _) = open_ws(&daemon.ws);
