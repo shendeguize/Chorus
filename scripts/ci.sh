@@ -23,6 +23,11 @@ if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
   done
 fi
 
+if [ "${1:-}" = "--e2e" ] || [ "${2:-}" = "--e2e" ] || [ "${3:-}" = "--e2e" ]; then
+  echo "==> e2e: daemon + tui"
+  ./scripts/e2e-tui.sh
+fi
+
 if [ "${1:-}" = "--spikes" ] || [ "${2:-}" = "--spikes" ]; then
   # 仅运行已实现的门禁用例；s1/s5 落地后再加入
   for spike in s2-pty s3-wasm s4-proto e2e-pipeline; do
