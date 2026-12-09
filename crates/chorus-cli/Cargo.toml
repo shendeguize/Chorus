@@ -14,3 +14,4 @@ ed25519-dalek.workspace = true
 getrandom.workspace = true
 chorus-proto = { path = "../chorus-proto" }
 chorus-sign = { path = "../chorus-sign" }
+chorus-secrets = { path = "../chorus-secrets" }

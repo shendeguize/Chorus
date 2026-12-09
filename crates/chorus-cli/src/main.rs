@@ -74,6 +74,62 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("signature={}", chorus_sign::sign_wasm(&key, &bytes));
                 return Ok(());
             }
+            "vault-set" => {
+                let dir = flag(cmd_args, "--dir").ok_or("vault-set 需要 --dir")?;
+                let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
+                let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
+                let mut vault = chorus_secrets::Vault::open(&dir)?;
+                vault.set(name, value)?;
+                println!("ok");
+                return Ok(());
+            }
+            "vault-get" => {
+                let dir = flag(cmd_args, "--dir").ok_or("vault-get 需要 --dir")?;
+                let name = cmd_args.first().ok_or("vault-get 需要 <name>")?;
+                let vault = chorus_secrets::Vault::open(&dir)?;
+                match vault.get(name) {
+                    Some(value) => println!("{value}"),
+                    None => return Err(format!("凭据不存在: {name}").into()),
+                }
+                return Ok(());
+            }
+            "vault-list" => {
+                let dir = flag(cmd_args, "--dir").ok_or("vault-list 需要 --dir")?;
+                let vault = chorus_secrets::Vault::open(&dir)?;
+                for name in vault.list() {
+                    println!("{name}");
+                }
+                return Ok(());
+            }
+            "device-keygen" => {
+                let dir = flag(cmd_args, "--dir").ok_or("device-keygen 需要 --dir")?;
+                let identity = chorus_secrets::DeviceIdentity::load_or_create(&dir)?;
+                println!("pubkey={}", identity.public_key_hex());
+                return Ok(());
+            }
+            "vault-export" => {
+                let dir = flag(cmd_args, "--dir").ok_or("vault-export 需要 --dir")?;
+                let to = flag(cmd_args, "--to").ok_or("vault-export 需要 --to <pubkey>")?;
+                let vault = chorus_secrets::Vault::open(&dir)?;
+                let payload = serde_json::to_vec(vault.entries())?;
+                let sealed = chorus_secrets::seal_to(&to, &payload)?;
+                println!("{sealed}");
+                return Ok(());
+            }
+            "vault-import" => {
+                let dir = flag(cmd_args, "--dir").ok_or("vault-import 需要 --dir")?;
+                let sealed =
+                    flag(cmd_args, "--sealed").ok_or("vault-import 需要 --sealed <hex>")?;
+                let identity = chorus_secrets::DeviceIdentity::load_or_create(&dir)?;
+                let plain = identity.open_sealed(&sealed)?;
+                let incoming: std::collections::BTreeMap<String, String> =
+                    serde_json::from_slice(&plain)?;
+                let mut vault = chorus_secrets::Vault::open(&dir)?;
+                let count = incoming.len();
+                vault.merge(incoming)?;
+                println!("imported {count}");
+                return Ok(());
+            }
             _ => {}
         }
     }
@@ -320,6 +376,10 @@ fn print_help() {
          snapshot <session>           会话快照（元信息+最近输出）\n  \
          plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
          plugin-sign --wasm f --key k 对 wasm 文件签名\n  \
+         vault-set/get/list --dir d   本地凭据保险库\n  \
+         device-keygen --dir d        设备密钥（E2EE 交换）\n  \
+         vault-export --dir d --to p  导出加密凭据给设备\n  \
+         vault-import --dir d --sealed h 导入设备密文\n  \
          plugins | plugin-run <id> | audit [--limit N]\n  \
          devices | revoke <device-id>"
     );
