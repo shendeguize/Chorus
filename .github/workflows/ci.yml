@@ -68,6 +68,10 @@ jobs:
         if: hashFiles('spikes/m0/s3-wasm/Cargo.toml') != ''
         working-directory: spikes/m0/s3-wasm
         run: cargo run --release --quiet
+      - name: E2E pipeline
+        if: hashFiles('spikes/m0/e2e-pipeline/Cargo.toml') != ''
+        working-directory: spikes/m0/e2e-pipeline
+        run: cargo run --release --quiet
 
   docs:
     name: docs hygiene
