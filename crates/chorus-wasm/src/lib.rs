@@ -1,0 +1,354 @@
+//! 浏览器端 WASM 客户端（正式 crate，替代 S7 spike）。
+//!
+//! 设计：wasm32 目标下导出控制/事件双通道状态机（hello → list → subscribe、切换会话、
+//! 输入、自动重连）；事件流走 `chorus-proto` 二进制 v1 帧。host 目标仅保留可测试的纯逻辑。
+
+#![allow(static_mut_refs)]
+// 该 crate 与 JS 共享线性内存，必须使用少量 unsafe（alloc/dealloc）；无其它 unsafe 用途。
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_impl {
+    use serde_json::{json, Value};
+
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn js_open(url_ptr: *const u8, url_len: usize, channel: i32);
+        fn js_send(data_ptr: *const u8, data_len: usize, channel: i32);
+        fn js_log(msg_ptr: *const u8, msg_len: usize);
+    }
+
+    const CTRL: i32 = 0;
+    const EVENT: i32 = 1;
+
+    static mut TOKEN: String = String::new();
+    static mut LAST_SERVER: String = String::new();
+    static mut AUTHED: bool = false;
+    static mut SESSION_COUNT: usize = 0;
+    static mut SESSION_IDS: Vec<String> = Vec::new();
+    static mut CURRENT: usize = usize::MAX;
+    static mut CURRENT_ID: String = String::new();
+    static mut REQUEST_CTRL: bool = false;
+    static mut REQUEST_EVENT: bool = false;
+    static mut RECONNECTS: usize = 0;
+    static mut EVENT_COUNT: usize = 0;
+    static mut OUTPUT: String = String::new();
+
+    /// 分配 guest 内存供 JS 写入（返回指针）。
+    #[no_mangle]
+    pub extern "C" fn alloc(len: usize) -> *mut u8 {
+        let mut buffer = Vec::<u8>::with_capacity(len.max(1));
+        let ptr = buffer.as_mut_ptr();
+        std::mem::forget(buffer);
+        ptr
+    }
+
+    /// 释放 alloc 分配的内存。
+    #[no_mangle]
+    pub extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+        unsafe {
+            drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+        }
+    }
+
+    /// 启动：保存 token 并打开控制通道。
+    #[no_mangle]
+    pub extern "C" fn start(
+        url_ptr: *const u8,
+        url_len: usize,
+        token_ptr: *const u8,
+        token_len: usize,
+    ) {
+        let url = unsafe { std::slice::from_raw_parts(url_ptr, url_len) };
+        let token = unsafe { std::slice::from_raw_parts(token_ptr, token_len) };
+        unsafe {
+            TOKEN = String::from_utf8_lossy(token).into_owned();
+            LAST_SERVER = String::from_utf8_lossy(url).into_owned();
+            AUTHED = false;
+            SESSION_COUNT = 0;
+            SESSION_IDS.clear();
+            CURRENT = usize::MAX;
+            CURRENT_ID.clear();
+            REQUEST_CTRL = false;
+            REQUEST_EVENT = false;
+            RECONNECTS = 0;
+            EVENT_COUNT = 0;
+            OUTPUT.clear();
+        }
+        unsafe { js_open(url_ptr, url_len, CTRL) };
+    }
+
+    /// JS 在某个通道 open 后调用。
+    #[no_mangle]
+    pub extern "C" fn on_ws_open(channel: i32) {
+        if channel == CTRL {
+            unsafe { REQUEST_CTRL = false };
+            send_hello(CTRL);
+        } else if channel == EVENT {
+            unsafe { REQUEST_EVENT = false };
+            send_hello(EVENT);
+            let id = unsafe { CURRENT_ID.clone() };
+            if !id.is_empty() {
+                let subscribe = json!({"cmd":"subscribe","session":id,"from":0}).to_string();
+                send(&subscribe, EVENT);
+            }
+        }
+    }
+
+    /// JS 在某个通道关闭后调用（触发自动重连）。
+    #[no_mangle]
+    pub extern "C" fn on_ws_closed(channel: i32) {
+        unsafe {
+            if channel == CTRL {
+                AUTHED = false;
+                REQUEST_CTRL = true;
+            } else {
+                REQUEST_EVENT = true;
+            }
+        }
+    }
+
+    /// JS 轮询：是否需要（重新）建立控制通道。
+    #[no_mangle]
+    pub extern "C" fn want_ctrl() -> i32 {
+        unsafe { REQUEST_CTRL as i32 }
+    }
+
+    /// 重连次数（JS 在控制通道重新 open 后调用 `note_reconnect`）。
+    #[no_mangle]
+    pub extern "C" fn reconnect_count() -> usize {
+        unsafe { RECONNECTS }
+    }
+
+    /// JS 在重连成功时调用。
+    #[no_mangle]
+    pub extern "C" fn note_reconnect() {
+        unsafe { RECONNECTS += 1 };
+    }
+
+    /// JS 轮询：是否需要（重新）建立事件通道。
+    #[no_mangle]
+    pub extern "C" fn want_event() -> i32 {
+        unsafe { REQUEST_EVENT as i32 }
+    }
+
+    /// 当前会话下标（usize::MAX 表示未选中）。
+    #[no_mangle]
+    pub extern "C" fn current_index() -> usize {
+        unsafe { CURRENT }
+    }
+
+    /// 切换会话；返回 1 表示成功（JS 需重建事件通道）。
+    #[no_mangle]
+    pub extern "C" fn select_session(index: usize) -> i32 {
+        let ids = unsafe { SESSION_IDS.clone() };
+        if index >= ids.len() {
+            return 0;
+        }
+        unsafe {
+            CURRENT = index;
+            CURRENT_ID = ids[index].clone();
+            OUTPUT.clear();
+            EVENT_COUNT = 0;
+            REQUEST_EVENT = true;
+        }
+        1
+    }
+
+    /// 向当前会话写入输入（JS 传入 UTF-8 字节）。
+    #[no_mangle]
+    pub extern "C" fn send_input(ptr: *const u8, len: usize) {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let text = String::from_utf8_lossy(bytes);
+        let Some(session) = current_session_id() else {
+            return;
+        };
+        let payload = json!({"cmd":"input","session":session,"data":text}).to_string();
+        send(&payload, CTRL);
+    }
+
+    /// 已认证。
+    #[no_mangle]
+    pub extern "C" fn authenticated() -> i32 {
+        unsafe { AUTHED as i32 }
+    }
+
+    /// 会话数量。
+    #[no_mangle]
+    pub extern "C" fn session_count() -> usize {
+        unsafe { SESSION_COUNT }
+    }
+
+    /// 已收到的事件数。
+    #[no_mangle]
+    pub extern "C" fn event_count() -> usize {
+        unsafe { EVENT_COUNT }
+    }
+
+    /// 输出缓冲指针。
+    #[no_mangle]
+    pub extern "C" fn output_ptr() -> *const u8 {
+        unsafe { OUTPUT.as_ptr() }
+    }
+
+    /// 输出缓冲长度。
+    #[no_mangle]
+    pub extern "C" fn output_len() -> usize {
+        unsafe { OUTPUT.len() }
+    }
+
+    /// JS 在收到 WS 消息后调用。
+    #[no_mangle]
+    pub extern "C" fn on_ws_message(ptr: *const u8, len: usize, channel: i32) {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+            return;
+        };
+        if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
+            unsafe { AUTHED = true };
+            send("{\"cmd\":\"list\"}", CTRL);
+        }
+        if channel == CTRL {
+            if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
+                let ids: Vec<String> = sessions
+                    .iter()
+                    .filter_map(|s| s.get("id").and_then(Value::as_str).map(str::to_string))
+                    .collect();
+                unsafe {
+                    SESSION_COUNT = ids.len();
+                    SESSION_IDS = ids;
+                }
+                let current = unsafe { CURRENT };
+                let wanted = unsafe { CURRENT_ID.clone() };
+                let resumed = if !wanted.is_empty() && current != usize::MAX {
+                    unsafe { SESSION_IDS.iter().position(|id| *id == wanted) }
+                } else {
+                    let first = current != usize::MAX
+                        && (current as usize) < unsafe { SESSION_COUNT }
+                        && unsafe { CURRENT_ID.is_empty() };
+                    if first {
+                        Some(current)
+                    } else {
+                        None
+                    }
+                };
+                match resumed {
+                    Some(position) if position != usize::MAX => unsafe {
+                        if position != CURRENT {
+                            OUTPUT.clear();
+                            EVENT_COUNT = 0;
+                        }
+                        CURRENT = position;
+                        CURRENT_ID = SESSION_IDS[position].clone();
+                        REQUEST_EVENT = true;
+                    },
+                    _ => unsafe {
+                        if (current == usize::MAX || current >= SESSION_COUNT) && SESSION_COUNT > 0
+                        {
+                            CURRENT = 0;
+                            CURRENT_ID = SESSION_IDS[0].clone();
+                            REQUEST_EVENT = true;
+                        }
+                    },
+                }
+            }
+        }
+        // 订阅回复里的 replay 依旧是 JSON（控制面），实时事件走二进制 v1 帧
+        if let Some(replay) = value.get("replay").and_then(Value::as_array) {
+            for record in replay {
+                append_chunk(record);
+            }
+        }
+        if value.get("type").and_then(Value::as_str) == Some("event") {
+            if let Some(record) = value.get("record") {
+                append_chunk(record);
+            }
+        }
+        if let Some(error) = value.get("error").and_then(Value::as_str) {
+            log_line(&format!("ws error: {error}"));
+        }
+    }
+
+    /// JS 收到二进制 WS 消息（chorus-proto v1 帧）后调用。
+    #[no_mangle]
+    pub extern "C" fn on_ws_binary(ptr: *const u8, len: usize) {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let Ok((record, _)) = chorus_proto::decode_record(bytes) else {
+            return;
+        };
+        if let chorus_proto::Event::PtyChunk { data, .. } = &record.event {
+            unsafe {
+                OUTPUT.push_str(&String::from_utf8_lossy(data));
+                EVENT_COUNT += 1;
+            }
+        }
+    }
+
+    fn current_session_id() -> Option<String> {
+        let index = unsafe { CURRENT };
+        let ids = unsafe { SESSION_IDS.clone() };
+        ids.get(index).cloned()
+    }
+
+    fn send_hello(channel: i32) {
+        // frames=true：事件流用 chorus-proto 的二进制 v1 帧（与原生传输共用编解码）
+        let hello =
+            json!({"cmd":"hello","token": unsafe { TOKEN.clone() }, "frames": true}).to_string();
+        send(&hello, channel);
+    }
+
+    fn append_chunk(record: &Value) {
+        let Some(data) = record
+            .pointer("/event/PtyChunk/data")
+            .and_then(Value::as_array)
+        else {
+            return;
+        };
+        let bytes: Vec<u8> = data
+            .iter()
+            .filter_map(Value::as_u64)
+            .map(|v| v as u8)
+            .collect();
+        unsafe {
+            OUTPUT.push_str(&String::from_utf8_lossy(&bytes));
+            EVENT_COUNT += 1;
+        }
+    }
+
+    fn send(json: &str, channel: i32) {
+        unsafe { js_send(json.as_ptr(), json.len(), channel) };
+    }
+
+    fn log_line(message: &str) {
+        unsafe { js_log(message.as_ptr(), message.len()) };
+    }
+}
+
+/// 解析一帧 `chorus-proto` 二进制事件并返回 PTY 输出字节（原生目标测试用）。
+pub fn decode_chunk_bytes(frame: &[u8]) -> Option<Vec<u8>> {
+    let (record, _) = chorus_proto::decode_record(frame).ok()?;
+    match record.event {
+        chorus_proto::Event::PtyChunk { data, .. } => Some(data.into_vec()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_pty_chunk_frame() {
+        let record = chorus_proto::EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: chorus_proto::Event::PtyChunk {
+                seq: 1,
+                data: serde_bytes::ByteBuf::from(b"hello-frame".to_vec()),
+            },
+        };
+        let mut frame = Vec::new();
+        chorus_proto::encode_record(&record, &mut frame).expect("encode");
+        let chunk = decode_chunk_bytes(&frame).expect("decode");
+        assert_eq!(chunk, b"hello-frame");
+    }
+}

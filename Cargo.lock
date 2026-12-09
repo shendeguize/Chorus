@@ -382,6 +382,15 @@ name = "chorus-ui-kit"
 version = "0.1.0"
 
 [[package]]
+name = "chorus-wasm"
+version = "0.1.0"
+dependencies = [
+ "chorus-proto",
+ "serde_bytes",
+ "serde_json",
+]
+
+[[package]]
 name = "chorus-web"
 version = "0.1.0"
 
