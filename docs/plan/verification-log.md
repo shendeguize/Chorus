@@ -649,6 +649,16 @@
 - CI：S7 spike 退出 CI，新增正式 wasm E2E
 - 结论：浏览器端从原型走向可维护 crate，构建/体积/行为都有门禁
 
+## V-2026-12-10-70 · WASM 壳补新建会话与错误提示
+
+- wasm 新增导出：`create_shell(script)`（sh -c 脚本建会话）、`create_program(program)`（错误路径测试）、
+  `last_error_ptr/len`、`last_session_ptr/len`；控制通道回复里的 `session`/`error` 会被记录
+- 页面：新增「新建会话」「故意创建失败」按钮与错误提示区，暴露 `s7_create/s7_create_bad/s7_error/s7_select_last`
+- 验证 `./scripts/e2e-wasm-client.sh` 扩展为 9 步：
+  `step-alpha, step-echo1, step-beta, step-echo2, step-reconnect, step-resume, step-create, step-shell-echo, step-error`
+- 产物 236,665 bytes（门禁 280 KB）
+- 结论：WASM 壳具备与 Web 壳对齐的最小功能集（建会话/输入/切换/断线/错误提示）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

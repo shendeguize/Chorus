@@ -137,7 +137,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
 - WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
   （产物 209 KB，CI 有 260 KB 体积阈值）
-  **列会话 + 订阅输出 + 写入输入 + 多会话切换 + 断线自动重连/会话恢复**（CDP 验证）
+  **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）
 - 插件执行闭环：浏览器 `?runplugin=<id>` 自动执行并显示返回值（DOM 断言 `插件返回: 200`）
 - 会话快照：`snapshot` 命令返回元信息 + `last_seq` + `truncated` + 最近输出，供压缩后的 UI 恢复（core/daemon/client/CLI 全链路）
