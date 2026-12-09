@@ -1,0 +1,99 @@
+# Chorus 方案清单（v1）
+
+> 依据 238 个 ADE 项目全量字段分析 + 83 个仓库 README 实测，以及 19 项已确认决策。决策细节见 `docs/adr/`。
+
+## 1. 定位
+
+全栈 Rust、daemon 权威、插件化交付的跨端 Agent 开发环境：桌面（macOS/Linux/Windows）与 TUI 为主入口，
+Web 与移动端为远程管控壳；接入用户自带的 Agent CLI 与模型供给；不自研 Agent、不转售 Token、不自研编辑器。
+
+## 2. 北极星与验收
+
+一个人在三台机器上同时跑 10+ Agent 会话，手机审批、桌面审 diff、TUI 接管，全程同一份事件状态。
+
+- 单机 20 并发会话，常驻 < 2 GB，10k 事件回放 < 1.5 s
+- 桌面冷启动 < 800 ms；WASM Web 首屏（LAN）< 2 s
+- 手机审批往返（LAN）< 200 ms
+- daemon 崩溃 5 s 内重连，会话标记 `interrupted` 且可 `resume`
+- 服务端无明文凭据（自动校验）
+- 插件越权 100% 拦截；WASM `trap` 不影响核心
+- Top5 Agent CLI 各 2 个版本兼容矩阵通过
+
+## 3. 决策台账
+
+| # | 决策 | 后果 |
+| --- | --- | --- |
+| 1 | 个人 + 小团队；楔子=多机多 Agent + 手机接管 + 成本可见 | 企业 RBAC 后置 |
+| 2 | 全栈 Rust、全功能、不以工期为约束 | 靠 M0 门禁控风险 |
+| 3 | 单一内核 + 多薄壳，协议是唯一契约 | 壳可独立发布 |
+| 4 | 不做商业化；用户自带订阅/Key；不代理模型 | ToS 风险最低 |
+| 5 | 不自研 Agent，只做 CLI 适配器 + ACP | 核心中立轻量 |
+| 6 | daemon-first；Host/Environment/Workspace/Session/Task 五层 | server 只做控制面 |
+| 7 | macOS+Linux 首发，Windows beta，iOS 先行，Android 二期 | 测试矩阵按此排 |
+| 8 | 插件双层：官方 native + 第三方 WASM（能力清单） | PTY/进程必须 native |
+| 9 | 事件日志 + 快照，daemon 权威 | 断线续传/审计/成本归因 |
+| 10 | VSCode 薄扩展；IDE 能力收敛到核心 LSP/DAP | 不做编辑器内核 |
+| 11 | 核心最小化，全功能=官方插件集预装 | 裁剪版=换插件集 |
+| 12 | 远程只做直连，relay 留接口 | 无网络运营负担 |
+| 13 | 桌面 GPUI，Web 复用 WASM；spike 失败切 Slint | 需自建约 15 控件 |
+| 14 | v1 只做 L0 本机进程 + L1 容器 | 云沙箱留接口 |
+| 15 | 单用户多设备；配对码 + 设备证书 + Keychain + E2EE | 多用户 P1 |
+| 16 | 功能冻结线与四项不做 | 范围争议以此为准 |
+| 17 | trunk-based + Conventional Commits + 钩子 | 见 CONTRIBUTING |
+| 18 | 协议 v1：WS 二进制 CBOR + REST；只增不改 | 壳/插件独立发布 |
+| 19 | 测试与 M0 门禁 | 见 ADR-0019 |
+
+## 4. 架构
+
+```
+GPUI 桌面 │ Ratatui TUI │ WASM Web │ iOS/Android 原生壳 │ VS Code 扩展
+                    │  Chorus Wire Protocol v1
+        ┌───────────▼───────────┐      ┌──────────────────────┐
+        │ chorus-daemon（每 Host）│◄────►│ chorus-server（可选）  │
+        └───────────┬───────────┘      └──────────────────────┘
+                    │ native + WASM 插件
+   Agent 适配器 │ 模型 provider │ 通知 │ 看板 │ 成本 │ 语音 │ Git/PR
+```
+
+Cargo workspace：`chorus-core`、`chorus-proto`、`chorus-daemon`、`chorus-host`、`chorus-plugin-host`、
+`chorus-plugins-official`、`chorus-ui-kit`、`chorus-desktop`、`chorus-tui`、`chorus-web`、
+`chorus-mobile-core`、`chorus-cli`；另有 `clients/vscode`（TS 薄扩展）。
+
+## 5. 关键设计
+
+- **事件**：`session.created / agent.spawned / pty.chunk / tool.call / approval.requested / file.changed /
+  session.exited`；CBOR；每 500 事件或 60 s 快照；`last_event_id` 续传。
+- **多机**：Host 以 mTLS + host token 注册；server 只存事件索引、Host 元数据、凭据密文；会话不迁移，只重建。
+- **Agent 接入**：适配器契约 `spawn/parse/probe/health`；P0 五个 CLI，P1 扩至 10+ 并接 ACP。
+- **模型/订阅**：注册表 + Keychain + 运行时注入；用量解析 + 本机回环只读网关做预算熔断。
+- **插件**：清单 `id/version/kind/capabilities/contributes/signature`；能力 `fs/net/proc/ui/model/notify/session.observe`。
+- **安全**：进程组/Job Object 回收；daemon panic 由 supervisor 重启；会话 `interrupted → resume`；日志脱敏；
+  配对码一次性 5 分钟；iOS 只管控不执行。
+
+## 6. 功能冻结线
+
+**核心**：会话/PTY 池、事件日志、协议、认证/配对、插件宿主、模型与凭据注册表、workspace/worktree、LSP/DAP、遥测（默认关）。
+
+**官方插件**：Agent 适配器、模型 provider、看板、成本、通知（Slack/Telegram/Webhook/APNs/FCM）、移动审批、
+VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预留）。
+
+**不做**：自研 Agent runtime、转售 Token、自研编辑器内核、云托管 SaaS、团队 RBAC。
+
+## 7. 里程碑
+
+| 阶段 | 周期 | 交付 | 门禁 |
+| --- | --- | --- | --- |
+| P0 | 1–2 天 | git 流程、ADR、workspace 骨架、CI | 提交规范 + 钩子生效 |
+| M0 | 2–3 周 | GPUI/PTY/wasmtime/uniffi/协议 五项 spike | 失败→Slint 或换 PTY 库 |
+| M1 | 8–10 周 | 内核 + daemon + TUI + 3 适配器 + CLI | 20 会话压测 |
+| M2 | 10–12 周 | GPUI 桌面、控件库、diff、看板、成本、8 适配器 | 冷启动 < 800 ms |
+| M3 | 8–10 周 | server 控制面、多 Host、E2EE 凭据同步、WASM Web | 跨机事件 < 500 ms |
+| M4 | 8 + 6 周 | iOS / Android 壳 | LAN 审批 < 200 ms |
+| M5 | 8 周 | 插件 SDK、官方插件包、VSCode 桥 | 越权 100% 拦截 |
+| M6 | 持续 | a11y、i18n、打包、性能、安全审计 | 三平台可复现构建 |
+
+## 8. 风险
+
+GPUI pre-1.0（锁版本 + Slint 兜底）；移动双栈（uniffi 单一契约）；iOS 不能执行本机进程（产品边界）；
+macOS 不上 MAS（notarized DMG）；CLI 版本漂移（探测 + 矩阵 + 回滚）；Rust 人才（结对 + 收窄 API）；
+无商业化（开源 + 社区插件）；插件安全（WASM + 能力清单 + 签名）。
