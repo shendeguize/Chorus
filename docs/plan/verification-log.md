@@ -417,6 +417,16 @@
   - `./scripts/e2e-pairing.sh`：CLI 全流程同样通过，密文无明文
 - 结论：ADR-0015 的「配对确认 + 凭据同步」有了可操作闭环（仍缺 UI 展示与自动调度）
 
+## V-2026-12-10-49 · TUI 设备配对面板
+
+- 变更：TUI 新增配对面板（`p` 打开）：显示本机设备公钥、配对 id/SAS、对端公钥、操作提示；
+  面板内 `i` 输入对端公钥发起配对、`c` 确认（密文保存到 `/tmp/chorus-pairing-<id>.sealed`）、
+  `o` 输入密文文件路径完成导入、`Esc` 关闭
+- 验证：
+  - 单测 11/11（新增面板渲染：公钥、SAS、标题）
+  - `./scripts/e2e-tui-pairing.sh`：`--snapshot --pairing` 渲染出「设备配对」与本机 64 位 hex 公钥
+- 结论：配对/凭据能力有了 TUI 入口（协议与 CLI 流程上一轮已验证）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
