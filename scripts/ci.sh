@@ -35,6 +35,11 @@ if [ "${1:-}" = "--e2e" ] || [ "${2:-}" = "--e2e" ] || [ "${3:-}" = "--e2e" ]; t
   ./scripts/e2e-tui.sh
 fi
 
+if [ "${1:-}" = "--real-agent" ] || [ "${2:-}" = "--real-agent" ] || [ "${3:-}" = "--real-agent" ]; then
+  echo "==> e2e: real agent (claude)"
+  ./scripts/e2e-real-agent.sh
+fi
+
 if [ "${1:-}" = "--spikes" ] || [ "${2:-}" = "--spikes" ]; then
   # 仅运行已实现的门禁用例；s1/s5 落地后再加入
   for spike in s2-pty s3-wasm s4-proto e2e-pipeline; do
