@@ -67,6 +67,8 @@ pub fn handle_ws(
         return;
     };
     let mut authed = false;
+    // 客户端可在请求里带 "frames": true，要求事件流走二进制 v1 帧（chorus-proto）
+    let mut frames = false;
     loop {
         let message = match ws.read() {
             Ok(message) => message,
@@ -83,6 +85,9 @@ pub fn handle_ws(
             ));
             continue;
         };
+        if request.get("frames").and_then(serde_json::Value::as_bool) == Some(true) {
+            frames = true;
+        }
         match crate::server::execute(
             &request,
             &manager,
@@ -108,10 +113,20 @@ pub fn handle_ws(
                     return;
                 }
                 for record in events {
-                    let payload =
-                        serde_json::json!({"type": "event", "record": record}).to_string();
-                    if ws.send(tungstenite::Message::Text(payload.into())).is_err() {
-                        return;
+                    if frames {
+                        let mut buf = Vec::new();
+                        if chorus_proto::encode_record(&record, &mut buf).is_err() {
+                            return;
+                        }
+                        if ws.send(tungstenite::Message::Binary(buf.into())).is_err() {
+                            return;
+                        }
+                    } else {
+                        let payload =
+                            serde_json::json!({"type": "event", "record": record}).to_string();
+                        if ws.send(tungstenite::Message::Text(payload.into())).is_err() {
+                            return;
+                        }
                     }
                 }
                 return;

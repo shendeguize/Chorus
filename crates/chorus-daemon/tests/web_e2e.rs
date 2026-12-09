@@ -108,6 +108,18 @@ fn open_ws(addr: &str) -> (Ws, Value) {
     (socket, Value::Null)
 }
 
+fn read_message(socket: &mut Ws) -> Message {
+    loop {
+        match socket.read() {
+            Ok(msg) => return msg,
+            Err(tungstenite::Error::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                continue;
+            }
+            Err(err) => panic!("ws read: {err:?}"),
+        }
+    }
+}
+
 fn send_json(socket: &mut Ws, value: Value) {
     socket
         .send(Message::Text(value.to_string().into()))
@@ -305,5 +317,47 @@ fn serves_page_and_ws_control_plane() {
     assert_eq!(replay_len, 0, "从 last_seq+1 续订不应有旧回放: {resumed}");
 
     drop(daemon);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ws_binary_frames_stream_events() {
+    let dir = tmp("frames");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let daemon = Daemon::start(&dir);
+    let (mut ws, _) = open_ws(&daemon.ws);
+
+    // hello 里声明 frames=true：后续事件流走二进制 v1 帧
+    send_json(
+        &mut ws,
+        json!({"cmd":"hello","token":"web-token","frames":true}),
+    );
+    assert_eq!(recv_json(&mut ws)["authenticated"], true);
+
+    send_json(
+        &mut ws,
+        json!({"cmd":"create","program":"sh","args":["-c","while true; do printf 'frames-marker\\n'; sleep 0.2; done"],"agent":"t","workspace":"/tmp"}),
+    );
+    let id = recv_json(&mut ws)["session"]
+        .as_str()
+        .expect("session")
+        .to_string();
+    send_json(&mut ws, json!({"cmd":"subscribe","session":id,"from":0}));
+    let _reply = recv_json(&mut ws);
+
+    let mut found = false;
+    for _ in 0..200 {
+        let msg = read_message(&mut ws);
+        if let Message::Binary(bytes) = msg {
+            let (record, _) = chorus_proto::decode_record(&bytes).expect("decode frame");
+            if let chorus_proto::Event::PtyChunk { data, .. } = &record.event
+                && String::from_utf8_lossy(data).contains("frames-marker")
+            {
+                found = true;
+                break;
+            }
+        }
+    }
+    assert!(found, "应在二进制帧中收到 frames-marker");
     std::fs::remove_dir_all(dir).ok();
 }
