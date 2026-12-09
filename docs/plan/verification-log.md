@@ -437,6 +437,18 @@
   - `e2e-web-browser.sh`：无头 Chrome DOM 断言出现「设备配对」与 64 位 hex 公钥
 - 结论：配对/凭据能力在 TUI 与 Web 两个壳都可操作（协议层已由双 daemon E2E 覆盖）
 
+## V-2026-12-10-51 · 浏览器内真实配对交互（CDP 驱动）
+
+- 新增 `scripts/cdp-drive.mjs`：用 Chrome DevTools Protocol 连接页面，真实点击「发起配对 → 确认 → 导入」，
+  读取 DOM 中的本机公钥与 SAS
+- `scripts/e2e-web-pairing-browser.sh`：daemon A（Web）+ daemon B（对端），B 用 CLI 发起并确认，
+  浏览器在 A 页面完成发起/确认/导入；断言：
+  - 浏览器显示 SAS == B 的 SAS
+  - 确认后生成密文（124 hex 字符）
+  - 导入后 A 的保险库出现对端凭据（`peer.key`），CLI 也能读到值
+- 结果：`CDP-PASS sas=… sealed_for_peer_len=124 imported=peer.key`
+- 结论：Web 壳的配对不是「DOM 文本存在」，而是**真实点击流程可用**；也为后续 UI 自动化建立了 CDP 基础设施
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
