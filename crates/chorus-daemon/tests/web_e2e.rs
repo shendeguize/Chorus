@@ -86,8 +86,17 @@ fn http_get(addr: &str, path: &str) -> String {
         "GET {path} HTTP/1.1\r\nHost: chorus\r\nConnection: close\r\n\r\n"
     )
     .expect("send");
+    // 服务端关闭时可能带 RST（未读字节），按 EOF 处理
     let mut response = String::new();
-    stream.read_to_string(&mut response).expect("read response");
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => response.push_str(&String::from_utf8_lossy(&chunk[..n])),
+            Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset => break,
+            Err(err) => panic!("read response: {err}"),
+        }
+    }
     response
 }
 
