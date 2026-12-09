@@ -120,6 +120,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Windows：Job Object（KILL_ON_JOB_CLOSE）整树回收已实现，交叉编译通过（运行时待真机）
 - TUI：切换/新建会话时自动重新订阅（此前会停留在旧会话事件流）
 - 插件宿主 MVP：能力清单（fs/net/proc/ui/model/notify/session.observe）+ native 注册表 + WASM 沙箱（默认拒绝、燃料/内存上限、trap 隔离）
+- daemon 装配：扫描 `<data>/plugins/<id>/{manifest.json,plugin.wasm}`，`plugins` 命令列出状态、`plugin-run` 执行 wasm；清单损坏/能力被拒都不影响 daemon 主流程
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
 ## 8. 风险

@@ -148,6 +148,17 @@
 - 结果：5/5；合成输出里检测到 `trust this folder` / `login` 时状态栏给出「按 i 输入回答」并高亮，用户发送输入后自动清除
 - 结论：真实 `claude` 的信任/登录提示在 TUI 里有明确引导，不再需要盲猜
 
+## V-2026-12-10-20 · daemon 插件装配与能力拒绝
+
+- 命令：`cargo test -p chorus-daemon --test plugin_e2e`
+- 结果：PASS
+  - 数据目录 `plugins/` 下三个插件：`acme.net`（声明 net）ready、`acme.proc`（未声明 proc-spawn）ready 但执行被拒、`broken`（坏 JSON）status=error
+  - `plugin-run acme.net` → 200（host 的 `chorus:net/fetch` 被注入）
+  - `plugin-run acme.proc` → `capability denied`，随后 `ping` 仍正常（拒绝不影响 daemon）
+  - 不存在的插件返回错误
+- 交叉编译：daemon/plugin-host 依赖 wasmtime，交叉需要目标 C 工具链；cross-check 拆成「无 wasm 依赖（四目标）」+「含 wasm 依赖（darwin/windows）」两组
+- 结论：插件从「库」变成「daemon 可装载、可观测、可执行」的能力单元；插件故障被隔离在单插件内
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
