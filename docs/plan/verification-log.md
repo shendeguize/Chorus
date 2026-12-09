@@ -280,6 +280,17 @@
 - 附带改进：URL 参数（token/demo）、控制/订阅连接自动重连、移动端响应式布局
 - 结论：Web 壳不是「能返回 HTML」，而是**真实浏览器里能连上 daemon 并渲染会话输出**
 
+## V-2026-12-10-35 · Web 多会话/重连 + daemon info
+
+- 变更：
+  - daemon 新增 `info` 命令（version / proto / sessions / plugins / devices），CLI 加 `info` 子命令
+  - Web 页：显示 daemon 信息、会话运行/退出状态、每会话输出缓存（切回不丢）、每 2s 刷新列表、token 存 localStorage
+- 验证：
+  - `cargo test -p chorus-daemon --test web_e2e`：info 字段完整；**断线重连后新订阅回放包含历史输出**；两个会话在 list 中并存
+  - `./scripts/e2e-cli.sh`：`cli info` 输出 `version=... proto=...`
+  - `./scripts/e2e-web-browser.sh`：无头 Chrome DOM 断言增加 `proto=`（信息栏渲染成功）
+- 结论：Web 壳从「能连」提升到「多会话可切换、断线可恢复、能看到 daemon 状态」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

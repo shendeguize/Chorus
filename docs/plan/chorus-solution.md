@@ -133,6 +133,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - TUI 内驱动 claude 进入 REPL 的 E2E：`scripts/e2e-tui-claude-drive.sh`
 - Web 壳 MVP：daemon `--http` 静态页面 + `--ws` WebSocket 控制面（共享命令执行、强制 token 鉴权），E2E 覆盖页面与 WS 会话流
 - Web 壳真实浏览器验证：无头 Chrome 渲染出会话列表与输出（桌面/移动两种视口截图），支持 `?token=&demo=1` 与断线重连
+- Web 多会话 UI（输出缓存/退出状态/2s 刷新/localStorage token）+ daemon `info`（版本/协议/计数）
 - `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`；真实 claude 仍拒绝按键，需以 tmux/script 为参照对齐握手
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
