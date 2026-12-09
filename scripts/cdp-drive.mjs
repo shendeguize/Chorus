@@ -192,6 +192,32 @@ if (mode === "dom") {
   process.exit(0);
 }
 
+if (mode === "script") {
+  // 通用脚本模式：等基础就绪 → 执行用户脚本（可 await）→ 返回/断言结果
+  const readyExpression =
+    "(document.getElementById('out')?.textContent || '').includes('sessions=')";
+  if (!(await waitFor(readyExpression, 25000))) {
+    console.error("CDP: 页面未就绪");
+    process.exit(1);
+  }
+  const script = arg2;
+  if (!script) {
+    console.error("script 模式需要 <script>");
+    process.exit(2);
+  }
+  const result = await evaluate(script);
+  const text = typeof result === "string" ? result : JSON.stringify(result);
+  const mustContain = (arg3 || "").split("|").filter(Boolean);
+  const missing = mustContain.filter((needle) => !text.includes(needle));
+  if (missing.length > 0) {
+    console.error("CDP: 结果缺少 " + missing.join(", ") + "；实际: " + text.slice(0, 300));
+    process.exit(1);
+  }
+  console.log("CDP-PASS script result=" + JSON.stringify(text.slice(0, 300)));
+  cleanup();
+  process.exit(0);
+}
+
 if (mode === "session") {
   // 1) 等待设备公钥（说明已连上）
   if (!(await waitFor(`(document.getElementById('device-pubkey')?.textContent || '').match(/[0-9a-f]{64}/) !== null`))) {

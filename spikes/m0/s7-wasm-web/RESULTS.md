@@ -20,6 +20,13 @@ CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=3 marker=true
 
 （`echo=true`：页面把 `wasm-input` 写入会话，PTY 回显 `echo:wasm-input` 被事件通道读到）
 
+- 多会话切换（2026-12-10 扩展）：列表就绪后自动订阅首个会话；`select_session` 清空输出并请求
+  JS 重建事件通道（daemon 的 subscribe 独占连接，切换必须重连）；页面每 100ms 轮询 `want_event`。
+- 双会话验证：
+  ```
+  CDP-PASS script result="step-alpha,step-echo1,step-beta,step-echo2 | S7 sessions=2 current=1 ..."
+  ```
+  即：会话 0 收到 marker-alpha → 输入回显 → 切到会话 1 收到 marker-beta → 再输入回显。
 - wasm 产物 ~80 KB（release, lto, opt-level=s）。
 
 ## 结论

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# S7：浏览器内 WASM 客户端（手写胶水）连 daemon WS，读取会话数并渲染 PASS。
+# S7：浏览器内 WASM 客户端（双通道 WS + 多会话切换 + 输入回显）。
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
@@ -28,20 +28,49 @@ for _ in $(seq 1 50); do grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && 
 ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 [ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
 
-"$REPO/target/debug/chorus-cli" --socket "$tmp/d.sock" create --program sh --arg -c \
-  --arg "printf 'hello from wasm\\n'; while read line; do printf 'echo:%s\\n' \"\$line\"; done" \
-  --agent spike --workspace /tmp >/dev/null
+mk_session() {
+  local marker="$1"
+  local cmd="printf \"$marker\\n\"; while read line; do printf \"echo:%s\\n\" \"\$line\"; done"
+  "$REPO/target/debug/chorus-cli" --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "$cmd" --agent spike --workspace /tmp >/dev/null
+}
+mk_session marker-alpha
+mk_session marker-beta
 
 python3 -m http.server 8899 --bind 127.0.0.1 >"$tmp/http.log" 2>&1 &
 http_pid=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:8899/page.html" && break; sleep 0.1; done
 
-node "$REPO/scripts/cdp-drive.mjs" dom \
+script='(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = () => (document.getElementById("out")?.textContent) || "";
+  const raw = () => (window.s7_out ? window.s7_out() : "") || "";
+  const waitRaw = async (needle) => {
+    for (let i = 0; i < 150; i++) {
+      if (raw().includes(needle)) return true;
+      await sleep(200);
+    }
+    return false;
+  };
+  const evidence = [];
+  if (!(await waitRaw("marker-alpha"))) return "FAIL no-alpha; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-alpha");
+  window.s7_send("wasm-first");
+  if (!(await waitRaw("echo:wasm-first"))) return "FAIL no-echo1; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-echo1");
+  if (!window.s7_select(1)) return "FAIL select; out=" + out();
+  if (!(await waitRaw("marker-beta"))) return "FAIL no-beta; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-beta");
+  window.s7_send("wasm-second");
+  if (!(await waitRaw("echo:wasm-second"))) return "FAIL no-echo2; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-echo2");
+  return evidence.join(",") + " | " + out();
+})()'  
+
+node "$REPO/scripts/cdp-drive.mjs" script \
   "http://127.0.0.1:8899/page.html?ws=ws://${ws_addr}&token=web-token" \
-  "(() => { const t = (document.getElementById('out')?.textContent) || ''; return (t.includes('WASM-WEB-PASS') && t.includes('marker=true')) ? t : false; })()" \
-  "(() => window.s7_send('wasm-input'))()" \
-  "(() => { const t = (document.getElementById('out')?.textContent) || ''; return t.includes('echo=true') ? t : false; })()" \
+  "$script" "step-alpha|step-echo1|step-beta|step-echo2" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || {
-    echo "s7 FAIL：浏览器 WASM 客户端未拿到会话"; tail -10 "$tmp/cdp.err"; exit 1
+    echo "s7 FAIL"; tail -6 "$tmp/cdp.err"; exit 1
   }
-grep -o "CDP-PASS.*" "$tmp/cdp.out" | head -1
+grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1

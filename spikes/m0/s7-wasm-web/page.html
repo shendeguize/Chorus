@@ -2,7 +2,11 @@
 <html lang="zh">
 <head><meta charset="utf-8"><title>S7 WASM Web Client</title></head>
 <body>
-<div style="margin-bottom:8px"><input id="input" placeholder="发送到会话"><button id="send">发送</button></div>
+<div style="margin-bottom:8px">
+  <input id="session-index" placeholder="会话下标" size="6">
+  <button id="switch">切换会话</button>
+  <input id="input" placeholder="发送到会话"><button id="send">发送</button>
+</div>
 <pre id="out">pending</pre>
 <script type="module">
 const params = new URLSearchParams(location.search);
@@ -12,9 +16,9 @@ const bytes = await (await fetch(wasmUrl)).arrayBuffer();
 let instance = null;
 const sockets = [null, null];
 const pendingSends = [[], []];
-
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+let wsUrl = params.get("ws") || "ws://127.0.0.1:8090";
 
 function read(ptr, len) {
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, ptr, len));
@@ -26,24 +30,26 @@ function writeInto(bytes) {
   return ptr;
 }
 
+function openChannel(channel) {
+  const ws = new WebSocket(wsUrl);
+  sockets[channel] = ws;
+  ws.onopen = () => {
+    instance.exports.on_ws_open(channel);
+    for (const msg of pendingSends[channel].splice(0)) ws.send(msg);
+  };
+  ws.onmessage = (event) => {
+    const data = encoder.encode(event.data);
+    const p = writeInto(data);
+    instance.exports.on_ws_message(p, data.length, channel);
+    instance.exports.dealloc(p, data.length);
+  };
+}
+
 const imports = {
   env: {
     js_open: (ptr, len, channel) => {
-      const url = read(ptr, len);
-      const ws = new WebSocket(url);
-      sockets[channel] = ws;
-      ws.onopen = () => {
-        instance.exports.on_ws_open(channel);
-        for (const msg of pendingSends[channel].splice(0)) ws.send(msg);
-      };
-      ws.onclose = () => {};
-      ws.onerror = () => {};
-      ws.onmessage = (event) => {
-        const data = encoder.encode(event.data);
-        const p = writeInto(data);
-        instance.exports.on_ws_message(p, data.length, channel);
-        instance.exports.dealloc(p, data.length);
-      };
+      wsUrl = read(ptr, len);
+      openChannel(channel);
     },
     js_send: (ptr, len, channel) => {
       const text = read(ptr, len);
@@ -58,7 +64,6 @@ const imports = {
 const wasm = await WebAssembly.instantiate(bytes, imports);
 instance = wasm.instance;
 
-const wsUrl = params.get("ws") || "ws://127.0.0.1:8090";
 const token = params.get("token") || "web-token";
 const u = encoder.encode(wsUrl);
 const tk = encoder.encode(token);
@@ -66,18 +71,53 @@ const up = writeInto(u);
 const tp = writeInto(tk);
 instance.exports.start(up, u.length, tp, tk.length);
 
+// 事件通道按需建立/重建（切换会话时需重连）
+setInterval(() => {
+  if (instance && instance.exports.want_event() === 1) {
+    const old = sockets[1];
+    if (old) {
+      old.onclose = null;
+      old.onmessage = null;
+      old.close();
+    }
+    sockets[1] = null;
+    openChannel(1);
+  }
+}, 100);
+
 function s7Send(text) {
   if (!instance) return false;
   const payload = text.endsWith("\n") ? text : text + "\n";
-  const bytes = encoder.encode(payload);
-  const ptr = writeInto(bytes);
-  instance.exports.send_input(ptr, bytes.length);
-  instance.exports.dealloc(ptr, bytes.length);
+  const data = encoder.encode(payload);
+  const ptr = writeInto(data);
+  instance.exports.send_input(ptr, data.length);
+  instance.exports.dealloc(ptr, data.length);
   return true;
 }
 window.s7_send = s7Send;
+window.s7_out = () => {
+  const len = instance.exports.output_len();
+  if (len === 0) return "";
+  return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), len));
+};
+window.s7_select = (index) => {
+  if (!instance) return false;
+  if (instance.exports.select_session(index) !== 1) return false;
+  const old = sockets[1];
+  if (old) {
+    old.onclose = null;
+    old.onmessage = null;
+    old.close();
+  }
+  sockets[1] = null;
+  return true;
+};
 document.getElementById("send").onclick = () => {
   if (s7Send(document.getElementById("input").value)) document.getElementById("input").value = "";
+};
+document.getElementById("switch").onclick = () => {
+  const index = Number(document.getElementById("session-index").value);
+  window.s7_select(Number.isInteger(index) ? index : 0);
 };
 
 setInterval(() => {
@@ -86,13 +126,15 @@ setInterval(() => {
   const events = instance.exports.event_count();
   const outLen = instance.exports.output_len();
   const output = outLen > 0
-    ? new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), outLen))
+    ? decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), outLen))
     : "";
-  const hasMarker = output.includes("hello from wasm");
-  const hasEcho = output.includes("echo:wasm-input");
+  const current = instance.exports.current_index();
+  const hasAlpha = output.includes("marker-alpha");
+  const hasBeta = output.includes("marker-beta");
+  const hasEcho = output.includes("echo:wasm-");
   if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
-      `WASM-WEB-PASS wire=ws-ndjson sessions=${count} events=${events} marker=${hasMarker} echo=${hasEcho}`;
+      `S7 sessions=${count} current=${current} events=${events} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
   }
 }, 200);
 </script>
