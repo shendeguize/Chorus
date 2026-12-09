@@ -114,6 +114,68 @@ impl DaemonClient {
         Ok(token)
     }
 
+    /// 本机设备公钥（E2EE 交换用）。
+    pub fn device_pubkey(&mut self) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"device-pubkey"}))?;
+        ensure_ok(&reply)?;
+        reply["pubkey"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing pubkey"))
+    }
+
+    /// 写入凭据。
+    pub fn vault_set(&mut self, name: &str, value: &str) -> std::io::Result<()> {
+        ensure_ok(&self.call(json!({"cmd":"vault-set","name":name,"value":value}))?)
+    }
+
+    /// 读取凭据（不存在返回 None）。
+    pub fn vault_get(&mut self, name: &str) -> std::io::Result<Option<String>> {
+        let reply = self.call(json!({"cmd":"vault-get","name":name}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["value"].as_str().map(str::to_string))
+    }
+
+    /// 列出凭据名。
+    pub fn vault_list(&mut self) -> std::io::Result<Vec<String>> {
+        let reply = self.call(json!({"cmd":"vault-list"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["names"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect())
+    }
+
+    /// 导出凭据给目标设备（密文 hex）。
+    pub fn vault_export(&mut self, to: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"vault-export","to":to}))?;
+        ensure_ok(&reply)?;
+        reply["sealed"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing sealed"))
+    }
+
+    /// 导入其它设备密文，返回条数。
+    pub fn vault_import(&mut self, sealed: &str) -> std::io::Result<u64> {
+        let reply = self.call(json!({"cmd":"vault-import","sealed":sealed}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["imported"].as_u64().unwrap_or(0))
+    }
+
+    /// 与对端公钥的配对短码。
+    pub fn pairing_code(&mut self, peer: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"pairing-code","peer":peer}))?;
+        ensure_ok(&reply)?;
+        reply["code"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing code"))
+    }
+
     /// 插件加载审计（最近 `limit` 条）。
     pub fn audit(&mut self, limit: usize) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"audit","limit":limit}))?;
