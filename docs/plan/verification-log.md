@@ -512,6 +512,17 @@
   ```
 - 结论：WASM 客户端具备「多会话 + 切换 + 输入回显」，接近可用壳的最小能力集
 
+## V-2026-12-10-58 · WASM 客户端自动重连与会话恢复
+
+- 变更：通道关闭 → wasm 置 `want_ctrl/want_event`；JS 轮询重建并重新 hello/list；
+  wasm 用 `CURRENT_ID` 在重连后的会话列表中找回同一会话并重新 subscribe（replay 恢复输出）
+- 验证（单页 CDP 脚本）：
+  ```
+  CDP-PASS script result="step-alpha,step-echo1,step-reconnect,step-resume,step-echo2 | S7 sessions=2 current=0 events=8 reconnects=1 ..."
+  CDP-PASS script result="step-alpha,step-echo1,step-beta,step-echo2"   # 多会话切换回归
+  ```
+- 结论：WASM 壳具备断线自愈能力；重连后输入/输出/会话选择都正确恢复
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
