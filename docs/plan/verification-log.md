@@ -759,6 +759,18 @@
 - 附注：交互式增量渲染只重绘变化单元，屏幕文本断言以完整重绘的行为准
 - 结论：TUI 面板不只「快照可见」，真实按键操作（轮换/发起配对）也可端到端验证
 
+## V-2026-12-10-80 · TUI 配对完整闭环（PTY）
+
+- 新 `scripts/e2e-tui-pair-complete.sh`：TUI 内真实按键完成
+  `p` → `i` 输入对端公钥 → `c` 确认（密文落盘）→ `o` 输入对端密文路径 → Enter 导入
+- 对端由第二个 daemon + CLI 发起并确认，提供发给 A 的密文
+- 断言：
+  - TUI 显示的 SAS 与对端一致（`短码SAS:<code>`）
+  - 确认后出现「已确认」提示
+  - 导入后 A 的保险库出现对端凭据 `peer.key=sk-from-peer`
+  - A 的 peers 记录对端且 `peers.json` 落盘
+- 结论：TUI 的配对流程（发起/确认/导入）在真实按键下完整可用，非仅快照展示
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
