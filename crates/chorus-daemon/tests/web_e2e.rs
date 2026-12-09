@@ -156,7 +156,7 @@ fn serves_page_and_ws_control_plane() {
     assert_eq!(info["ok"], true);
     assert!(info["version"].as_str().is_some_and(|v| !v.is_empty()));
     assert!(info["proto"].as_u64().is_some_and(|v| v >= 1));
-    assert!(info["sessions"].is_u64());
+    assert!(info["session_count"].is_u64());
 
     send_json(&mut socket, json!({"cmd":"list"}));
     assert!(recv_json(&mut socket)["sessions"].is_array());
@@ -261,6 +261,15 @@ fn serves_page_and_ws_control_plane() {
         replay_text.contains("hello-web"),
         "重连回放应包含历史输出: {replay_text:?}"
     );
+    // 快照续订语义：从 last_seq+1 订阅不应重复回放旧事件
+    let snap_last = snap["snapshot"]["last_seq"].as_u64().unwrap_or(0);
+    send_json(
+        &mut reconnect,
+        json!({"cmd":"subscribe","session":session,"from":snap_last + 1}),
+    );
+    let resumed = recv_json(&mut reconnect);
+    let replay_len = resumed["replay"].as_array().map(|a| a.len()).unwrap_or(0);
+    assert_eq!(replay_len, 0, "从 last_seq+1 续订不应有旧回放: {resumed}");
 
     drop(daemon);
     std::fs::remove_dir_all(dir).ok();

@@ -361,7 +361,7 @@ pub(crate) fn execute(
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),
             "proto": chorus_proto::PROTO_MAJOR,
-            "sessions": manager.list().map(|s| s.len()).unwrap_or(0),
+            "session_count": manager.list().map(|s| s.len()).unwrap_or(0),
             "plugins": plugins.ready_count(),
             "devices": auth.device_count(),
         })),

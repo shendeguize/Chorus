@@ -148,8 +148,10 @@ const INDEX_HTML: &str = r#"<!doctype html>
 <script>
 const WS_URL = "__WS_URL__";
 const params = new URLSearchParams(location.search);
+const presetSession = params.get("session");
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
 let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
+let pendingSubscribe = null;
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -177,14 +179,12 @@ function applyEvent(record) {
     log("会话已退出 code=" + e.SessionExited.code);
   }
 }
-function subscribeSession(id) {
-  if (session && session !== id) outputs[session] = output;
-  session = id; output = outputs[id] || ""; render();
+function openEventStream(id, from) {
   if (events) { try { events.close(); } catch (e) {} }
   events = new WebSocket(WS_URL);
   events.onopen = () => {
     events.send(JSON.stringify({cmd: "hello", token}));
-    events.send(JSON.stringify({cmd: "subscribe", session: id, from: 0}));
+    events.send(JSON.stringify({cmd: "subscribe", session: id, from}));
   };
   events.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
@@ -194,6 +194,13 @@ function subscribeSession(id) {
   };
   events.onclose = () => { log("订阅连接断开，1s 后重连"); setTimeout(() => { if (session === id) subscribeSession(id); }, 1000); };
   log("订阅 " + id);
+}
+function subscribeSession(id) {
+  if (session && session !== id) outputs[session] = output;
+  session = id; output = outputs[id] || ""; render();
+  pendingSubscribe = id;
+  // 先取快照：若日志被压缩则用尾部填屏，再从 last_seq+1 续订
+  send({cmd: "snapshot", session: id, tail_bytes: 8192});
 }
 function connect() {
   token = ($("token").value || "").trim();
@@ -207,6 +214,17 @@ function connect() {
     if (msg.result !== undefined && msg.ok) {
       $("plugin-out").textContent = "插件返回: " + msg.result;
       log("插件返回: " + msg.result);
+    }
+    if (msg.snapshot && pendingSubscribe === msg.snapshot.id) {
+      const snap = msg.snapshot;
+      const id = snap.id;
+      pendingSubscribe = null;
+      if (snap.truncated) {
+        output = snap.tail || "";
+        render();
+        log("已从快照恢复（历史被压缩）: " + id);
+      }
+      openEventStream(id, snap.truncated ? (snap.last_seq + 1) : 0);
     }
     if (msg.plugins && Array.isArray(msg.plugins)) {
       const box = $("plugins"); box.innerHTML = "";
@@ -224,13 +242,16 @@ function connect() {
         }
       });
     }
+    if (msg.sessions && presetSession && !pendingSubscribe && !session) {
+      subscribeSession(presetSession);
+    }
     if (msg.version) {
-      infoText = "v" + msg.version + " · proto=" + msg.proto + " · plugins=" + msg.plugins + " · devices=" + msg.devices;
+      infoText = "v" + msg.version + " · proto=" + msg.proto + " · sessions=" + msg.session_count + " · plugins=" + msg.plugins + " · devices=" + msg.devices;
       $("info").textContent = infoText;
     }
-    if (msg.sessions) {
+    if (Array.isArray(msg.sessions)) {
       drawSessions(msg.sessions);
-      if (params.get("demo") === "1" && !autoDemoDone && msg.sessions.length === 0) {
+      if (params.get("demo") === "1" && !autoDemoDone && !presetSession && msg.sessions.length === 0) {
         autoDemoDone = true;
         send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
       }

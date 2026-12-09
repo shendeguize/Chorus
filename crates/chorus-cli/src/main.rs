@@ -155,7 +155,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "version={} proto={} sessions={} plugins={} devices={}",
                     reply["version"].as_str().unwrap_or("?"),
                     reply["proto"].as_u64().unwrap_or(0),
-                    reply["sessions"].as_u64().unwrap_or(0),
+                    reply["session_count"].as_u64().unwrap_or(0),
                     reply["plugins"].as_u64().unwrap_or(0),
                     reply["devices"].as_u64().unwrap_or(0)
                 );
