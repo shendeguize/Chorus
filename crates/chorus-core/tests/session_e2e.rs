@@ -353,3 +353,25 @@ fn restart_marks_interrupted_and_resume_works() {
     assert!(manager2.resume("s-missing").is_err(), "未知会话应报错");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn lone_chunk_is_flushed_even_without_further_writes() {
+    // 回归：单条事件后长时间无写入时，后台定时 flush 必须把它落盘（崩溃不丢尾部）
+    let dir = tmp_dir("flush-idle");
+    let manager = SessionManager::new(&dir).expect("manager");
+    let id = manager
+        .create(
+            PtySpawn::new("sh", ["-c", "printf 'idle-flush-marker\n'; sleep 30"]),
+            "shell",
+            "/tmp",
+        )
+        .expect("create");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let raw = std::fs::read(dir.join(format!("{id}.log"))).expect("read log");
+    let text = String::from_utf8_lossy(&raw);
+    assert!(
+        text.contains("idle-flush-marker"),
+        "单条输出应被后台 flush 落盘（不等下一次 append）"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

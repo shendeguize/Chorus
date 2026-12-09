@@ -131,8 +131,24 @@ impl SessionManager {
         compact_at_bytes: u64,
         keep_bytes: u64,
     ) -> Result<Self, CoreError> {
+        let log = Arc::new(EventLog::open(log_dir)?);
+        // 后台定时 flush：避免「单条事件后长时间无写入」时缓冲一直不落盘（崩溃丢尾部）
+        {
+            let weak = Arc::downgrade(&log);
+            let interval = std::time::Duration::from_millis(50);
+            std::thread::spawn(move || {
+                loop {
+                    let Some(log) = weak.upgrade() else {
+                        break;
+                    };
+                    let _ = log.flush_all();
+                    drop(log);
+                    std::thread::sleep(interval);
+                }
+            });
+        }
         let manager = Self {
-            log: Arc::new(EventLog::open(log_dir)?),
+            log,
             sessions: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(0),
             compact_at_bytes,

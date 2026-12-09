@@ -77,6 +77,8 @@ fn restart_marks_interrupted_and_resume_revives_session() {
             "/tmp",
         )
         .expect("create");
+    // 等后台 flush 落盘（单条输出也能在崩溃后从日志恢复）
+    std::thread::sleep(Duration::from_millis(300));
     daemon.crash();
 
     // 重启同一 data dir
@@ -88,6 +90,15 @@ fn restart_marks_interrupted_and_resume_revives_session() {
         .find(|row| row.id == session)
         .unwrap_or_else(|| panic!("重启后应能列出旧会话: {list:?}"));
     assert!(row.interrupted, "旧会话应标记 interrupted: {row:?}");
+
+    // 中断会话的 snapshot 仍可读到崩溃前已 flush 的输出
+    let snapshot = client
+        .snapshot(&session, 4096)
+        .expect("snapshot interrupted");
+    assert!(
+        snapshot["tail"].as_str().unwrap_or("").contains("started"),
+        "中断会话快照应含崩溃前输出: {snapshot}"
+    );
 
     let resumed = client.resume(&session).expect("resume");
     assert_ne!(resumed, session);
