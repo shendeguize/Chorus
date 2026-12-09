@@ -26,3 +26,9 @@
   `pair` 换取 32 字节设备 token，服务端仅存 SHA-256 摘要（`<data>/tokens.json`，文件 0600）。
 - Unix socket 视为本地可信，socket 文件权限收紧为 `0600`（依赖文件系统隔离）。
 - 尚未落地：设备证书/mTLS、E2EE 凭据同步、设备吊销与轮换、多用户。
+
+## 实现进展补充（2026-12-10）
+
+- 设备注册表升级为命名设备（`{hash, name, created_at_ms}`，v1 存储兼容），新增 `devices` / `device-revoke` 命令；
+  按 12 hex 前缀吊销，吊销即失效并持久化。
+- 仍待办：设备证书/mTLS、E2EE 凭据同步、多用户与角色。

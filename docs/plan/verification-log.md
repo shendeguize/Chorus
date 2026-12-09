@@ -175,6 +175,22 @@
 - **顺带修复真实 bug**：此前 `kill` 会在 node 启动的 CLI 上卡死（`child.wait()` 无界等待）→ 改为 SIGKILL 后**最多收尸 2s** 的轮询，控制面不再被挂死；修复后探针 exit=0
 - 结论：真实 agent CLI 的「适配器 → PTY → 事件流 → 客户端 → 终止」全链路可脚本化验证
 
+## V-2026-12-10-23 · 设备列表与吊销
+
+- 命令：`cargo test -p chorus-daemon --bins`、`cargo test -p chorus-daemon --test tcp_e2e`
+- 结果：
+  - auth 单测 5/5：命名设备、按 12 hex 前缀吊销、吊销后 token 失效且持久化、v1 旧存储兼容、不存明文
+  - TCP E2E：`--token admin` 引导 → 配对 `test-phone` → `devices` 见 2 台 → `device-revoke` 吊销手机 → 手机 token 立即失效、管理员仍可用 → 重启后吊销状态保持
+- 附带修复：daemon 启动打印在父进程关闭 stdout 时会 EPIPE panic → 改为容错写（测试随机崩溃的真因）
+
+## V-2026-12-10-24 · TUI 内真实 claude 会话（脚本化）
+
+- 命令：`./scripts/e2e-tui-claude.sh`（未安装 claude 时 SKIP）
+- 流程：daemon 创建 `claude` 会话 → 等待信任界面 → `chorus-tui --session <id> --snapshot` 渲染
+- 结果：PASS；TUI 输出含 `trust this folder` 文本、状态栏命中「信任」引导、显示 `claude-code`
+- 过程中加固两处：① TUI 渲染前剥离 ANSI（含光标移动序列）；② 提示识别改为「尾部全文 normalize 后匹配」，可跨 PTY 分片与控制序列；③ 新增 `--wait-ms`
+- 结论：真实 agent 的「启动 → 前置提示 → TUI 渲染 → 引导」链路自动化验证通过（未发 prompt）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

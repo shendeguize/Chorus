@@ -123,6 +123,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - daemon 装配：扫描 `<data>/plugins/<id>/{manifest.json,plugin.wasm}`，`plugins` 命令列出状态、`plugin-run` 执行 wasm；清单损坏/能力被拒都不影响 daemon 主流程
 - 日志压缩：超阈值后保留首部元信息 + 尾部 `keep_bytes`，插入 `LogTruncated`；长会话日志有界
 - 真实 agent 脚本：`scripts/e2e-real-agent.sh` 启动 claude、断言信任提示、安全终止（不发 prompt）
+- TUI + 真实 claude：`scripts/e2e-tui-claude.sh` 渲染信任界面并命中「信任」引导；TUI 已剥离 ANSI、跨分片识别提示
+- 设备管理：命名设备、`devices` 列表、`device-revoke` 前缀吊销（立即失效 + 持久化）
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
 ## 8. 风险
