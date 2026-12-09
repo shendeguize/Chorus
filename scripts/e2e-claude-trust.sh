@@ -37,6 +37,17 @@ for _ in $(seq 1 40); do
 done
 [ "$seen" = 1 ] || { echo "未等到 claude 信任提示"; exit 1; }
 
+# 1b) 真实输出应自动触发 ApprovalRequested（且仅一条）
+detected=0
+for _ in $(seq 1 40); do
+  events=$(cli events "$session" 2>/dev/null || true)
+  count=$(printf '%s\n' "$events" | grep -c "ApprovalRequested" || true)
+  if [ "$count" -ge 1 ]; then detected=1; break; fi
+  sleep 0.2
+done
+[ "$detected" = 1 ] || { echo "真实 claude 信任提示未触发 ApprovalRequested"; cli events "$session"; exit 1; }
+[ "$count" -eq 1 ] || { echo "ApprovalRequested 重复 $count 次"; exit 1; }
+
 # 2) 选择「Yes, I trust this folder」并确认
 cli send "$session" $'\x1b[B'
 sleep 0.4
