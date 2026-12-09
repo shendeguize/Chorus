@@ -63,4 +63,14 @@ for _ in $(seq 1 60); do
 done
 [ "$(a vault-get net.from-b)" = "sk-net-b" ] || { echo "B→A 网络同步失败"; exit 1; }
 
-echo "e2e-vault-sync-network OK: 配对交换地址后经 HTTP POST /sync 双向自动同步"
+# 密钥轮换：epoch 增加并随同步包广播给对端（轮换后触发即时同步）
+a vault-rotate >/dev/null
+a_status=$(a vault-status)
+echo "$a_status" | grep -q "epoch=1" || { echo "A 轮换后 epoch 应为 1: $a_status"; exit 1; }
+for _ in $(seq 1 60); do
+  if b peers-json 2>/dev/null | grep -q '"key_epoch": 1'; then break; fi
+  sleep 0.2
+done
+b peers-json | grep -q '"key_epoch": 1' || { echo "B 未收到 A 的轮换 epoch"; b peers-json; exit 1; }
+
+echo "e2e-vault-sync-network OK: 配对交换地址后经 HTTP POST /sync 双向自动同步，轮换 epoch 已广播"
