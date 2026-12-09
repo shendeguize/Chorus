@@ -113,6 +113,7 @@ impl SessionManager {
                 host: "local".into(),
                 workspace: workspace.to_string(),
             },
+            true,
         )?;
         emit(
             &self.log,
@@ -122,6 +123,7 @@ impl SessionManager {
                 agent: agent.to_string(),
                 pid,
             },
+            true,
         )?;
         self.sessions
             .lock()
@@ -144,6 +146,7 @@ impl SessionManager {
                         seq: 0, // 由 emit 用真实序号重写
                         data,
                     },
+                    false,
                 )
                 .is_err()
                 {
@@ -177,6 +180,7 @@ impl SessionManager {
                             session: monitor_session.id.clone(),
                             code,
                         },
+                        true,
                     );
                     if let Ok(mut slot) = monitor_session.exit.lock() {
                         *slot = Some(code);
@@ -337,7 +341,14 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn emit(log: &EventLog, session: &Session, event: Event) -> Result<EventRecord, CoreError> {
+/// 追加事件并广播；`durable=true` 时先 flush+fsync 再广播，
+/// 保证订阅者收到的事件（如 SessionExited）已经落盘。
+fn emit(
+    log: &EventLog,
+    session: &Session,
+    event: Event,
+    durable: bool,
+) -> Result<EventRecord, CoreError> {
     let seq = session.next_seq.fetch_add(1, Ordering::SeqCst) + 1;
     // PtyChunk 内部的 seq 必须与记录序号一致
     let event = match event {
@@ -350,6 +361,9 @@ fn emit(log: &EventLog, session: &Session, event: Event) -> Result<EventRecord, 
         event,
     };
     log.append(&session.id, &record)?;
+    if durable {
+        log.sync_session(&session.id)?;
+    }
     let subs = session.subs.lock().map_err(|_| CoreError::Poisoned)?;
     for tx in subs.iter() {
         let _ = tx.send(record.clone());

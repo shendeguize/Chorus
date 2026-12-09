@@ -1,10 +1,15 @@
 //! Append-only 事件日志：每会话一个分段文件，记录为 CBOR 帧。
+//!
+//! 落盘策略可配置（[`FlushPolicy`]）：默认批量 flush（每 64 条或 50 ms），
+//! 会话退出时显式 `sync`（flush + fsync）。崩溃只会丢尾部未落盘部分，且回放会丢弃半帧。
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use chorus_proto::{EventRecord, FrameError, decode_record, encode_record};
 
@@ -22,22 +27,86 @@ pub enum LogError {
     InvalidSession(String),
 }
 
+/// 批量落盘策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlushPolicy {
+    /// 累计多少条后 flush。
+    pub max_pending: usize,
+    /// 距上次 flush 超过多久后 flush。
+    pub max_delay: Duration,
+}
+
+impl Default for FlushPolicy {
+    fn default() -> Self {
+        Self {
+            max_pending: 64,
+            max_delay: Duration::from_millis(50),
+        }
+    }
+}
+
+impl FlushPolicy {
+    /// 每条都 flush（测试/极端可靠场景）。
+    pub fn immediate() -> Self {
+        Self {
+            max_pending: 1,
+            max_delay: Duration::ZERO,
+        }
+    }
+}
+
+/// 日志统计（测试与观测用）。
+#[derive(Debug, Default)]
+pub struct LogStats {
+    appends: AtomicU64,
+    flushes: AtomicU64,
+    syncs: AtomicU64,
+}
+
+impl LogStats {
+    /// 追加次数。
+    pub fn appends(&self) -> u64 {
+        self.appends.load(Ordering::Relaxed)
+    }
+    /// flush 次数。
+    pub fn flushes(&self) -> u64 {
+        self.flushes.load(Ordering::Relaxed)
+    }
+    /// fsync 次数。
+    pub fn syncs(&self) -> u64 {
+        self.syncs.load(Ordering::Relaxed)
+    }
+}
+
+struct WriterState {
+    writer: BufWriter<File>,
+    pending: usize,
+    last_flush: Instant,
+}
+
 /// 每会话一个分段文件的 append-only 事件日志。
-///
-/// 目录结构：`<dir>/<session>.log`。写入后会 flush（不做 fsync，M1 决定批量策略）。
 pub struct EventLog {
     dir: PathBuf,
-    writers: Mutex<HashMap<String, BufWriter<File>>>,
+    policy: FlushPolicy,
+    writers: Mutex<HashMap<String, WriterState>>,
+    stats: LogStats,
 }
 
 impl EventLog {
-    /// 打开（必要时创建）日志目录。
+    /// 以默认批量策略打开日志目录。
     pub fn open(dir: impl AsRef<Path>) -> Result<Self, LogError> {
+        Self::open_with(dir, FlushPolicy::default())
+    }
+
+    /// 以指定落盘策略打开日志目录。
+    pub fn open_with(dir: impl AsRef<Path>, policy: FlushPolicy) -> Result<Self, LogError> {
         let dir = dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
         Ok(Self {
             dir,
+            policy,
             writers: Mutex::new(HashMap::new()),
+            stats: LogStats::default(),
         })
     }
 
@@ -46,7 +115,12 @@ impl EventLog {
         &self.dir
     }
 
-    /// 追加一条记录。
+    /// 统计计数。
+    pub fn stats(&self) -> &LogStats {
+        &self.stats
+    }
+
+    /// 追加一条记录（按策略批量 flush）。
     pub fn append(&self, session: &str, record: &EventRecord) -> Result<(), LogError> {
         validate_session(session)?;
         let mut frame = Vec::new();
@@ -56,24 +130,72 @@ impl EventLog {
             .writers
             .lock()
             .map_err(|_| std::io::Error::other("log writers poisoned"))?;
-        if !writers.contains_key(session) {
+        let policy = self.policy;
+        let entry = writers.entry(session.to_string()).or_insert_with(|| {
             let file = OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(self.path(session))?;
-            writers.insert(session.to_string(), BufWriter::new(file));
+                .open(self.path(session))
+                .unwrap_or_else(|_| File::create(self.path(session)).expect("create log"));
+            WriterState {
+                writer: BufWriter::new(file),
+                pending: 0,
+                last_flush: Instant::now(),
+            }
+        });
+        entry.writer.write_all(&frame)?;
+        entry.pending += 1;
+        self.stats.appends.fetch_add(1, Ordering::Relaxed);
+
+        let due = entry.pending >= policy.max_pending.max(1)
+            || entry.last_flush.elapsed() >= policy.max_delay;
+        if due {
+            entry.writer.flush()?;
+            entry.pending = 0;
+            entry.last_flush = Instant::now();
+            self.stats.flushes.fetch_add(1, Ordering::Relaxed);
         }
-        let writer = writers.get_mut(session).expect("writer inserted above");
-        writer.write_all(&frame)?;
-        writer.flush()?;
+        Ok(())
+    }
+
+    /// flush 所有会话的缓冲（不 fsync）。
+    pub fn flush_all(&self) -> Result<(), LogError> {
+        let mut writers = self
+            .writers
+            .lock()
+            .map_err(|_| std::io::Error::other("log writers poisoned"))?;
+        for state in writers.values_mut() {
+            state.writer.flush()?;
+            state.pending = 0;
+            state.last_flush = Instant::now();
+        }
+        self.stats.flushes.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// flush + fsync 某个会话（会话结束/关键事件后调用）。
+    pub fn sync_session(&self, session: &str) -> Result<(), LogError> {
+        validate_session(session)?;
+        let mut writers = self
+            .writers
+            .lock()
+            .map_err(|_| std::io::Error::other("log writers poisoned"))?;
+        if let Some(state) = writers.get_mut(session) {
+            state.writer.flush()?;
+            state.writer.get_ref().sync_all()?;
+            state.pending = 0;
+            state.last_flush = Instant::now();
+            self.stats.syncs.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(())
     }
 
     /// 回放某个会话从 `from_seq`（含）开始的记录。
     ///
-    /// 崩溃可能留下半帧：尾部截断会被静默丢弃（返回已完整写入的部分）。
+    /// 先 flush 缓冲保证语义；崩溃残留的半帧会被丢弃。
     pub fn replay(&self, session: &str, from_seq: u64) -> Result<Vec<EventRecord>, LogError> {
         validate_session(session)?;
+        self.flush_all()?;
         let path = self.path(session);
         if !path.exists() {
             return Ok(Vec::new());
@@ -186,6 +308,7 @@ mod tests {
         for seq in 1..=3 {
             log.append("s1", &rec(seq)).unwrap();
         }
+        log.flush_all().unwrap();
         // 模拟崩溃：在半帧处截断
         let path = dir.join("s1.log");
         let full = std::fs::read(&path).unwrap();
@@ -203,6 +326,49 @@ mod tests {
         let log = EventLog::open(&dir).unwrap();
         assert!(log.append("../evil", &rec(1)).is_err());
         assert!(log.replay("a/b", 0).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn batching_reduces_flushes_and_keeps_replay_complete() {
+        let dir = tmp_dir("batch");
+        let policy = FlushPolicy {
+            max_pending: 16,
+            max_delay: Duration::from_secs(60),
+        };
+        let log = EventLog::open_with(&dir, policy).unwrap();
+        for seq in 1..=100 {
+            log.append("s1", &rec(seq)).unwrap();
+        }
+        let flushes = log.stats().flushes();
+        assert!(flushes <= 10, "flushes={flushes} 应远小于 100");
+        let records = log.replay("s1", 0).unwrap();
+        assert_eq!(records.len(), 100, "replay 前 flush 必须保证完整");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn immediate_policy_flushes_every_append() {
+        let dir = tmp_dir("immediate");
+        let log = EventLog::open_with(&dir, FlushPolicy::immediate()).unwrap();
+        for seq in 1..=5 {
+            log.append("s1", &rec(seq)).unwrap();
+        }
+        assert_eq!(log.stats().flushes(), 5);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn sync_session_counts_and_persists() {
+        let dir = tmp_dir("sync");
+        let log = EventLog::open(&dir).unwrap();
+        for seq in 1..=3 {
+            log.append("s1", &rec(seq)).unwrap();
+        }
+        log.sync_session("s1").unwrap();
+        assert_eq!(log.stats().syncs(), 1);
+        let n = std::fs::metadata(dir.join("s1.log")).unwrap().len();
+        assert!(n > 0);
         std::fs::remove_dir_all(dir).ok();
     }
 }
