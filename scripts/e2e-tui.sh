@@ -26,7 +26,7 @@ grep -q "Sessions" "$tmp/tui.txt" || { echo "缺少会话面板"; cat "$tmp/tui.
 grep -q "Output" "$tmp/tui.txt" || { echo "缺少输出面板"; cat "$tmp/tui.txt"; exit 1; }
 
 # TCP 传输 + TUI 快照
-./target/debug/chorus-daemon --tcp 127.0.0.1:0 --data-dir "$tmp/data-tcp" >"$tmp/daemon-tcp.log" 2>&1 &
+./target/debug/chorus-daemon --tcp 127.0.0.1:0 --token e2e-token --data-dir "$tmp/data-tcp" >"$tmp/daemon-tcp.log" 2>&1 &
 tcp_pid=$!
 for _ in $(seq 1 50); do
   grep -q READY "$tmp/daemon-tcp.log" 2>/dev/null && break
@@ -34,7 +34,7 @@ for _ in $(seq 1 50); do
 done
 tcp_addr=$(sed -n 's/^READY //p' "$tmp/daemon-tcp.log" | head -1)
 [ -n "$tcp_addr" ] || { echo "TCP daemon 未就绪"; cat "$tmp/daemon-tcp.log"; exit 1; }
-./target/debug/chorus-tui --tcp "$tcp_addr" --snapshot --demo >"$tmp/tui-tcp.txt"
+./target/debug/chorus-tui --tcp "$tcp_addr" --token e2e-token --snapshot --demo >"$tmp/tui-tcp.txt"
 grep -q "hello from chorus" "$tmp/tui-tcp.txt" || { echo "TCP 模式下缺少输出"; cat "$tmp/tui-tcp.txt"; exit 1; }
 kill "$tcp_pid" 2>/dev/null || true
 wait "$tcp_pid" 2>/dev/null || true

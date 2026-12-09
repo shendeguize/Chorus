@@ -20,6 +20,7 @@ use app::App;
 fn main() {
     let mut socket: Option<PathBuf> = Some(PathBuf::from("/tmp/chorus.sock"));
     let mut tcp: Option<String> = None;
+    let mut token: Option<String> = None;
     let mut snapshot = false;
     let mut demo = false;
     let mut session_arg: Option<String> = None;
@@ -34,6 +35,7 @@ fn main() {
             "--snapshot" => snapshot = true,
             "--demo" => demo = true,
             "--session" => session_arg = args.next(),
+            "--token" => token = args.next(),
             other => {
                 eprintln!("未知参数: {other}");
                 std::process::exit(2);
@@ -41,7 +43,7 @@ fn main() {
         }
     }
 
-    if let Err(err) = run(socket, tcp, snapshot, demo, session_arg) {
+    if let Err(err) = run(socket, tcp, token, snapshot, demo, session_arg) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
     }
@@ -50,6 +52,7 @@ fn main() {
 fn run(
     socket: Option<PathBuf>,
     tcp: Option<String>,
+    token: Option<String>,
     snapshot: bool,
     demo: bool,
     session_arg: Option<String>,
@@ -72,6 +75,10 @@ fn run(
             }
         }
     };
+    // TCP 连接必须先认证，再发其它命令
+    if let Some(token) = &token {
+        client.authenticate(token)?;
+    }
     client.ping()?;
 
     let mut sessions = client.list()?;
