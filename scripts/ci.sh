@@ -63,6 +63,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-plugin-sign.sh
   echo "==> e2e: credential e2ee sync"
   ./scripts/e2e-vault-sync.sh
+  echo "==> e2e: device pairing workflow"
+  ./scripts/e2e-pairing.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
