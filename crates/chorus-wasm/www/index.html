@@ -11,6 +11,7 @@
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
+<div id="pty-size" style="color:#888;font-size:11px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -249,6 +250,17 @@ window.s7_plugin_run = (id) => {
 window.s7_plugins_text = () => read(instance.exports.plugins_text_ptr(), instance.exports.plugins_text_len());
 window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), instance.exports.plugin_result_len());
 window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), instance.exports.sessions_text_len());
+window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
+window.s7_resize = (rows, cols) => { instance.exports.resize_session(rows, cols); return true; };
+function syncPtySize() {
+  const width = Math.max(400, window.innerWidth - 40);
+  const height = Math.max(200, window.innerHeight - 220);
+  const cols = Math.max(20, Math.floor(width / 7.2));
+  const rows = Math.max(5, Math.floor(height / 17));
+  window.s7_resize(rows, cols);
+  return { rows, cols };
+}
+window.s7_sync_size = () => syncPtySize();
 window.s7_sessions_refresh = () => { instance.exports.sessions_refresh(); return true; };
 window.s7_resume = (id) => {
   const bytes = encoder.encode(id);
@@ -319,6 +331,7 @@ window.s7_drop = () => {
 };
 window.s7_reconnects = () => (instance ? instance.exports.reconnect_count() : 0);
 
+let sizeSynced = false;
 setInterval(() => {
   const authed = instance.exports.authenticated() === 1;
   const count = instance.exports.session_count();
@@ -344,6 +357,12 @@ setInterval(() => {
     sessionsRequested = true;
     window.s7_sessions_refresh();
   }
+  if (instance.exports.authenticated() === 1 && !sizeSynced) {
+    sizeSynced = true;
+    setTimeout(() => window.s7_sync_size(), 500);
+  }
+  const sizeText = window.s7_size_text ? window.s7_size_text() : "";
+  if (sizeText) document.getElementById("pty-size").textContent = "PTY " + sizeText;
   const sessionsText = window.s7_sessions_text ? window.s7_sessions_text() : "";
   if (sessionsText) {
     const box = document.getElementById("session-list");
@@ -390,6 +409,7 @@ setInterval(() => {
       `WASM sessions=${count} current=${current} events=${events} reconnects=${reconnects} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
   }
 }, 200);
+window.addEventListener("resize", () => window.s7_sync_size());
 </script>
 </body>
 </html>

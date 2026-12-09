@@ -41,6 +41,7 @@ mod wasm_impl {
     static mut VAULT_NAMES: String = String::new();
     static mut IMPORTED: usize = 0;
     static mut SESSIONS_TEXT: String = String::new();
+    static mut SIZE_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
@@ -81,6 +82,7 @@ mod wasm_impl {
             SESSION_COUNT = 0;
             SESSION_IDS.clear();
             SESSIONS_TEXT.clear();
+            SIZE_TEXT.clear();
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -331,6 +333,34 @@ mod wasm_impl {
     #[no_mangle]
     pub extern "C" fn imported_count() -> usize {
         unsafe { IMPORTED }
+    }
+
+    /// 调整当前会话 PTY 尺寸。
+    #[no_mangle]
+    pub extern "C" fn resize_session(rows: u32, cols: u32) {
+        let session = unsafe { CURRENT_ID.clone() };
+        if session.is_empty() {
+            return;
+        }
+        let request = json!({
+            "cmd":"resize",
+            "session":session,
+            "rows":rows as u16,
+            "cols":cols as u16,
+        })
+        .to_string();
+        send(&request, CTRL);
+    }
+
+    /// 当前 PTY 尺寸文本（`rows×cols`，来自 SessionResized 事件）。
+    #[no_mangle]
+    pub extern "C" fn size_text_ptr() -> *const u8 {
+        unsafe { SIZE_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn size_text_len() -> usize {
+        unsafe { SIZE_TEXT.len() }
     }
 
     /// 刷新会话列表。
@@ -690,11 +720,15 @@ mod wasm_impl {
         let Ok((record, _)) = chorus_proto::decode_record(bytes) else {
             return;
         };
-        if let chorus_proto::Event::PtyChunk { data, .. } = &record.event {
-            unsafe {
+        match &record.event {
+            chorus_proto::Event::PtyChunk { data, .. } => unsafe {
                 OUTPUT.push_str(&String::from_utf8_lossy(data));
                 EVENT_COUNT += 1;
+            },
+            chorus_proto::Event::SessionResized { rows, cols, .. } => {
+                unsafe { SIZE_TEXT = format!("{rows}×{cols}") };
             }
+            _ => {}
         }
     }
 
