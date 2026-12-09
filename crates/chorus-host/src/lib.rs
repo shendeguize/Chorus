@@ -1,10 +1,10 @@
 //! Host 抽象：在 PTY 中启动 agent 进程、流式读取输出、终止整棵进程树。
 //!
 //! 关键约束（ADR-0020）：agent 进程必须运行在独立进程组/会话中；终止会话时回收整棵树，
-//! 否则 `trap '' HUP` 之类的子进程会逃逸成孤儿。Windows 侧需要 Job Object 等价能力，
-//! 当前为占位实现，待 Windows CI 落地后补齐（ADR-0021）。
+//! 否则 `trap '' HUP` 之类的子进程会逃逸成孤儿。Windows 侧用 Job Object
+//! （`KILL_ON_JOB_CLOSE`）实现同样的整棵树回收（ADR-0020）。
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -12,6 +12,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win_job;
 
 /// PTY 启动参数。
 #[derive(Debug, Clone)]
@@ -73,6 +77,9 @@ pub struct PtySession {
     output_taken: bool,
     pid: u32,
     exited: bool,
+    /// Windows Job Object：关闭时整棵进程树一起结束（ADR-0020）。
+    #[cfg(windows)]
+    job: Option<win_job::JobHandle>,
 }
 
 impl PtySession {
@@ -131,6 +138,9 @@ impl PtySession {
             }
         });
 
+        #[cfg(windows)]
+        let job = win_job::JobHandle::assign(pid);
+
         Ok(Self {
             child,
             master: pair.master,
@@ -139,6 +149,8 @@ impl PtySession {
             output_taken: false,
             pid,
             exited: false,
+            #[cfg(windows)]
+            job,
         })
     }
 
@@ -224,6 +236,11 @@ impl PtySession {
             return Ok(true);
         }
 
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        #[cfg(not(windows))]
         signal_tree(self.pid, Signal::Term);
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
@@ -236,6 +253,11 @@ impl PtySession {
                 Err(e) => return Err(HostError::Io(e.to_string())),
             }
         }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        #[cfg(not(windows))]
         signal_tree(self.pid, Signal::Kill);
         // 收尸，避免僵尸
         let _ = self.child.wait();
@@ -252,6 +274,7 @@ impl Drop for PtySession {
     }
 }
 
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Signal {
     Term,
@@ -272,15 +295,11 @@ fn signal_tree(pid: u32, sig: Signal) {
     let _ = kill_process_group(pgid, signo);
 }
 
-#[cfg(not(unix))]
-fn signal_tree(_pid: u32, _sig: Signal) {
-    // TODO(ADR-0021): Windows 使用 Job Object + TerminateJobObject 回收进程树。
-}
-
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn collect(session: &PtySession, needle: &str) -> String {
         let mut acc = String::new();
         let deadline = Instant::now() + Duration::from_secs(10);
