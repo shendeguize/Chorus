@@ -40,6 +40,8 @@ mod wasm_impl {
     static mut SEALED_FOR_PEER: String = String::new();
     static mut VAULT_NAMES: String = String::new();
     static mut IMPORTED: usize = 0;
+    static mut PLUGINS_TEXT: String = String::new();
+    static mut PLUGIN_RESULT: String = String::new();
 
     /// 分配 guest 内存供 JS 写入（返回指针）。
     #[no_mangle]
@@ -325,6 +327,46 @@ mod wasm_impl {
         unsafe { IMPORTED }
     }
 
+    /// 刷新插件列表。
+    #[no_mangle]
+    pub extern "C" fn plugins_refresh() {
+        send("{\"cmd\":\"plugins\"}", CTRL);
+    }
+
+    /// 运行插件（id）。
+    #[no_mangle]
+    pub extern "C" fn plugin_run(id_ptr: *const u8, id_len: usize) {
+        let id = unsafe { std::slice::from_raw_parts(id_ptr, id_len) };
+        let request = json!({"cmd":"plugin-run","id":String::from_utf8_lossy(id)}).to_string();
+        unsafe {
+            LAST_ERROR.clear();
+            PLUGIN_RESULT.clear();
+        }
+        send(&request, CTRL);
+    }
+
+    /// 插件列表文本（`id|kind|status` 每行一条）。
+    #[no_mangle]
+    pub extern "C" fn plugins_text_ptr() -> *const u8 {
+        unsafe { PLUGINS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn plugins_text_len() -> usize {
+        unsafe { PLUGINS_TEXT.len() }
+    }
+
+    /// 最近一次插件运行结果文本。
+    #[no_mangle]
+    pub extern "C" fn plugin_result_ptr() -> *const u8 {
+        unsafe { PLUGIN_RESULT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn plugin_result_len() -> usize {
+        unsafe { PLUGIN_RESULT.len() }
+    }
+
     /// 最近一次错误文本（指针/长度）。
     #[no_mangle]
     pub extern "C" fn last_error_ptr() -> *const u8 {
@@ -402,6 +444,24 @@ mod wasm_impl {
             if let Some(imported) = value.get("imported").and_then(Value::as_u64) {
                 unsafe { IMPORTED = imported as usize };
                 send("{\"cmd\":\"vault-list\"}", CTRL);
+            }
+            if let Some(plugins) = value.get("plugins").and_then(Value::as_array) {
+                let lines = plugins
+                    .iter()
+                    .map(|plugin| {
+                        format!(
+                            "{}|{}|{}",
+                            plugin.get("id").and_then(Value::as_str).unwrap_or("?"),
+                            plugin.get("kind").and_then(Value::as_str).unwrap_or("?"),
+                            plugin.get("status").and_then(Value::as_str).unwrap_or("?"),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { PLUGINS_TEXT = lines };
+            }
+            if let Some(result) = value.get("result").and_then(Value::as_i64) {
+                unsafe { PLUGIN_RESULT = format!("result={result}") };
             }
             if let Some(names) = value.get("names").and_then(Value::as_array) {
                 let joined = names

@@ -25,6 +25,13 @@
     <button id="vault-save">保存凭据</button>
   </div>
   <div id="vault-list" style="color:#444"></div>
+  <div style="margin-top:8px;border-top:1px dashed #ddd;padding-top:6px">
+    <button id="plugins-refresh">刷新插件</button>
+    <input id="plugin-id" placeholder="插件 id" size="14">
+    <button id="plugin-run">运行插件</button>
+    <div id="plugins-list" style="color:#444"></div>
+    <div id="plugin-result" style="color:#0a7"></div>
+  </div>
 </div>
 <pre id="out">pending</pre>
 <script type="module">
@@ -152,6 +159,11 @@ window.s7_select = (index) => {
   sockets[1] = null;
   return true;
 };
+document.getElementById("plugins-refresh").onclick = () => window.s7_plugins_refresh();
+document.getElementById("plugin-run").onclick = () => {
+  const id = document.getElementById("plugin-id").value.trim();
+  if (id) window.s7_plugin_run(id);
+};
 document.getElementById("pair-init").onclick = () => {
   const peer = document.getElementById("peer-pubkey").value.trim();
   if (peer) window.s7_pair_init(peer);
@@ -204,6 +216,19 @@ window.s7_last_session = () => {
   if (len === 0) return "";
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_session_ptr(), len));
 };
+window.s7_plugins_refresh = () => {
+  instance.exports.plugins_refresh();
+  return true;
+};
+window.s7_plugin_run = (id) => {
+  const bytes = encoder.encode(id);
+  const ptr = writeInto(bytes);
+  instance.exports.plugin_run(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
+window.s7_plugins_text = () => read(instance.exports.plugins_text_ptr(), instance.exports.plugins_text_len());
+window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), instance.exports.plugin_result_len());
 window.s7_refresh_identity = () => {
   instance.exports.refresh_identity();
   return true;
@@ -288,6 +313,12 @@ setInterval(() => {
   const sealed = window.s7_sealed ? window.s7_sealed() : "";
   const sealedBox = document.getElementById("pair-sealed");
   if (sealed && sealedBox.value !== sealed) sealedBox.value = sealed;
+  const pluginsText = window.s7_plugins_text ? window.s7_plugins_text() : "";
+  document.getElementById("plugins-list").textContent = pluginsText
+    ? "插件: " + pluginsText.split("\n").join(" | ")
+    : "";
+  const pluginResult = window.s7_plugin_result ? window.s7_plugin_result() : "";
+  document.getElementById("plugin-result").textContent = pluginResult;
   const names = window.s7_vault_names ? window.s7_vault_names() : "";
   document.getElementById("vault-list").textContent = names ? "凭据: " + names.split("\n").join(", ") : "";
   const error = window.s7_error ? window.s7_error() : "";
