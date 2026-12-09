@@ -449,6 +449,15 @@
 - 结果：`CDP-PASS sas=… sealed_for_peer_len=124 imported=peer.key`
 - 结论：Web 壳的配对不是「DOM 文本存在」，而是**真实点击流程可用**；也为后续 UI 自动化建立了 CDP 基础设施
 
+## V-2026-12-10-52 · 浏览器内会话交互 + 凭据脱敏（CDP）
+
+- 演示会话改为可回显：`while read line; do printf 'echo:%s\n' "$line"; done`
+- `cdp-drive.mjs` 增加 `session` 场景：点击「新建演示会话」→ 等输出 `hello from web` →
+  在输入框输入 `ping-web` 并点发送 → 等 `echo:ping-web`（真实 PTY 往返）→
+  通过 UI 保存凭据 `web.key` → 断言列表出现且 **DOM 中不含明文 `sk-hidden-123`**
+- 结果：`CDP-PASS session echo_ok=true vault_masked=true`
+- 结论：Web 壳的「建会话/看输出/发输入/存凭据」全部真实点击验证；凭据值在页面不泄露
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
