@@ -125,6 +125,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 真实 agent 脚本：`scripts/e2e-real-agent.sh` 启动 claude、断言信任提示、安全终止（不发 prompt）
 - TUI + 真实 claude：`scripts/e2e-tui-claude.sh` 渲染信任界面并命中「信任」引导；TUI 已剥离 ANSI、跨分片识别提示
 - 设备管理：命名设备、`devices` 列表、`device-revoke` 前缀吊销（立即失效 + 持久化）
+- `chorus-cli`：list/create/send/tail/kill/plugins/plugin-run/devices/revoke，支持 Unix socket 与 TCP+token，`--json`
+- 真实验证发现的开放问题：agent TUI 需要**终端仿真层**才能交互（claude 会等待终端能力查询应答），已排入下一优先级
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
 ## 8. 风险

@@ -191,6 +191,22 @@
 - 过程中加固两处：① TUI 渲染前剥离 ANSI（含光标移动序列）；② 提示识别改为「尾部全文 normalize 后匹配」，可跨 PTY 分片与控制序列；③ 新增 `--wait-ms`
 - 结论：真实 agent 的「启动 → 前置提示 → TUI 渲染 → 引导」链路自动化验证通过（未发 prompt）
 
+## V-2026-12-10-25 · chorus-cli（脚本化控制面）
+
+- 命令：`./scripts/e2e-cli.sh`
+- 结果：PASS
+  - Unix socket：`list`（空）→ `create`（真实 sh 脚本会话）→ `send`（含换行）→ `tail` 拿到 `ready`/`got:ping` 与 `code=3` 退出码 → `--json list` 格式正确 → `plugins`/`devices` 可用
+  - TCP + token：`--tcp <addr> --token <t>` 认证成功；错误 token 被拒
+- 结论：除 TUI 外有了脚本友好的第二入口（对自动化/CI/远程运维重要）
+
+## V-2026-12-10-26 · 真实 claude 的按键注入实验（发现开放问题）
+
+- 方式：`drive_session` / `chorus-cli send` 向 claude 的信任界面注入 `Enter`、`Down+Enter`、`y`、`1`、`2`、`LF` 等
+- 结果：**界面无任何反应**（会话保持 running，输出停在信任界面）；同样的注入对 `sh`/`cat` 会话正常
+- 分析：claude 启动时发出终端能力查询（`CSI >0q`、`ESC ]7501;?`、DA 等）并可能等待终端应答；我们的 PTY 只是字节管道，不是终端仿真器
+- 结论：要支持真实 agent 的交互式 TUI，Host 层需要 **vt100 终端仿真层**（回应 DA/DSR/kitty 查询、维护屏幕状态），并让 TUI 基于屏幕状态渲染而非原始字节流；已列为下一优先级
+- 说明：该实验脚本（期望交互成功）已移除，避免 CI 假绿；`drive_session` 示例保留为实验工具
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
