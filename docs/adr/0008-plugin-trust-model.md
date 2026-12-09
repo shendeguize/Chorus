@@ -26,3 +26,9 @@
 - WASM import 按清单动态注入（`chorus:net/fetch`、`chorus:fs/read`、`chorus:proc/spawn`），
   未声明能力的 import 会让实例化失败（默认拒绝）；燃料 10M、内存 64 MiB 默认上限。
 - 待办：签名校验（官方 native 包/第三方 wasm 签名）、权限审计日志、`session.observe` 等事件类能力的实际注入。
+
+## 实现进展补充（2026-12-10）
+
+- 签名：清单 `signature`（ed25519 over `plugin.wasm` 字节）；daemon `--plugin-pubkey` 启用强制校验，
+  非法/缺失签名记为 `error` 且不加载；工具 `chorus-cli plugin-keygen` / `plugin-sign`。
+- 待办：签名审计日志、信任根/密钥轮换与分发、官方 native 包签名流程。

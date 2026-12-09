@@ -327,6 +327,18 @@
   - `e2e-cli.sh`：`cli snapshot` 输出含 `last_seq`
 - 结论：ADR-0009 的「日志压缩」有了配套的**状态恢复接口**（UI 不必回放全部历史）
 
+## V-2026-12-10-40 · 插件签名校验（最小实现）
+
+- 新增 `chorus-sign`（轻量 crate：ed25519 签名/验签 + hex），避免 CLI 被 wasmtime 拖重
+- 插件清单新增可选 `signature`；daemon `--plugin-pubkey <hex>` 启用强制校验：
+  - 合法签名 → ready 且可 `plugin-run`（返回 200）
+  - 缺签名/签名不符 → status=error，不影响其他插件与 daemon
+- 工具：`chorus-cli plugin-keygen` 生成 seed/pubkey；`chorus-cli plugin-sign --wasm --key` 输出签名
+- 验证：
+  - `cargo test`：chorus-sign 3/3（往返、篡改、非法 hex）；daemon `plugin_e2e` 2/2（signed/unsigned/tampered 三种状态）
+  - `./scripts/e2e-plugin-sign.sh`：CLI 生成密钥→签名→daemon 校验→仅合法插件可执行
+- 结论：ADR-0008 的「签名」切面落地；审计日志、第三方信任根分发仍未做
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
