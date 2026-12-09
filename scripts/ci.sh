@@ -17,9 +17,11 @@ cargo test --workspace
 
 if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
   echo "==> cross-target check"
+  # chorus-plugin-host 依赖 wasmtime，交叉编译需要目标平台 C 工具链；
+  # 本机只做我方 crates 的交叉检查，plugin-host 由各平台原生 CI 验证。
   for t in x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
     echo "  -> $t"
-    cargo check --workspace --target "$t" --quiet
+    cargo check --workspace --exclude chorus-plugin-host --target "$t" --quiet
   done
 fi
 
