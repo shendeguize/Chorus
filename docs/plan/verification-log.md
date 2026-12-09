@@ -61,6 +61,20 @@
 - 结果：chorus-proto 4/4（往返、半帧、坏魔数/超长、1000 随机输入）；chorus-host 5/5（I/O 往返与退出码、resize、SIGHUP 免疫进程回收、TERM 忽略升级 SIGKILL、Drop 回收）；clippy/fmt 全绿
 - 结论：M0 的 S2/S4/E2E 已沉淀为可复用实现，M1 可直接在此基础上加 daemon/事件存储
 
+## V-2026-12-10-09 · M1 最小闭环：事件日志 + 会话管理
+
+- 命令：`cargo test -p chorus-core`
+- 结果：7/7 通过（日志 3：往返/续传、截断容忍、路径穿越拒绝；会话 4：真实 PTY 生命周期与双订阅者、重启回放、冷会话回放、进程树终止）
+- 关键数据：事件日志每会话一个分段文件（CBOR 帧），seq 连续；崩溃半帧被丢弃且不破坏已有记录；daemon 重启后冷会话只回放、实时通道立即关闭
+- 结论：ADR-0009 的「事件日志 + 断点续传」从 spike 变成可复用实现
+
+## V-2026-12-10-10 · daemon 端到端（Unix socket）
+
+- 命令：`cargo test -p chorus-daemon`
+- 结果：PASS；真实 `sh` 进程经 daemon 创建 → 订阅回放 2 条 → 收到 `ready` → 写入 `ping\n` → 收到 `echo:ping` → 退出码 7 保真
+- 重启：杀掉 daemon 后以同一 data-dir 重启，`subscribe from=0` 完整回放 created/spawned/chunks/exited（含 code=7）
+- 结论：daemon 控制面（NDJSON over Unix socket）可用；事件流与命令通道互不阻塞（事件流独立线程）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
