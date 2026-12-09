@@ -402,3 +402,32 @@ fn resize_is_emitted_and_reflected_in_snapshot() {
     assert_eq!((snapshot.rows, snapshot.cols), (33, 101));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn tool_call_and_approval_events_are_recorded() {
+    let dir = tmp_dir("events-tool");
+    let manager = SessionManager::new(&dir).expect("manager");
+    let id = manager
+        .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
+        .expect("create");
+    manager
+        .emit_tool_call(&id, "edit", br#"{"path":"a.rs"}"#)
+        .expect("tool");
+    manager
+        .emit_approval_request(&id, "write outside workspace")
+        .expect("approval");
+    manager.emit_approval_resolved(&id, true).expect("resolve");
+    let records = manager.log().replay(&id, 0).expect("replay");
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(&r.event, Event::ToolCall { tool, .. } if tool == "edit"))
+    );
+    assert!(records.iter().any(|r| matches!(&r.event, Event::ApprovalRequested { reason, .. } if reason.contains("outside"))));
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(&r.event, Event::ApprovalResolved { approved: true, .. }))
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

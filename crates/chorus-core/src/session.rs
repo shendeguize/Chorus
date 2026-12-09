@@ -484,6 +484,58 @@ impl SessionManager {
         Ok(())
     }
 
+    /// 记录一次 agent 工具调用（供适配器/上层注入）。
+    pub fn emit_tool_call(
+        &self,
+        id: &str,
+        tool: &str,
+        args: &[u8],
+    ) -> Result<EventRecord, CoreError> {
+        let session = self.get(id)?;
+        emit(
+            &self.log,
+            &session,
+            Event::ToolCall {
+                session: id.to_string(),
+                tool: tool.to_string(),
+                args: ByteBuf::from(args.to_vec()),
+            },
+            false,
+        )
+    }
+
+    /// 记录一次审批请求。
+    pub fn emit_approval_request(&self, id: &str, reason: &str) -> Result<EventRecord, CoreError> {
+        let session = self.get(id)?;
+        emit(
+            &self.log,
+            &session,
+            Event::ApprovalRequested {
+                session: id.to_string(),
+                reason: reason.to_string(),
+            },
+            true,
+        )
+    }
+
+    /// 记录审批结论。
+    pub fn emit_approval_resolved(
+        &self,
+        id: &str,
+        approved: bool,
+    ) -> Result<EventRecord, CoreError> {
+        let session = self.get(id)?;
+        emit(
+            &self.log,
+            &session,
+            Event::ApprovalResolved {
+                session: id.to_string(),
+                approved,
+            },
+            true,
+        )
+    }
+
     /// 调整 PTY 尺寸。
     pub fn resize(&self, id: &str, rows: u16, cols: u16) -> Result<(), CoreError> {
         let session = self.get(id)?;

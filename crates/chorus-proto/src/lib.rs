@@ -70,6 +70,13 @@ pub enum Event {
         /// 原因摘要。
         reason: String,
     },
+    /// 审批已有结论。
+    ApprovalResolved {
+        /// 会话 ULID。
+        session: String,
+        /// 是否批准。
+        approved: bool,
+    },
     /// 工作区文件发生变化。
     FileChanged {
         /// 会话 ULID。
@@ -126,6 +133,7 @@ impl Event {
             | Event::AgentSpawned { session, .. }
             | Event::ToolCall { session, .. }
             | Event::ApprovalRequested { session, .. }
+            | Event::ApprovalResolved { session, .. }
             | Event::FileChanged { session, .. }
             | Event::SessionExited { session, .. }
             | Event::SessionResized { session, .. }
@@ -305,6 +313,10 @@ mod tests {
             Event::ApprovalRequested {
                 session: "01JTEST".into(),
                 reason: "write outside workspace".into(),
+            },
+            Event::ApprovalResolved {
+                session: "01JTEST".into(),
+                approved: true,
             },
             Event::FileChanged {
                 session: "01JTEST".into(),
