@@ -153,7 +153,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 配对工作流：pair-initiate/confirm/complete/status 状态机（未确认拒绝、完成即失效），双向凭据交换 E2E
 - 凭据自动同步：`--sync-dir` 共享目录 + HTTP `POST /sync`（配对时交换地址，E2EE 密文载荷；
   同步包带 Ed25519 签名 + 单调 seq 防重放/防伪造；条目按时间戳 last-write-wins 合并），
-  `vault-status`（含 conflicts）/`peers`/`vault-rotate`/`sync-bundle`
+  `vault-status`（含 conflicts/epoch）/`peers`/`peers-json`/`vault-rotate`（epoch 广播 + 即时同步）/`sync-bundle`
 - TUI 配对面板：设备公钥/SAS 展示，面板内发起/确认/导入（`p` 打开）
 - TUI 插件面板：`l` 列出插件、↑/↓ 选择、`r` 运行并显示结果
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表

@@ -693,6 +693,15 @@
   `e2e-web-browser.sh` 浏览器 DOM 断言与截图仍通过
 - 结论：Web 壳前端资源可独立维护（语法高亮/工具链），不影响内嵌分发
 
+## V-2026-12-10-74 · 密钥轮换 epoch 广播与即时同步
+
+- 轮换后递增 `key_epoch`（持久化 `<data>/vault/key_epoch`），并置位「尽快同步」标志；
+  同步线程以 100ms 粒度检查该标志，轮换后立即向已配对设备推送（不必等 interval）
+- 同步包携带 `key_epoch`；接收端更新对端记录里的 `key_epoch`
+- 可观测：`vault-status` 增加 `epoch=`；`peers-json` 展示每个对端地址与 epoch
+- 验证 `./scripts/e2e-vault-sync-network.sh`：A 轮换 → epoch=1 → B 在秒级内看到 A 的 epoch=1
+- 结论：主密钥轮换在设备间「可感知、可传播」，不再只是本地事件
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
