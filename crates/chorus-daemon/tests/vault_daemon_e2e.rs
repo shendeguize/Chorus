@@ -98,3 +98,59 @@ fn daemon_vault_roundtrip_and_cross_device_import() {
     std::fs::remove_dir_all(dir_a).ok();
     std::fs::remove_dir_all(dir_b).ok();
 }
+
+#[test]
+fn pairing_workflow_requires_confirmation_and_exchanges_credentials() {
+    let dir_a = tmp("pair-a");
+    let dir_b = tmp("pair-b");
+    std::fs::create_dir_all(&dir_a).expect("dir a");
+    std::fs::create_dir_all(&dir_b).expect("dir b");
+
+    let daemon_a = Daemon::start(&dir_a.join("d.sock"), &dir_a.join("data"));
+    let daemon_b = Daemon::start(&dir_b.join("d.sock"), &dir_b.join("data"));
+    let mut a = DaemonClient::connect_unix(dir_a.join("d.sock")).expect("connect a");
+    let mut b = DaemonClient::connect_unix(dir_b.join("d.sock")).expect("connect b");
+
+    let pub_a = a.device_pubkey().expect("pub a");
+    let pub_b = b.device_pubkey().expect("pub b");
+    a.vault_set("a.key", "from-a").expect("set a");
+    b.vault_set("b.key", "from-b").expect("set b");
+
+    let (id_a, code_a) = a.pair_initiate(&pub_b).expect("init a");
+    let (id_b, code_b) = b.pair_initiate(&pub_a).expect("init b");
+    assert_eq!(code_a, code_b, "两端 SAS 应一致");
+
+    // 未确认不能完成
+    assert!(a.pair_complete(&id_a, "00").is_err());
+
+    let sealed_for_b = a.pair_confirm(&id_a).expect("confirm a");
+    let sealed_for_a = b.pair_confirm(&id_b).expect("confirm b");
+    assert!(!sealed_for_b.contains("from-a"), "密文不应含明文");
+
+    assert_eq!(
+        a.pair_complete(&id_a, &sealed_for_a).expect("complete a"),
+        1
+    );
+    assert_eq!(
+        b.pair_complete(&id_b, &sealed_for_b).expect("complete b"),
+        1
+    );
+    assert_eq!(
+        a.vault_get("b.key").expect("a gets b"),
+        Some("from-b".into())
+    );
+    assert_eq!(
+        b.vault_get("a.key").expect("b gets a"),
+        Some("from-a".into())
+    );
+
+    // 完成后配对不可重复使用
+    assert!(a.pair_complete(&id_a, &sealed_for_a).is_err());
+
+    drop(a);
+    drop(b);
+    drop(daemon_a);
+    drop(daemon_b);
+    std::fs::remove_dir_all(dir_a).ok();
+    std::fs::remove_dir_all(dir_b).ok();
+}

@@ -365,6 +365,41 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "pair-initiate" => {
+            let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.pair_initiate(peer) {
+                Ok(pending) => {
+                    json!({"ok": true, "id": pending.id, "code": pending.code, "peer": pending.peer})
+                }
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "pair-confirm" => {
+            let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.pair_confirm(id) {
+                Ok(sealed) => json!({"ok": true, "sealed": sealed}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "pair-complete" => {
+            let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+            let sealed = request.get("sealed").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.pair_complete(id, sealed) {
+                Ok(imported) => json!({"ok": true, "imported": imported}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "pair-status" => {
+            let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.pair_status(id) {
+                Ok(Some(pending)) => json!({"ok": true, "status": {
+                    "id": pending.id, "peer": pending.peer, "code": pending.code,
+                    "confirmed": pending.confirmed,
+                }}),
+                Ok(None) => json!({"ok": false, "error": "pairing not found"}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
         "vault-set" => {
             let name = request.get("name").and_then(Value::as_str).unwrap_or("");
             let value = request.get("value").and_then(Value::as_str).unwrap_or("");

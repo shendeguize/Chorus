@@ -1,14 +1,31 @@
 //! daemon 侧凭据服务：保险库 + 本机设备身份（E2EE 同步的宿主侧）。
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
 use chorus_secrets::{DeviceIdentity, SecretsError, Vault};
 
+/// 待确认的配对会话（SAS 比对 + 凭据交换）。
+#[derive(Clone)]
+pub struct PendingPairing {
+    /// 配对 id。
+    pub id: String,
+    /// 对端公钥（hex）。
+    pub peer: String,
+    /// 双方一致的 6 位短码。
+    pub code: String,
+    /// 用户是否已确认（带外比对过短码）。
+    pub confirmed: bool,
+    /// 确认后待发送给对端的密文。
+    pub sealed_for_peer: Option<String>,
+}
+
 /// daemon 持有的凭据状态（跨连接共享）。
 pub struct Secrets {
     vault: Mutex<Vault>,
     identity: DeviceIdentity,
+    pairings: Mutex<HashMap<String, PendingPairing>>,
 }
 
 impl Secrets {
@@ -18,6 +35,7 @@ impl Secrets {
         Ok(Self {
             vault: Mutex::new(Vault::open(&dir)?),
             identity: DeviceIdentity::load_or_create(&dir)?,
+            pairings: Mutex::new(HashMap::new()),
         })
     }
 
@@ -69,4 +87,82 @@ impl Secrets {
     pub fn pairing_code(&self, peer: &str) -> Result<String, SecretsError> {
         chorus_secrets::pairing_code(&self.identity.public_key_hex(), peer)
     }
+
+    /// 发起配对：生成配对 id 与短码（等待用户带外比对后确认）。
+    pub fn pair_initiate(&self, peer: &str) -> Result<PendingPairing, SecretsError> {
+        let code = self.pairing_code(peer)?;
+        let id = random_id()?;
+        let pending = PendingPairing {
+            id: id.clone(),
+            peer: peer.to_string(),
+            code,
+            confirmed: false,
+            sealed_for_peer: None,
+        };
+        self.pairings
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .insert(id, pending.clone());
+        Ok(pending)
+    }
+
+    /// 确认配对：返回发给对端的密文（需用户核对短码后再调用）。
+    pub fn pair_confirm(&self, id: &str) -> Result<String, SecretsError> {
+        let mut pairings = self.pairings.lock().map_err(|_| SecretsError::Rng)?;
+        let pending = pairings
+            .get_mut(id)
+            .ok_or_else(|| SecretsError::BadPayload(format!("pairing not found: {id}")))?;
+        if pending.confirmed {
+            if let Some(sealed) = &pending.sealed_for_peer {
+                return Ok(sealed.clone());
+            }
+        }
+        let sealed = self.export_to(&pending.peer)?;
+        pending.confirmed = true;
+        pending.sealed_for_peer = Some(sealed.clone());
+        Ok(sealed)
+    }
+
+    /// 完成配对：导入对端确认后发来的密文。
+    pub fn pair_complete(&self, id: &str, sealed_from_peer: &str) -> Result<usize, SecretsError> {
+        {
+            let pairings = self.pairings.lock().map_err(|_| SecretsError::Rng)?;
+            let pending = pairings
+                .get(id)
+                .ok_or_else(|| SecretsError::BadPayload(format!("pairing not found: {id}")))?;
+            if !pending.confirmed {
+                return Err(SecretsError::BadPayload(format!(
+                    "pairing 尚未确认（先核对短码）: {id}"
+                )));
+            }
+        }
+        let imported = self.import_sealed(sealed_from_peer)?;
+        self.pairings
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .remove(id);
+        Ok(imported)
+    }
+
+    /// 配对状态。
+    pub fn pair_status(&self, id: &str) -> Result<Option<PendingPairing>, SecretsError> {
+        Ok(self
+            .pairings
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .get(id)
+            .map(|p| PendingPairing {
+                id: p.id.clone(),
+                peer: p.peer.clone(),
+                code: p.code.clone(),
+                confirmed: p.confirmed,
+                sealed_for_peer: None,
+            }))
+    }
+}
+
+fn random_id() -> Result<String, SecretsError> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|_| SecretsError::Rng)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
