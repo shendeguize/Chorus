@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# 让钩子能找到 rustup 安装的 cargo（若 shell 未配置 PATH）
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo detached)"
 echo "→ pre-push: 当前分支 $branch"
 
