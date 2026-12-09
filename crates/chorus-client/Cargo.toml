@@ -10,3 +10,6 @@ authors.workspace = true
 [dependencies]
 chorus-proto = { path = "../chorus-proto" }
 serde_json.workspace = true
+
+[dev-dependencies]
+chorus-term = { path = "../chorus-term" }
