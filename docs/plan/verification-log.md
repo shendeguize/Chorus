@@ -941,6 +941,17 @@
 - 期间修复：探测开销曾拖慢读取线程使编译器压缩测试抖动 → 改为尾窗 4 KiB + 轮询等待压缩完成
 - 结论：真实 agent（claude）的信任提示现在会自动进入审批事件流；后续 adapter 可复用同一通路
 
+## V-2026-12-10-92 · 真实 agent 输出触发审批事件（含 ANSI 修复）
+
+- **真实 claude 验证**：`e2e-claude-trust.sh` 增加断言——真实 claude 渲染的信任提示必须自动产生
+  **且仅一条** `ApprovalRequested`，之后按键进入 REPL
+- 首次真实运行**失败**：claude 输出带 ANSI 控制码，提示词被控制码切断，探测匹配不到
+  → 新增 `strip_ansi`（CSI/OSC）后再做归一化匹配；core 测试用带颜色的提示词覆盖
+- 扩展提示词：登录引导（`selectloginmethod` / `signinwith`）也进入审批事件流（reason「agent 需要登录」）
+- 复跑真实 agent 四条 E2E 全部通过：
+  - `e2e-real-agent`、`e2e-claude-trust`（含自动探测断言）、`e2e-tui-claude`、`e2e-tui-claude-drive`
+- 结论：审批自动探测在**真实 agent 输出**上成立，而不仅是合成文本
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
