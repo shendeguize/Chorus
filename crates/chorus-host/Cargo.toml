@@ -1,6 +1,6 @@
 [package]
 name = "chorus-host"
-description = "Host 抽象：本地进程、SSH、容器与 PTY 封装"
+description = "Host 抽象：本地进程、PTY 与会话进程树回收"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,8 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+portable-pty.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
