@@ -34,6 +34,12 @@ mod wasm_impl {
     static mut OUTPUT: String = String::new();
     static mut LAST_ERROR: String = String::new();
     static mut LAST_SESSION: String = String::new();
+    static mut DEVICE_PUBKEY: String = String::new();
+    static mut PAIRING_ID: String = String::new();
+    static mut PAIRING_CODE: String = String::new();
+    static mut SEALED_FOR_PEER: String = String::new();
+    static mut VAULT_NAMES: String = String::new();
+    static mut IMPORTED: usize = 0;
 
     /// 分配 guest 内存供 JS 写入（返回指针）。
     #[no_mangle]
@@ -201,6 +207,124 @@ mod wasm_impl {
         send(&request, CTRL);
     }
 
+    /// 请求设备公钥并刷新凭据列表（连接后或面板打开时调用）。
+    #[no_mangle]
+    pub extern "C" fn refresh_identity() {
+        send("{\"cmd\":\"device-pubkey\"}", CTRL);
+        send("{\"cmd\":\"vault-list\"}", CTRL);
+    }
+
+    /// 发起配对（对端公钥 hex）。
+    #[no_mangle]
+    pub extern "C" fn pair_init(peer_ptr: *const u8, peer_len: usize) {
+        let peer = unsafe { std::slice::from_raw_parts(peer_ptr, peer_len) };
+        let request =
+            json!({"cmd":"pair-initiate","peer":String::from_utf8_lossy(peer)}).to_string();
+        unsafe {
+            LAST_ERROR.clear();
+            PAIRING_ID.clear();
+            PAIRING_CODE.clear();
+        }
+        send(&request, CTRL);
+    }
+
+    /// 确认配对（返回发给对端的密文，写入 SEALED_FOR_PEER）。
+    #[no_mangle]
+    pub extern "C" fn pair_confirm() {
+        let id = unsafe { PAIRING_ID.clone() };
+        if id.is_empty() {
+            return;
+        }
+        let request = json!({"cmd":"pair-confirm","id":id}).to_string();
+        send(&request, CTRL);
+    }
+
+    /// 导入对端密文并完成配对。
+    #[no_mangle]
+    pub extern "C" fn pair_complete(sealed_ptr: *const u8, sealed_len: usize) {
+        let sealed = unsafe { std::slice::from_raw_parts(sealed_ptr, sealed_len) };
+        let id = unsafe { PAIRING_ID.clone() };
+        let request = json!({
+            "cmd":"pair-complete",
+            "id":id,
+            "sealed":String::from_utf8_lossy(sealed).trim(),
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+    }
+
+    /// 写入凭据。
+    #[no_mangle]
+    pub extern "C" fn vault_set(
+        name_ptr: *const u8,
+        name_len: usize,
+        value_ptr: *const u8,
+        value_len: usize,
+    ) {
+        let name = unsafe { std::slice::from_raw_parts(name_ptr, name_len) };
+        let value = unsafe { std::slice::from_raw_parts(value_ptr, value_len) };
+        let request = json!({
+            "cmd":"vault-set",
+            "name":String::from_utf8_lossy(name),
+            "value":String::from_utf8_lossy(value),
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+        send("{\"cmd\":\"vault-list\"}", CTRL);
+    }
+
+    /// 设备公钥（指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn device_pubkey_ptr() -> *const u8 {
+        unsafe { DEVICE_PUBKEY.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn device_pubkey_len() -> usize {
+        unsafe { DEVICE_PUBKEY.len() }
+    }
+
+    /// 配对短码（指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn pairing_code_ptr() -> *const u8 {
+        unsafe { PAIRING_CODE.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn pairing_code_len() -> usize {
+        unsafe { PAIRING_CODE.len() }
+    }
+
+    /// 确认后发给对端的密文（指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn sealed_ptr() -> *const u8 {
+        unsafe { SEALED_FOR_PEER.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn sealed_len() -> usize {
+        unsafe { SEALED_FOR_PEER.len() }
+    }
+
+    /// 凭据名列表（按行拼接，指针/长度）。
+    #[no_mangle]
+    pub extern "C" fn vault_names_ptr() -> *const u8 {
+        unsafe { VAULT_NAMES.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn vault_names_len() -> usize {
+        unsafe { VAULT_NAMES.len() }
+    }
+
+    /// 最近一次配对导入条数。
+    #[no_mangle]
+    pub extern "C" fn imported_count() -> usize {
+        unsafe { IMPORTED }
+    }
+
     /// 最近一次错误文本（指针/长度）。
     #[no_mangle]
     pub extern "C" fn last_error_ptr() -> *const u8 {
@@ -263,6 +387,30 @@ mod wasm_impl {
             return;
         };
         if channel == CTRL {
+            if let Some(pubkey) = value.get("pubkey").and_then(Value::as_str) {
+                unsafe { DEVICE_PUBKEY = pubkey.to_string() };
+            }
+            if let Some(code) = value.get("code").and_then(Value::as_str) {
+                unsafe { PAIRING_CODE = code.to_string() };
+            }
+            if let Some(id) = value.get("id").and_then(Value::as_str) {
+                unsafe { PAIRING_ID = id.to_string() };
+            }
+            if let Some(sealed) = value.get("sealed").and_then(Value::as_str) {
+                unsafe { SEALED_FOR_PEER = sealed.to_string() };
+            }
+            if let Some(imported) = value.get("imported").and_then(Value::as_u64) {
+                unsafe { IMPORTED = imported as usize };
+                send("{\"cmd\":\"vault-list\"}", CTRL);
+            }
+            if let Some(names) = value.get("names").and_then(Value::as_array) {
+                let joined = names
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { VAULT_NAMES = joined };
+            }
             if let Some(session) = value.get("session").and_then(Value::as_str) {
                 unsafe { LAST_SESSION = session.to_string() };
                 send("{\"cmd\":\"list\"}", CTRL);

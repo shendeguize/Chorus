@@ -10,6 +10,22 @@
   <input id="input" placeholder="发送到会话"><button id="send">发送</button>
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
+<div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
+  <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
+  <div style="margin:6px 0">
+    <input id="peer-pubkey" placeholder="对端公钥 hex" style="width:60%">
+    <button id="pair-init">发起配对</button>
+  </div>
+  <div id="pair-status"></div>
+  <div style="margin:6px 0"><button id="pair-confirm">确认配对并生成密文</button></div>
+  <textarea id="pair-sealed" style="width:100%;height:40px;font-family:ui-monospace,monospace;font-size:11px"></textarea>
+  <div style="margin:6px 0"><button id="pair-complete">导入对端密文并完成</button></div>
+  <div style="margin:6px 0">
+    <input id="vault-name" placeholder="凭据名"><input id="vault-value" placeholder="值">
+    <button id="vault-save">保存凭据</button>
+  </div>
+  <div id="vault-list" style="color:#444"></div>
+</div>
 <pre id="out">pending</pre>
 <script type="module">
 const params = new URLSearchParams(location.search);
@@ -136,6 +152,20 @@ window.s7_select = (index) => {
   sockets[1] = null;
   return true;
 };
+document.getElementById("pair-init").onclick = () => {
+  const peer = document.getElementById("peer-pubkey").value.trim();
+  if (peer) window.s7_pair_init(peer);
+};
+document.getElementById("pair-confirm").onclick = () => window.s7_pair_confirm();
+document.getElementById("pair-complete").onclick = () => {
+  const sealed = document.getElementById("pair-sealed").value.trim();
+  if (sealed) window.s7_pair_complete(sealed);
+};
+document.getElementById("vault-save").onclick = () => {
+  const name = document.getElementById("vault-name").value.trim();
+  const value = document.getElementById("vault-value").value;
+  if (name) window.s7_vault_set(name, value);
+};
 document.getElementById("new-session").onclick = () => window.s7_create();
 document.getElementById("bad-session").onclick = () => window.s7_create_bad();
 document.getElementById("send").onclick = () => {
@@ -174,6 +204,45 @@ window.s7_last_session = () => {
   if (len === 0) return "";
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_session_ptr(), len));
 };
+window.s7_refresh_identity = () => {
+  instance.exports.refresh_identity();
+  return true;
+};
+window.s7_pair_init = (peer) => {
+  const bytes = encoder.encode(peer);
+  const ptr = writeInto(bytes);
+  instance.exports.pair_init(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
+window.s7_pair_confirm = () => {
+  instance.exports.pair_confirm();
+  return true;
+};
+window.s7_pair_complete = (sealed) => {
+  const bytes = encoder.encode(sealed);
+  const ptr = writeInto(bytes);
+  instance.exports.pair_complete(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
+window.s7_vault_set = (name, value) => {
+  const nameBytes = encoder.encode(name);
+  const valueBytes = encoder.encode(value);
+  const namePtr = writeInto(nameBytes);
+  const valuePtr = writeInto(valueBytes);
+  instance.exports.vault_set(namePtr, nameBytes.length, valuePtr, valueBytes.length);
+  instance.exports.dealloc(namePtr, nameBytes.length);
+  instance.exports.dealloc(valuePtr, valueBytes.length);
+  return true;
+};
+window.s7_pubkey = () => read(instance.exports.device_pubkey_ptr(), instance.exports.device_pubkey_len());
+window.s7_pair_code = () => read(instance.exports.pairing_code_ptr(), instance.exports.pairing_code_len());
+window.s7_sealed = () => read(instance.exports.sealed_ptr(), instance.exports.sealed_len());
+window.s7_vault_names = () => read(instance.exports.vault_names_ptr(), instance.exports.vault_names_len());
+window.s7_imported = () => instance.exports.imported_count();
+
+let identityRequested = false;
 window.s7_select_last = () => {
   const count = instance.exports.session_count();
   return count > 0 ? window.s7_select(count - 1) : false;
@@ -208,6 +277,19 @@ setInterval(() => {
   const hasBeta = output.includes("marker-beta");
   const hasEcho = output.includes("echo:wasm-");
   const reconnects = instance.exports.reconnect_count();
+  if (instance.exports.authenticated() === 1 && !identityRequested) {
+    identityRequested = true;
+    window.s7_refresh_identity();
+  }
+  const pubkey = window.s7_pubkey ? window.s7_pubkey() : "";
+  if (pubkey) document.getElementById("wasm-pubkey").textContent = pubkey;
+  const code = window.s7_pair_code ? window.s7_pair_code() : "";
+  if (code) document.getElementById("pair-status").textContent = "配对短码 SAS=" + code + "（与对端比对后确认）";
+  const sealed = window.s7_sealed ? window.s7_sealed() : "";
+  const sealedBox = document.getElementById("pair-sealed");
+  if (sealed && sealedBox.value !== sealed) sealedBox.value = sealed;
+  const names = window.s7_vault_names ? window.s7_vault_names() : "";
+  document.getElementById("vault-list").textContent = names ? "凭据: " + names.split("\n").join(", ") : "";
   const error = window.s7_error ? window.s7_error() : "";
   document.getElementById("status").textContent = error ? "错误: " + error : "";
   if (authed && count > 0 && events > 0) {
