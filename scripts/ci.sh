@@ -76,6 +76,8 @@ if [ "$with_spikes" = 1 ]; then
     echo "==> spike $spike"
     ( cd "spikes/m0/$spike" && cargo run --release --quiet )
   done
+  echo "==> spike s6-wasm-client"
+  ( cd spikes/m0/s6-wasm-client && ./run.sh | tail -2 )
 fi
 
 echo "==> ok"
