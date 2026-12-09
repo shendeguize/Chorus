@@ -1,15 +1,17 @@
 // 用 Chrome DevTools Protocol 驱动 Web 壳做真实交互（点击/输入/读取 DOM）。
 //
-// 用法：node cdp-drive.mjs <page-url> <peer-pubkey> <sealed-from-peer> <expected-vault-name>
-// 输出：PASS 行（含 SAS 与导入结果），失败则非零退出。
+// 用法：
+//   node cdp-drive.mjs pairing <page-url> <peer-pubkey> <sealed-from-peer> <expected-vault-name>
+//   node cdp-drive.mjs session <page-url>
+// 输出：PASS 行，失败则非零退出。
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [pageUrl, peerPubkey, sealedFromPeer, expectedName] = process.argv.slice(2);
-if (!pageUrl || !peerPubkey || !sealedFromPeer || !expectedName) {
-  console.error("用法: node cdp-drive.mjs <page-url> <peer-pubkey> <sealed> <expected-name>");
+const [mode, pageUrl, arg2, arg3, arg4] = process.argv.slice(2);
+if (!mode || !pageUrl) {
+  console.error("用法: node cdp-drive.mjs <pairing|session> <page-url> [args...]");
   process.exit(2);
 }
 
@@ -99,6 +101,15 @@ async function waitFor(expression, timeoutMs = 15000) {
 await send("Runtime.enable");
 await send("Page.enable");
 
+if (mode === "pairing") {
+const peerPubkey = arg2;
+const sealedFromPeer = arg3;
+const expectedName = arg4;
+if (!peerPubkey || !sealedFromPeer || !expectedName) {
+  console.error("pairing 模式需要: <peer-pubkey> <sealed> <expected-name>");
+  process.exit(2);
+}
+
 // 1) 等页面连上 daemon 并渲染本机公钥
 if (!(await waitFor(`(document.getElementById('device-pubkey')?.textContent || '').match(/[0-9a-f]{64}/) !== null`))) {
   console.error("CDP: 页面未显示设备公钥");
@@ -142,6 +153,59 @@ if (!(await waitFor(`(document.getElementById('vault-list')?.textContent || '').
   process.exit(1);
 }
 
-console.log(`CDP-PASS sas=${sas} sealed_for_peer_len=${sealedForPeer.length} imported=${expectedName}`);
+console.log(`CDP-PASS pairing sas=${sas} sealed_for_peer_len=${sealedForPeer.length} imported=${expectedName}`);
 cleanup();
 process.exit(0);
+}
+
+if (mode === "session") {
+  // 1) 等待设备公钥（说明已连上）
+  if (!(await waitFor(`(document.getElementById('device-pubkey')?.textContent || '').match(/[0-9a-f]{64}/) !== null`))) {
+    console.error("CDP: 页面未连接 daemon");
+    process.exit(1);
+  }
+  // 2) 新建演示会话并等待输出
+  await evaluate(`document.getElementById('demo').click()`);
+  if (!(await waitFor(`(document.getElementById('sessions')?.textContent || '').includes('demo-agent')`, 20000))) {
+    console.error("CDP: 会话列表未出现 demo-agent");
+    process.exit(1);
+  }
+  if (!(await waitFor(`(document.getElementById('output')?.textContent || '').includes('hello from web')`, 20000))) {
+    console.error("CDP: 输出未出现 hello from web");
+    process.exit(1);
+  }
+  // 3) 在页面输入并等待回显（真实 PTY 往返）
+  await evaluate(`(() => {
+    const input = document.getElementById('input');
+    input.value = 'ping-web';
+    input.dispatchEvent(new Event('input'));
+    document.getElementById('send').click();
+    return true;
+  })()`);
+  if (!(await waitFor(`(document.getElementById('output')?.textContent || '').includes('echo:ping-web')`, 20000))) {
+    console.error("CDP: 未看到 PTY 回显");
+    process.exit(1);
+  }
+  // 4) 凭据保存 + 值脱敏
+  await evaluate(`(() => {
+    document.getElementById('vault-name').value = 'web.key';
+    document.getElementById('vault-value').value = 'sk-hidden-123';
+    document.getElementById('vault-save').click();
+    return true;
+  })()`);
+  if (!(await waitFor(`(document.getElementById('vault-list')?.textContent || '').includes('web.key')`))) {
+    console.error("CDP: 凭据列表未出现 web.key");
+    process.exit(1);
+  }
+  const leaked = await evaluate(`document.body.innerHTML.includes('sk-hidden-123')`);
+  if (leaked) {
+    console.error("CDP: 页面泄露了凭据明文");
+    process.exit(1);
+  }
+  console.log("CDP-PASS session echo_ok=true vault_masked=true");
+  cleanup();
+  process.exit(0);
+}
+
+console.error("未知模式: " + mode);
+process.exit(2);

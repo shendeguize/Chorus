@@ -69,6 +69,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-tui-pairing.sh
   echo "==> e2e: browser-driven pairing"
   ./scripts/e2e-web-pairing-browser.sh
+  echo "==> e2e: browser-driven session"
+  ./scripts/e2e-web-session-browser.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then

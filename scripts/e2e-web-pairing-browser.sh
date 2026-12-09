@@ -50,7 +50,7 @@ id_b=$(echo "$init_b" | sed -n 's/^id=//p')
 code_b=$(echo "$init_b" | sed -n 's/^code=//p')
 sealed_for_a=$(b pair-confirm --id "$id_b" | tail -1)
 
-node scripts/cdp-drive.mjs \
+node scripts/cdp-drive.mjs pairing \
   "http://${http_addr}/?token=web-token" \
   "$pub_b" "$sealed_for_a" "peer.key" >"$tmp/cdp.out" 2>"$tmp/cdp.err" || {
     echo "浏览器配对交互失败"; cat "$tmp/cdp.err" | tail -10; exit 1;
