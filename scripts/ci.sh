@@ -15,7 +15,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> cargo test"
 cargo test --workspace
 
-if [ "${1:-}" = "--spikes" ]; then
+if [ "${1:-}" = "--cross" ] || [ "${2:-}" = "--cross" ]; then
+  echo "==> cross-target check"
+  for t in x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+    echo "  -> $t"
+    cargo check --workspace --target "$t" --quiet
+  done
+fi
+
+if [ "${1:-}" = "--spikes" ] || [ "${2:-}" = "--spikes" ]; then
   # 仅运行已实现的门禁用例；s1/s5 落地后再加入
   for spike in s2-pty s3-wasm s4-proto e2e-pipeline; do
     echo "==> spike $spike"

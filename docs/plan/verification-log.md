@@ -55,6 +55,18 @@
 - 结果：PASS；Slint 1.19.1 在无 Xcode 机器上编译并创建 900×600 窗口，CJK 混排渲染正常，3 秒后自动退出 exit=0
 - 结论：ADR-0013 回退路径可用；需评估 Royalty-free 2.0 对插件 SDK 的限制（商业授权）
 
+## V-2026-12-10-07 · 正式 crate 收敛（chorus-proto / chorus-host）
+
+- 命令：`cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`
+- 结果：chorus-proto 4/4（往返、半帧、坏魔数/超长、1000 随机输入）；chorus-host 5/5（I/O 往返与退出码、resize、SIGHUP 免疫进程回收、TERM 忽略升级 SIGKILL、Drop 回收）；clippy/fmt 全绿
+- 结论：M0 的 S2/S4/E2E 已沉淀为可复用实现，M1 可直接在此基础上加 daemon/事件存储
+
+## V-2026-12-10-08 · 跨目标编译检查
+
+- 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
+- 结果：4/4 通过（9.2s / 5.9s / 6.9s / 8.2s）
+- 结论：内核与 host 抽象在三大平台目标可编译；Windows 进程树回收仍为占位（ADR-0021 待办）
+
 ## V-2026-12-10-06 · S5 uniffi
 
 - 命令：`cd spikes/m0/s5-uniffi && cargo test && cargo run --bin uniffi-bindgen ...`

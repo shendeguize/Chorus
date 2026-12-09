@@ -103,6 +103,12 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 | S5 uniffi | PASS（Swift）/ 部分（Kotlin） | Swift 绑定生成 + parse 通过；Kotlin 无 JDK 未编译 | 接口链路可用，完整验证留到 M4 |
 | E2E 心跳 | PASS | 1000 行→983 事件无损；续传一致；p95 709 ns | PTY→事件→回放链路成立 |
 
+## 7.6 已完成收敛（M0 → M1）
+
+- `chorus-proto`：Event + 帧编解码 + 4 个单测（来自 S4）
+- `chorus-host`：PtySession + 进程树终止 + 5 个集成测试（来自 S2/E2E）
+- 跨目标编译：macOS x86_64 / Linux x86_64+aarch64 / Windows msvc 全部通过
+
 ## 8. 风险
 
 GPUI pre-1.0（锁版本 + Slint 兜底）；移动双栈（uniffi 单一契约）；iOS 不能执行本机进程（产品边界）；
