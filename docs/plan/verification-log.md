@@ -715,6 +715,16 @@
 - 附带：`cdp-drive.mjs` 的 script 模式支持自定义就绪条件（非会话页也能用）
 - 结论：密钥轮换与同步状态在 Web 壳可观测、可操作
 
+## V-2026-12-10-76 · TUI 同步面板
+
+- TUI 新增 `v` 面板：显示保险库版本/凭据数/冲突/epoch 与已配对设备（地址+epoch）；
+  面板内 `r` 轮换主密钥并即时刷新，`Esc` 关闭；`--snapshot --sync` 供脚本验证
+- 验证：
+  - 单测 14/14（新增同步面板渲染）
+  - `./scripts/e2e-tui-sync.sh`：面板显示「保险库版本/凭据 1 条/epoch 0/未配对设备」，
+    CLI 轮换后面板显示 `epoch=1`
+- 结论：密钥轮换与同步状态在 TUI 与 Web 两个壳都可观测、可操作
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

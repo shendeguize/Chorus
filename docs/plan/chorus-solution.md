@@ -156,6 +156,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
   `vault-status`（含 conflicts/epoch）/`peers`/`peers-json`/`vault-rotate`（epoch 广播 + 即时同步）/`sync-bundle`
 - TUI 配对面板：设备公钥/SAS 展示，面板内发起/确认/导入（`p` 打开）
 - TUI 插件面板：`l` 列出插件、↑/↓ 选择、`r` 运行并显示结果
+- TUI 同步面板：`v` 显示版本/条数/冲突/epoch 与已配对设备，`r` 轮换密钥
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 浏览器内配对交互经 CDP 真实点击验证（SAS 一致、密文生成、凭据导入）
