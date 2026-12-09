@@ -200,13 +200,27 @@ impl Vault {
 /// 设备身份（X25519）。
 pub struct DeviceIdentity {
     secret: StaticSecret,
+    /// Ed25519 签名种子（用于同步包等消息签名）。
+    sig_seed: [u8; 32],
 }
 
 impl DeviceIdentity {
-    /// 从目录加载，缺失时生成。
+    /// 从目录加载，缺失时生成（含 Ed25519 签名种子 `device.sig`）。
     pub fn load_or_create(dir: impl AsRef<Path>) -> Result<Self, SecretsError> {
         let dir = dir.as_ref();
         std::fs::create_dir_all(dir)?;
+        let sig_path = dir.join("device.sig");
+        let sig_seed: [u8; 32] = match std::fs::read_to_string(&sig_path) {
+            Ok(hex) => decode_hex(&hex)
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| SecretsError::BadPayload("device.sig 不是 32 字节 hex".into()))?,
+            Err(_) => {
+                let mut seed = [0u8; 32];
+                getrandom::fill(&mut seed).map_err(|_| SecretsError::Rng)?;
+                write_private(&sig_path, encode_hex(&seed).as_bytes())?;
+                seed
+            }
+        };
         let path = dir.join("device.key");
         let secret = match std::fs::read_to_string(&path) {
             Ok(hex) => {
@@ -224,12 +238,28 @@ impl DeviceIdentity {
                 StaticSecret::from(bytes)
             }
         };
-        Ok(Self { secret })
+        Ok(Self { secret, sig_seed })
     }
 
     /// 公钥（hex）。
     pub fn public_key_hex(&self) -> String {
         encode_hex(PublicKey::from(&self.secret).as_bytes())
+    }
+
+    /// Ed25519 验签公钥（hex）。
+    pub fn signing_key_hex(&self) -> String {
+        encode_hex(
+            ed25519_dalek::SigningKey::from_bytes(&self.sig_seed)
+                .verifying_key()
+                .as_bytes(),
+        )
+    }
+
+    /// 对消息签名（hex）。
+    pub fn sign(&self, message: &[u8]) -> String {
+        use ed25519_dalek::Signer;
+        let key = ed25519_dalek::SigningKey::from_bytes(&self.sig_seed);
+        encode_hex(&key.sign(message).to_bytes())
     }
 
     /// 解封发给自己设备的密文包。
@@ -252,6 +282,30 @@ impl DeviceIdentity {
             .decrypt(&aead_nonce(&nonce_bytes), &blob[44..])
             .map_err(|_| SecretsError::Decrypt)
     }
+}
+
+/// 用 Ed25519 公钥（hex）验证消息签名（hex）。
+pub fn verify_signature(
+    public_key_hex: &str,
+    signature_hex: &str,
+    message: &[u8],
+) -> Result<(), SecretsError> {
+    let key_bytes = decode_hex(public_key_hex)
+        .ok_or_else(|| SecretsError::BadPayload("验签公钥不是 hex".into()))?;
+    let key_bytes: [u8; 32] = key_bytes
+        .try_into()
+        .map_err(|_| SecretsError::BadPayload("验签公钥长度错误".into()))?;
+    let signature_bytes =
+        decode_hex(signature_hex).ok_or_else(|| SecretsError::BadPayload("签名不是 hex".into()))?;
+    let signature_bytes: [u8; 64] = signature_bytes
+        .try_into()
+        .map_err(|_| SecretsError::BadPayload("签名长度错误".into()))?;
+    let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes)
+        .map_err(|_| SecretsError::BadPayload("验签公钥无效".into()))?;
+    let signature = ed25519_dalek::Signature::from_bytes(&signature_bytes);
+    verifying_key
+        .verify_strict(message, &signature)
+        .map_err(|_| SecretsError::Decrypt)
 }
 
 /// 把明文封给目标设备公钥（hex），返回 hex 密文包。
@@ -446,6 +500,19 @@ mod tests {
         let reopened = Vault::open(&dir).expect("reopen");
         assert_eq!(reopened.get("k"), Some("v"), "轮换后凭据仍可解密");
         assert!(dir.join("rotation.log").exists(), "应记录 rotation.log");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn device_signature_roundtrip_and_tamper() {
+        let dir = tmp_dir("sig");
+        let identity = DeviceIdentity::load_or_create(&dir).expect("identity");
+        let message = b"chorus sync bundle";
+        let signature = identity.sign(message);
+        verify_signature(&identity.signing_key_hex(), &signature, message).expect("verify");
+        assert!(verify_signature(&identity.signing_key_hex(), &signature, b"tampered").is_err());
+        let other = DeviceIdentity::load_or_create(tmp_dir("sig-other")).expect("other");
+        assert!(verify_signature(&other.signing_key_hex(), &signature, message).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
