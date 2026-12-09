@@ -74,8 +74,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("signature={}", chorus_sign::sign_wasm(&key, &bytes));
                 return Ok(());
             }
-            "vault-set" => {
-                let dir = flag(cmd_args, "--dir").ok_or("vault-set 需要 --dir")?;
+            "vault-set" if flag(cmd_args, "--dir").is_some() => {
+                let dir = flag(cmd_args, "--dir").expect("dir");
                 let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
                 let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
                 let mut vault = chorus_secrets::Vault::open(&dir)?;
@@ -83,8 +83,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("ok");
                 return Ok(());
             }
-            "vault-get" => {
-                let dir = flag(cmd_args, "--dir").ok_or("vault-get 需要 --dir")?;
+            "vault-get" if flag(cmd_args, "--dir").is_some() => {
+                let dir = flag(cmd_args, "--dir").expect("dir");
                 let name = cmd_args.first().ok_or("vault-get 需要 <name>")?;
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 match vault.get(name) {
@@ -93,8 +93,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 return Ok(());
             }
-            "vault-list" => {
-                let dir = flag(cmd_args, "--dir").ok_or("vault-list 需要 --dir")?;
+            "vault-list" if flag(cmd_args, "--dir").is_some() => {
+                let dir = flag(cmd_args, "--dir").expect("dir");
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 for name in vault.list() {
                     println!("{name}");
@@ -196,6 +196,45 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "kill" => {
             let id = cmd_args.first().ok_or("kill 需要 <session>")?;
             client.kill(id)?;
+        }
+        "device-pubkey" => println!("{}", client.device_pubkey()?),
+        "vault-set" => {
+            let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
+            let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;
+            client.vault_set(name, value)?;
+            println!("ok");
+        }
+        "vault-get" => {
+            let name = cmd_args.first().ok_or("vault-get 需要 <name>")?;
+            match client.vault_get(name)? {
+                Some(value) => println!("{value}"),
+                None => return Err(format!("凭据不存在: {name}").into()),
+            }
+        }
+        "vault-list" => {
+            for name in client.vault_list()? {
+                println!("{name}");
+            }
+        }
+        "pair-init" => {
+            let peer = flag(cmd_args, "--peer").ok_or("pair-init 需要 --peer <pubkey>")?;
+            let (id, code) = client.pair_initiate(&peer)?;
+            println!("id={id}");
+            println!("code={code}");
+        }
+        "pair-confirm" => {
+            let id = flag(cmd_args, "--id").ok_or("pair-confirm 需要 --id")?;
+            let sealed = client.pair_confirm(&id)?;
+            println!("{sealed}");
+        }
+        "pair-complete" => {
+            let id = flag(cmd_args, "--id").ok_or("pair-complete 需要 --id")?;
+            let sealed = flag(cmd_args, "--sealed").ok_or("pair-complete 需要 --sealed")?;
+            println!("imported {}", client.pair_complete(&id, &sealed)?);
+        }
+        "pair-status" => {
+            let id = flag(cmd_args, "--id").ok_or("pair-status 需要 --id")?;
+            println!("{}", client.pair_status(&id)?);
         }
         "snapshot" => {
             let id = cmd_args.first().ok_or("snapshot 需要 <session>")?;
@@ -378,6 +417,7 @@ fn print_help() {
          plugin-sign --wasm f --key k 对 wasm 文件签名\n  \
          vault-set/get/list --dir d   本地凭据保险库\n  \
          device-keygen --dir d        设备密钥（E2EE 交换）\n  \
+         pair-init/confirm/complete/status 设备配对（SAS 确认 + 凭据交换）\n  \
          vault-export --dir d --to p  导出加密凭据给设备\n  \
          vault-import --dir d --sealed h 导入设备密文\n  \
          plugins | plugin-run <id> | audit [--limit N]\n  \
