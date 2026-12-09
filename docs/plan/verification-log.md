@@ -617,6 +617,17 @@
   - 既有同步/配对/自动同步 E2E 全部回归通过
 - 结论：同步包具备「机密性（X25519+AEAD）+ 发送方认证（Ed25519）+ 防重放（单调 seq）」
 
+## V-2026-12-10-67 · 凭据合并策略（按条目时间戳 last-write-wins）
+
+- 存储升级：保险库条目改为 `{value, updated_ms}`（旧 string→string 格式自动迁移，updated_ms=0）
+- 合并规则：`updated_ms` 更新者胜；相等且值不同计为一次冲突并保留本地值
+- 暴露：`vault-status` 增加 `conflicts`（累计冲突计数）
+- 验证：
+  - `chorus-secrets` 单测 7/7（新增 LWW 与冲突计数）
+  - `./scripts/e2e-vault-merge.sh`：a1→b2→a3 依次传播，最终两端都是 a3，旧包不回滚
+- 附带发现：CLI 写到被关闭的 stdout 会 panic（broken pipe）；脚本改为先捕获再过滤，已记为后续 CLI 健壮性修复项
+- 结论：多设备编辑同一凭据有确定性的收敛结果
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
