@@ -19,3 +19,10 @@
 ## 备选方案
 
 仅编译期插件（用户无法扩展）；原生动态库插件（无隔离，崩溃即核心崩溃）。
+
+## 实现进展（2026-12-10）
+
+- `chorus-plugin-host`：`Manifest`（id/version/kind/capabilities）+ `NativeRegistry` + `WasmPlugin`。
+- WASM import 按清单动态注入（`chorus:net/fetch`、`chorus:fs/read`、`chorus:proc/spawn`），
+  未声明能力的 import 会让实例化失败（默认拒绝）；燃料 10M、内存 64 MiB 默认上限。
+- 待办：签名校验（官方 native 包/第三方 wasm 签名）、权限审计日志、`session.observe` 等事件类能力的实际注入。

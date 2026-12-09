@@ -131,6 +131,23 @@
 - 说明：本机无法运行 Windows，仅完成类型检查与 lint；运行时行为由后续 Windows CI/真机验证
 - 结论：ADR-0020 的 Windows 分支从占位变为实现
 
+## V-2026-12-10-18 · 插件宿主（清单 + native 注册表 + WASM 沙箱）
+
+- 命令：`cargo test -p chorus-plugin-host`
+- 结果：12/12
+  - 清单：合法解析、非法 id / 空白名单 / 空版本拒绝
+  - native 注册表：注册、分发、重复 id 拒绝、能力查询
+  - WASM：声明 `net` 才注入 `chorus:net/fetch`（返回 200）；未声明则实例化报 `Denied`；`proc-spawn` 需独立能力
+  - 隔离：`unreachable` trap 被捕获为 `Call`；燃料耗尽报 `OutOfFuel`；guest 内存超限被拒；`fs-read` 可写回 guest 内存
+- 附带发现：`wasmtime` 的 build script 需要目标平台 C 工具链，本地交叉检查因此排除 `chorus-plugin-host`（各平台原生 CI 覆盖）
+- 结论：ADR-0008 的「默认拒绝 + 能力清单注���」插件宿主 MVP 落地
+
+## V-2026-12-10-19 · TUI agent 前置提示
+
+- 命令：`cargo test -p chorus-tui`
+- 结果：5/5；合成输出里检测到 `trust this folder` / `login` 时状态栏给出「按 i 输入回答」并高亮，用户发送输入后自动清除
+- 结论：真实 `claude` 的信任/登录提示在 TUI 里有明确引导，不再需要盲猜
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
