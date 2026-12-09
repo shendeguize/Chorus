@@ -221,7 +221,26 @@
 - 实验：带终端仿真的 `interactive_probe`（应答全部已识别查询）向 claude 信任界面注入 `Enter`/`Down+Enter`/`y`/`Esc`/`Ctrl-C`
 - 结果：屏幕无反应；但**字节确实到达 PTY**（`cat -v` 验证 `^[[B^M` 原样送达）
 - 排除：传输/JSON/转义编码（已验证）、PTY 读写（普通与 `cat -v` 会话正常）、TERM 变量（`xterm-256color` 同样无反应）
-- 结论：阻塞在 claude 自身的终端握手/输入模式判定，需以真实终端为参照对比（下一实验：把 claude 放进 tmux/`script` 伪终端，抓取真实终端的应答序列并逐条对齐）
+- 结论（**已被 V-29 更正**）：当时判断阻塞在 claude 的终端握手；实际根因是我们自己的会话读取线程在空闲后退出，导致后续输出（含界面响应）完全丢失，看起来像「按键无反应」
+
+## V-2026-12-10-29 · 关键修复：会话空闲 200ms 后读取线程退出
+
+- 现象：`create` 后立即 `send` 有效；空闲 1s 再 `send` 则**输入/回显/输出全部消失**，会话仍显示 running
+- 根因：`chorus-core` PTY 读取循环写成 `while let Ok(chunk) = output.recv_timeout(200ms)`，
+  `recv_timeout` 的 `Err(Timeout)` 会让循环**退出**——空闲 200ms 后读取线程死掉，之后所有事件（含 agent 界面重绘）丢失
+- 修复：区分 `Timeout`（continue）与 `Disconnected`（break）
+- 回归测试：`crates/chorus-core/tests/session_e2e.rs::write_after_idle_reaches_child`、
+  `crates/chorus-daemon/tests/input_latency.rs::input_after_idle_is_delivered`、
+  `crates/chorus-host/src/lib.rs::write_after_idle_still_delivered` + `try_wait_polling_does_not_break_io`
+- 影响：此前 V-26/V-28 的「claude 不响应按键」判断是误诊；终端仿真（`chorus-term`）对**输入**并非必需，但仍是屏幕状态渲染的正确方向
+
+## V-2026-12-10-30 · 真实 claude 交互闭环：信任提示 → REPL
+
+- 命令：`./scripts/e2e-claude-trust.sh`（未安装 claude 时 SKIP；不发任何模型 prompt）
+- 流程：daemon 创建 claude 会话 → 等待信任提示 → 发送 `Down` + `Enter`（选择 Yes, I trust this folder）
+  → 断言出现 REPL 横幅与输入提示
+- 结果：PASS；屏幕出现 `Claude Code v2.1.318`、`deepseek-v4.1-flash · API Usage Billing`、`❯` 与 `automode on`
+- 结论：**真实 agent 的完整交互链路（创建 → 渲染 → 按键 → 状态推进）在 Chorus 内跑通**，且未消耗额度
 
 ## V-2026-12-10-08 · 跨目标编译检查
 
