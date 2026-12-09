@@ -81,6 +81,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-tui-plugins.sh
   echo "==> e2e: tui sync panel"
   ./scripts/e2e-tui-sync.sh
+  echo "==> e2e: tui interactive keys"
+  ./scripts/e2e-tui-sync-keys.sh
   echo "==> e2e: browser-driven pairing"
   ./scripts/e2e-web-pairing-browser.sh
   echo "==> e2e: browser-driven session"

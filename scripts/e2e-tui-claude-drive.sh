@@ -42,7 +42,8 @@ session=$(cli create --program claude --agent claude-code --workspace /tmp)
   sleep 0.4
   printf '\r'
   sleep 25
-) | script -q /dev/null ./target/debug/chorus-tui --socket "$tmp/d.sock" >"$tmp/tui.out" 2>&1 &
+) | TERM=xterm-256color script -q /dev/null sh -c \
+  "stty rows 40 cols 120; exec ./target/debug/chorus-tui --socket '$tmp/d.sock'" >"$tmp/tui.out" 2>&1 &
 tui_pid=$!
 
 strip() { perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g; s/\e\][^\x07\x1b]*[\x07\x1b]//g' | tr -d ' '; }
