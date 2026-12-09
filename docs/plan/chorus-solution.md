@@ -113,6 +113,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - `chorus-client`：daemon 客户端（控制连接 + 独立订阅连接，避免事件流阻塞命令）
 - `chorus-tui`：ratatui 会话列表 + 输出面板 + 状态栏；支持交互模式与 `--snapshot` 无 TTY 渲染
 - `chorus-plugins-official`：Agent 适配器契约（id/program/detect/spawn_spec），已真实探测 claude / codex
+- 传输层：Unix socket + TCP 双传输（同一 NDJSON 协议），TUI 支持 `--socket` / `--tcp`
+- 真实 agent 冒烟：`claude` 已在 PTY 会话中启动并渲染信任确认界面（未发送 prompt、未消耗额度）
 
 ## 8. 风险
 

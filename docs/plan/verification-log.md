@@ -90,6 +90,22 @@
 - 结果：3/3；本机真实探测到 `claude 2.1.318 (Claude Code)` 与 `codex-cli 0.166.0`；不存在的程序返回未安装且不 panic
 - 结论：ADR-0005 的「只做外部接入」有了第一版适配器契约（id/program/detect/spawn_spec），M1 可直接接真实 agent CLI
 
+## V-2026-12-10-13 · 双传输（Unix + TCP）与 TUI 输入
+
+- 命令：`cargo test -p chorus-daemon`（unix + tcp 两个 E2E）+ `./scripts/e2e-tui.sh`
+- 结果：
+  - unix E2E：创建 → 订阅 → 输入 → `echo:ping` → 退出码 7 → 重启后冷会话完整回放（经 chorus-client）
+  - tcp E2E：daemon `--tcp 127.0.0.1:0` 随机端口，客户端经 TCP 完成同样流程；`cat` 会话回显 `hello-tcp`
+  - TUI：新增 `--tcp` 与输入行（`i` 输入、Enter 发送、Esc 取消），快照模式在 TCP 下同样输出 `hello from chorus`
+- 结论：传输层抽象成立（同一控制面协议跑 Unix/TCP），Windows 客户端可用 TCP 路径；TUI 具备最小交互能力
+
+## V-2026-12-10-14 · 真实 Claude CLI 在 PTY 中启动
+
+- 方式：daemon 创建 `program=claude` 会话，经 TCP 订阅事件流，6–12 秒后终止
+- 结果：捕获 861 bytes，渲染出 Claude Code 的 workspace 信任确认界面（`Accessing workspace: /Users/yangjingyu` … `❯ No, exit / Yes, I trust this folder`）
+- 说明：仅启动、未发送任何 prompt，未消耗模型额度；证明「适配器 → PTY → 事件流 → 客户端」对真实 agent CLI 成立
+- 发现：交互式 CLI 有信任/登录前置，M2 适配器需增加「preflight 状态探测」（信任状态、登录态），并把相应提示透传给 UI
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
