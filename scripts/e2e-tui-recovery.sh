@@ -30,9 +30,9 @@ done
 [ "$exited" = 1 ] || { echo "长会话未退出"; cli list; exit 1; }
 
 log_size=$(wc -c <"$tmp/data/${session}.log" | tr -d ' ')
-# 日志是否压缩以 snapshot 的 truncated 标记为准（体积受最后一批分片落盘时序影响）
 truncated=$(cli snapshot "$session" | python3 -c "import json,sys; print(json.load(sys.stdin).get('truncated'))")
 [ "$truncated" = "True" ] || { echo "日志未压缩（truncated=$truncated, size=${log_size}）"; exit 1; }
+[ "$log_size" -lt 2500000 ] || { echo "压缩后日志仍过大：${log_size} bytes"; exit 1; }
 
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --session "$session" --snapshot --wait-ms 500 >"$tmp/tui.txt"
 tr -d ' ' <"$tmp/tui.txt" | grep -q "recovery-marker" || { echo "快照未恢复输出"; head -20 "$tmp/tui.txt"; exit 1; }
