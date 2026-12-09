@@ -115,6 +115,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - `chorus-plugins-official`：Agent 适配器契约（id/program/detect/spawn_spec），已真实探测 claude / codex
 - 传输层：Unix socket + TCP 双传输（同一 NDJSON 协议），TUI 支持 `--socket` / `--tcp`
 - 真实 agent 冒烟：`claude` 已在 PTY 会话中启动并渲染信任确认界面（未发送 prompt、未消耗额度）
+- 安全：TCP 控制面强制配对鉴权（一次性配对码 → 设备 token，仅存 SHA-256 摘要）；Unix socket 0600
 
 ## 8. 风险
 

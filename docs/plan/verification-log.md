@@ -106,6 +106,15 @@
 - 说明：仅启动、未发送任何 prompt，未消耗模型额度；证明「适配器 → PTY → 事件流 → 客户端」对真实 agent CLI 成立
 - 发现：交互式 CLI 有信任/登录前置，M2 适配器需增加「preflight 状态探测」（信任状态、登录态），并把相应提示透传给 UI
 
+## V-2026-12-10-15 · TCP 配对鉴权
+
+- 命令：`cargo test -p chorus-daemon`（auth 单测 + tcp E2E）
+- 结果：
+  - 单测 3/3：token 增删与持久化、配对码一次性、**落盘文件不含明文 token**
+  - TCP E2E：未认证 ping/create 被拒 → 错误 token 被拒 → 配对码换 64 位 hex token → 正常 create/subscribe/input（`hello-auth` 回显）→ 重启后旧 token 仍有效、旧配对码失效
+  - `--token` 引导路径可用；Unix socket 权限收紧为 0600
+- 结论：TCP 从「裸奔」变为「配对 + token」；ADR-0015 的 MVP 切面落地
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
