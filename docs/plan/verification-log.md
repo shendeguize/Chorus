@@ -502,6 +502,16 @@
 - 本机验证：`cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc` 通过（测试代码可编译）
 - 结论：Windows 运行时验证从「无」变成「有明确的 CI 入口」，实际结果需 CI/真机确认
 
+## V-2026-12-10-57 · WASM 客户端多会话切换 + 重连
+
+- 变更：wasm 侧保存会话 id 列表与当前下标；`select_session` 清空输出并置 `want_event`，
+  JS 轮询后关闭旧事件通道并按需重连（subscribe 独占连接，切换必须重连）
+- 验证（单页内完成完整流程）：
+  ```
+  CDP-PASS script result="step-alpha,step-echo1,step-beta,step-echo2 | S7 sessions=2 current=1 ..."
+  ```
+- 结论：WASM 客户端具备「多会话 + 切换 + 输入回显」，接近可用壳的最小能力集
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
