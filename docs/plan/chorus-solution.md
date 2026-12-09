@@ -129,6 +129,8 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 真实验证发现的开放问题：agent TUI 需要**终端仿真层**才能交互（claude 会等待终端能力查询应答），已排入下一优先级
   - **已更新**（V-29）：该判断是误诊；真实根因是会话读取线程在空闲 200ms 后退出，已修复并加三处回归测试
 - 真实 claude 交互闭环：信任提示 → Down+Enter → 进入 REPL（`scripts/e2e-claude-trust.sh`，不发 prompt）
+- TUI 已接入终端仿真（屏幕状态渲染 + 终端查询应答）与原始按键模式（`Ctrl+B`），可完整驱动真实 agent
+- TUI 内驱动 claude 进入 REPL 的 E2E：`scripts/e2e-tui-claude-drive.sh`
 - `chorus-term`：基于 vt100 的屏幕状态 + 终端查询应答（DA1/DA2/DSR/kitty/XTVERSION/OSC），已用于 `interactive_probe`；真实 claude 仍拒绝按键，需以 tmux/script 为参照对齐握手
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 

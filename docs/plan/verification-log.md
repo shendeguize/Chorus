@@ -242,6 +242,22 @@
 - 结果：PASS；屏幕出现 `Claude Code v2.1.318`、`deepseek-v4.1-flash · API Usage Billing`、`❯` 与 `automode on`
 - 结论：**真实 agent 的完整交互链路（创建 → 渲染 → 按键 → 状态推进）在 Chorus 内跑通**，且未消耗额度
 
+## V-2026-12-10-31 · TUI 接入终端仿真 + 原始按键转发
+
+- 变更：
+  - TUI 输出改为**屏幕状态渲染**（`chorus-term` 仿真），不再是原始字节流；终端查询（DSR 等）由 TUI 自动应答并回写
+  - 新增原始按键模式（`Ctrl+B`）：方向键/Esc/Ctrl+字母/Tab 等编码为终端字节直达会话
+- 单测：`cargo test -p chorus-tui` 9/9（含查询应答、光标序列解析、按键编码）
+- 结论：TUI 从「拼字节」升级为「像真终端一样渲染与输入」
+
+## V-2026-12-10-32 · TUI 内驱动真实 claude 进入 REPL
+
+- 命令：`./scripts/e2e-tui-claude-drive.sh`（macOS + 已安装 claude，否则 SKIP；不发 prompt）
+- 流程：daemon 建 claude 会话 → TUI 在伪终端中启动 → `Ctrl+B` 原始模式 → `Down` + `Enter` 接受信任
+  → 轮询会话输出断言出现 `Claude Code` REPL 横幅与 `automode`
+- 结果：PASS
+- 结论：**真实 agent 的交互完全在 TUI 内完成**（渲染 + 按键都经 Chorus），且未消耗模型额度
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
