@@ -216,6 +216,29 @@ pub fn seal_to(recipient_public_hex: &str, plaintext: &[u8]) -> Result<String, S
     Ok(encode_hex(&blob))
 }
 
+/// 两设备配对短码（SAS）：双方用各自公钥计算，结果一致，用于带外比对防中间人。
+///
+/// 码 = SHA-256("chorus-pairing-v1" || 较小公钥 || 较大公钥) 的 6 位数字。
+pub fn pairing_code(public_a_hex: &str, public_b_hex: &str) -> Result<String, SecretsError> {
+    let mut a = decode_hex(public_a_hex)
+        .ok_or_else(|| SecretsError::BadPayload("公钥 A 不是 hex".into()))?;
+    let mut b = decode_hex(public_b_hex)
+        .ok_or_else(|| SecretsError::BadPayload("公钥 B 不是 hex".into()))?;
+    if a.len() != 32 || b.len() != 32 {
+        return Err(SecretsError::BadPayload("公钥长度应为 32 字节".into()));
+    }
+    if a > b {
+        std::mem::swap(&mut a, &mut b);
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"chorus-pairing-v1");
+    hasher.update(&a);
+    hasher.update(&b);
+    let digest = hasher.finalize();
+    let value = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
+    Ok(format!("{value:06}"))
+}
+
 fn derive_key(shared: &[u8; 32]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(b"chorus-secrets-v1");
@@ -338,6 +361,19 @@ mod tests {
         std::fs::write(dir.join("vault.enc"), raw).expect("write");
         assert!(Vault::open(&dir).is_err(), "篡改应导致解密失败");
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn pairing_code_is_symmetric_and_distinct() {
+        let alice = DeviceIdentity::load_or_create(tmp_dir("sas-a")).expect("a");
+        let bob = DeviceIdentity::load_or_create(tmp_dir("sas-b")).expect("b");
+        let carol = DeviceIdentity::load_or_create(tmp_dir("sas-c")).expect("c");
+        let ab = pairing_code(&alice.public_key_hex(), &bob.public_key_hex()).expect("ab");
+        let ba = pairing_code(&bob.public_key_hex(), &alice.public_key_hex()).expect("ba");
+        assert_eq!(ab, ba, "双方计算的短码应一致");
+        assert_eq!(ab.len(), 6);
+        let ac = pairing_code(&alice.public_key_hex(), &carol.public_key_hex()).expect("ac");
+        assert_ne!(ab, ac, "不同设备对短码应不同（极高概率）");
     }
 
     #[test]
