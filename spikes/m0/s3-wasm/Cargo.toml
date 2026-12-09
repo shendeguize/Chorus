@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "chorus-spike-s3-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "wat", "std"] }
