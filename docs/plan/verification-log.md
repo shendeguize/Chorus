@@ -470,6 +470,17 @@
 - 附带：`cdp-drive.mjs` 增加通用 `dom` 模式（等待任意 JS 条件）
 - 结论：WASM 客户端可直接在浏览器里说 Chorus 协议（与原生/CLI/TUI/Web 共用控制面）；正式 WASM 壳待后续
 
+## V-2026-12-10-54 · WASM 客户端订阅事件流（S7 扩展）
+
+- 变更：wasm 侧在拿到会话列表后自动 `subscribe` 第一个会话，把 replay 与实时事件里的
+  `PtyChunk` 字节拼进输出缓冲；导出 `event_count/output_ptr/output_len` 供 JS 渲染
+- 验证：
+  ```
+  CDP-PASS dom value="WASM-WEB-PASS wire=ws-ndjson sessions=1 events=1 marker=true"
+  ```
+  （浏览器内 wasm 客户端订阅成功、收到 PTY 输出并识别到 `hello from wasm`）
+- 结论：WASM 客户端不只「能列会话」，事件流/输出渲染也成立；与原生壳共用同一协议
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
