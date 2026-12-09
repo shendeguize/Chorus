@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "chorus-spike-s2-pty"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+portable-pty = "0.9"
+libc = "0.2"

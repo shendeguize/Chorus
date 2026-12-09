@@ -6,6 +6,8 @@
 | --- | --- | --- | --- | --- |
 | S1 | GPUI 桌面 | CJK 输入法、10 万行文件滚动、窗口/托盘/菜单、WASM 首屏与输入延迟 | 输入无丢字；10 万行滚动 ≥ 60 fps；WASM 首屏 < 2 s | 切 Slint（商业授权） |
 | S2 | PTY / ConPTY | macOS/Linux pty、Windows ConPTY、进程组回收、8 小时长会话 | 三个平台均可启动/回收 agent 进程；无僵尸进程 | 改用 `pty-process` 或 vendor wezterm |
+
+> S2 状态：macOS aarch64 **PASS**（12/12，见 `s2-pty/RESULTS.md`）；Linux/Windows 待 CI。
 | S3 | 插件沙箱 | wasmtime + WASI 0.3 组件、能力清单拦截、trap 隔离 | 越权用例 100% 拒绝；trap 不影响宿主 | 降级为进程插件（JSON-RPC） |
 | S4 | 协议与事件 | CBOR 帧、10k 事件回放、断线续传 | 回放 < 1.5 s；续传零丢事件 | 调整分段策略 |
 
