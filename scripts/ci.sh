@@ -51,6 +51,8 @@ fi
 if [ "$with_e2e" = 1 ]; then
   echo "==> e2e: daemon + tui"
   ./scripts/e2e-tui.sh
+  echo "==> e2e: cli"
+  ./scripts/e2e-cli.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
