@@ -3,6 +3,8 @@
 use chorus_client::{DaemonClient, SessionRow};
 use chorus_plugins_official::agents::{AgentAdapter, ClaudeCode};
 use chorus_proto::{Event, EventRecord};
+use chorus_term::Emulator;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -24,8 +26,12 @@ pub struct App {
     pub selected: usize,
     /// 当前会话 id（用于订阅）。
     pub active: Option<String>,
-    /// 输出缓冲（lossy UTF-8）。
+    /// 原始输出缓冲（保留用于边界/审计；渲染走屏幕状态）。
     pub output: Vec<u8>,
+    /// 终端仿真：维护屏幕状态并应答终端查询。
+    pub emulator: Emulator,
+    /// 是否把按键原样转发给会话（`Ctrl+B` 切换）。
+    pub raw_mode: bool,
     /// 状态栏消息。
     pub status: String,
     /// 是否处于输入模式。
@@ -48,7 +54,9 @@ impl App {
             selected,
             active,
             output: Vec::new(),
-            status: "q 退出 · i 输入 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
+            emulator: Emulator::new(40, 120),
+            raw_mode: false,
+            status: "q 退出 · i 输入 · x 原始按键 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
             input_mode: false,
             needs_attention: false,
             input: String::new(),
@@ -56,8 +64,9 @@ impl App {
         }
     }
 
-    /// 追加事件。
-    pub fn apply(&mut self, record: &EventRecord) {
+    /// 追加事件；返回需要回写给 PTY 的终端查询应答。
+    pub fn apply(&mut self, record: &EventRecord) -> Vec<u8> {
+        let mut replies = Vec::new();
         match &record.event {
             Event::PtyChunk { data, .. } => {
                 self.output.extend_from_slice(data);
@@ -65,6 +74,7 @@ impl App {
                     let cut = self.output.len() - MAX_OUTPUT;
                     self.output.drain(..cut);
                 }
+                replies = self.emulator.feed(data);
                 // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
                 // CLI 输出常被 PTY 分片、夹带光标控制序列，因此扫描「尾部全文」而非单分片。
                 let text = self.output_text();
@@ -96,11 +106,12 @@ impl App {
             }
             _ => {}
         }
+        replies
     }
 
-    /// 当前输出文本（lossy + 去除 ANSI 控制序列，便于终端渲染与断言）。
+    /// 当前屏幕文本（由终端仿真维护，已解析光标/清屏等控制序列）。
     pub fn output_text(&self) -> String {
-        strip_ansi(&String::from_utf8_lossy(&self.output))
+        self.emulator.screen_text()
     }
 
     /// 用户回话（发送输入）后清除「需要关注」状态。
@@ -108,9 +119,10 @@ impl App {
         self.needs_attention = false;
     }
 
-    /// 清空输出缓冲（切换会话时用）。
+    /// 清空输出/屏幕（切换会话时用）。
     pub fn clear_output(&mut self) {
         self.output.clear();
+        self.emulator = Emulator::new(40, 120);
     }
 
     /// 选中下一个会话。
@@ -267,6 +279,8 @@ impl App {
 
         let footer = if self.input_mode {
             format!("> {}_", self.input)
+        } else if self.raw_mode {
+            format!("[RAW] Ctrl+B 退出 · {}", self.status)
         } else {
             self.status.clone()
         };
@@ -358,6 +372,46 @@ fn detect_prompt_hint(text: &str) -> Option<String> {
     }
 }
 
+/// 把按键编码为终端字节（原始按键转发用）。
+pub fn encode_key(key: &KeyEvent) -> Option<Vec<u8>> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char(c) => {
+            let mut out = Vec::new();
+            if alt {
+                out.push(0x1b);
+            }
+            if ctrl {
+                let lower = c.to_ascii_lowercase();
+                if lower.is_ascii_lowercase() {
+                    return Some(vec![(lower as u8) & 0x1f]);
+                }
+            }
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            Some(out)
+        }
+        KeyCode::Enter => Some(vec![b'\r']),
+        KeyCode::Tab => Some(vec![b'\t']),
+        KeyCode::BackTab => Some(b"\x1b[Z".to_vec()),
+        KeyCode::Backspace => Some(vec![0x7f]),
+        KeyCode::Esc => Some(vec![0x1b]),
+        KeyCode::Up => Some(b"\x1b[A".to_vec()),
+        KeyCode::Down => Some(b"\x1b[B".to_vec()),
+        KeyCode::Right => Some(b"\x1b[C".to_vec()),
+        KeyCode::Left => Some(b"\x1b[D".to_vec()),
+        KeyCode::Home => Some(b"\x1b[H".to_vec()),
+        KeyCode::End => Some(b"\x1b[F".to_vec()),
+        KeyCode::PageUp => Some(b"\x1b[5~".to_vec()),
+        KeyCode::PageDown => Some(b"\x1b[6~".to_vec()),
+        KeyCode::Delete => Some(b"\x1b[3~".to_vec()),
+        KeyCode::Insert => Some(b"\x1b[2~".to_vec()),
+        KeyCode::F(n) => Some(format!("\x1b[{}~", 10 + n).into_bytes()),
+        _ => None,
+    }
+}
+
 trait Bold {
     fn bold(self) -> ratatui::text::Span<'static>;
 }
@@ -393,6 +447,49 @@ mod tests {
                 data: ByteBuf::from(text.as_bytes().to_vec()),
             },
         }
+    }
+
+    #[test]
+    fn emulator_answers_queries_from_chunks() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        let replies = app.apply(&chunk(1, "\x1b[5n"));
+        assert_eq!(replies, b"\x1b[0n".to_vec());
+    }
+
+    #[test]
+    fn screen_rendering_resolves_cursor_sequences() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "\x1b[2Ghello\x1b[10Gworld"));
+        let text = app.output_text();
+        assert!(text.contains("hello"), "text={text:?}");
+        assert!(!text.contains('\u{1b}'), "不应残留控制序列: {text:?}");
+    }
+
+    #[test]
+    fn encodes_special_and_ctrl_keys() {
+        use crossterm::event::{KeyEventKind, KeyEventState};
+        let key = |code, modifiers| KeyEvent {
+            code,
+            modifiers,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        };
+        assert_eq!(
+            encode_key(&key(KeyCode::Up, KeyModifiers::NONE)),
+            Some(b"\x1b[A".to_vec())
+        );
+        assert_eq!(
+            encode_key(&key(KeyCode::Enter, KeyModifiers::NONE)),
+            Some(b"\r".to_vec())
+        );
+        assert_eq!(
+            encode_key(&key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            Some(vec![0x03])
+        );
+        assert_eq!(
+            encode_key(&key(KeyCode::Char('a'), KeyModifiers::NONE)),
+            Some(b"a".to_vec())
+        );
     }
 
     #[test]

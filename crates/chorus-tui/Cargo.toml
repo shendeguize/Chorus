@@ -11,6 +11,7 @@ authors.workspace = true
 chorus-client = { path = "../chorus-client" }
 chorus-proto = { path = "../chorus-proto" }
 chorus-plugins-official = { path = "../chorus-plugins-official" }
+chorus-term = { path = "../chorus-term" }
 ratatui.workspace = true
 crossterm.workspace = true
 

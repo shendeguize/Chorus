@@ -300,6 +300,7 @@ dependencies = [
  "chorus-client",
  "chorus-plugins-official",
  "chorus-proto",
+ "chorus-term",
  "crossterm",
  "ratatui",
  "serde_bytes",

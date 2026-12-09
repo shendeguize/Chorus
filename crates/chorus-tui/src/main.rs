@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::App;
+use app::{App, encode_key};
 
 fn main() {
     let mut socket: Option<PathBuf> = Some(PathBuf::from("/tmp/chorus.sock"));
@@ -121,7 +121,7 @@ fn run(
     let mut app = App::new(target, sessions, index);
 
     for record in &replay {
-        app.apply(record);
+        let _ = app.apply(record);
     }
 
     if snapshot {
@@ -129,7 +129,9 @@ fn run(
         let deadline = Instant::now() + Duration::from_millis(wait_ms);
         while Instant::now() < deadline {
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(record) => app.apply(&record),
+                Ok(record) => {
+                    let _ = app.apply(&record);
+                }
                 Err(_) => continue,
             }
         }
@@ -149,7 +151,7 @@ fn run_interactive(
     app: &mut App,
     mut rx: std::sync::mpsc::Receiver<EventRecord>,
 ) -> std::io::Result<()> {
-    use crossterm::event::{self, Event as TermEvent, KeyCode};
+    use crossterm::event::{self, Event as TermEvent, KeyCode, KeyModifiers};
     use crossterm::terminal::{
         EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
     };
@@ -172,7 +174,7 @@ fn run_interactive(
                         Ok((replay, new_rx)) => {
                             app.clear_output();
                             for record in &replay {
-                                app.apply(record);
+                                let _ = app.apply(record);
                             }
                             rx = new_rx;
                             subscribed = Some(id);
@@ -183,12 +185,33 @@ fn run_interactive(
             }
             terminal.draw(|frame| app.render(frame))?;
             while let Ok(record) = rx.try_recv() {
-                app.apply(&record);
+                let replies = app.apply(&record);
+                if !replies.is_empty()
+                    && let Some(id) = app.active.clone()
+                {
+                    let _ = client.input(&id, &String::from_utf8_lossy(&replies));
+                }
             }
             if event::poll(Duration::from_millis(50))?
                 && let TermEvent::Key(key) = event::read()?
             {
                 match key.code {
+                    // Ctrl+B：原始按键转发开关；开启后所有按键原样发给会话（含方向键/Esc）
+                    KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        app.raw_mode = !app.raw_mode;
+                        app.status = if app.raw_mode {
+                            "原始按键模式：按键直接发送给会话，Ctrl+B 退出".into()
+                        } else {
+                            "已退出原始按键模式".into()
+                        };
+                    }
+                    _ if app.raw_mode => {
+                        if let Some(bytes) = encode_key(&key)
+                            && let Some(id) = app.active.clone()
+                        {
+                            let _ = client.input(&id, &String::from_utf8_lossy(&bytes));
+                        }
+                    }
                     // 输入模式优先：所有按键都进入输入缓冲
                     KeyCode::Esc if app.input_mode => app.cancel_input(),
                     KeyCode::Enter if app.input_mode => {
