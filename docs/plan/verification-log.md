@@ -339,6 +339,21 @@
   - `./scripts/e2e-plugin-sign.sh`：CLI 生成密钥→签名→daemon 校验→仅合法插件可执行
 - 结论：ADR-0008 的「签名」切面落地；审计日志、第三方信任根分发仍未做
 
+## V-2026-12-10-41 · 插件加载审计
+
+- 变更：daemon 加载插件时写 `<data>/audit.log`（JSONL：ts/dir/id/kind/status/error/signature_verified），
+  内存保留供 `audit` 命令查询；client/CLI 新增 `audit [--limit N]`
+- 验证：`plugin_e2e` 断言 3 条审计记录、`signature_verified` 标记正确、unsigned 记录为 error
+- 结论：ADR-0008 的「审计」切面落地，插件加载/拒绝可追溯
+
+## V-2026-12-10-42 · TUI 冷恢复（快照填屏）
+
+- 变更：TUI 订阅前调用 `snapshot`；若 `truncated` 则用快照尾部填屏，并从 `last_seq+1` 续订（不回放全部历史）
+- 验证：`./scripts/e2e-tui-recovery.sh`
+  - 5 MB 输出会话 → 日志压缩到 ~1.06 MB
+  - `chorus-tui --snapshot` 屏幕含 `recovery-marker`，状态栏显示「快照」
+- 结论：压缩后的长会话在 TUI 中可秒级恢复，ADR-0009 的恢复路径端到端打通
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
