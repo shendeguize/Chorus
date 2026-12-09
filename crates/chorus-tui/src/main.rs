@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::{App, InputTarget, encode_key};
+use app::{App, InputTarget, PluginRow, encode_key};
 use std::sync::mpsc::Receiver;
 
 fn main() {
@@ -27,6 +27,7 @@ fn main() {
     let mut session_arg: Option<String> = None;
     let mut wait_ms: u64 = 800;
     let mut pairing_panel = false;
+    let mut plugins_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -40,6 +41,7 @@ fn main() {
             "--session" => session_arg = args.next(),
             "--token" => token = args.next(),
             "--pairing" => pairing_panel = true,
+            "--plugins" => plugins_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -59,6 +61,7 @@ fn main() {
         session_arg,
         wait_ms,
         pairing_panel,
+        plugins_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -74,6 +77,29 @@ struct RunOptions {
     session_arg: Option<String>,
     wait_ms: u64,
     pairing_panel: bool,
+    plugins_panel: bool,
+}
+
+fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
+    list.into_iter()
+        .map(|entry| PluginRow {
+            id: entry
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("(unknown)")
+                .to_string(),
+            kind: entry
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+                .to_string(),
+            status: entry
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?")
+                .to_string(),
+        })
+        .collect()
 }
 
 fn run(options: RunOptions) -> std::io::Result<()> {
@@ -86,6 +112,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         session_arg,
         wait_ms,
         pairing_panel,
+        plugins_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -133,10 +160,16 @@ fn run(options: RunOptions) -> std::io::Result<()> {
 
     let Some(index) = selected else {
         if snapshot {
-            if pairing_panel {
+            if pairing_panel || plugins_panel {
                 let mut app = App::new(target, sessions, 0);
-                let pubkey = client.device_pubkey().ok();
-                app.open_pairing(pubkey);
+                if pairing_panel {
+                    let pubkey = client.device_pubkey().ok();
+                    app.open_pairing(pubkey);
+                }
+                if plugins_panel {
+                    let rows = client.plugins().map(plugin_rows).unwrap_or_default();
+                    app.open_plugins(rows);
+                }
                 for line in app.snapshot_lines(100, 30)? {
                     println!("{line}");
                 }
@@ -168,6 +201,10 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         if pairing_panel {
             let pubkey = client.device_pubkey().ok();
             app.open_pairing(pubkey);
+        }
+        if plugins_panel {
+            let rows = client.plugins().map(plugin_rows).unwrap_or_default();
+            app.open_plugins(rows);
         }
         let lines = app.snapshot_lines(100, 30)?;
         let mut stdout = std::io::stdout();
@@ -353,6 +390,33 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Char('o') if app.pairing.is_some() => app.begin_pairing_sealed_input(),
+                    KeyCode::Char('l') => {
+                        if app.plugins.is_some() {
+                            app.close_plugins();
+                            app.status = "已关闭插件面板".into();
+                        } else {
+                            match client.plugins() {
+                                Ok(list) => app.open_plugins(plugin_rows(list)),
+                                Err(err) => {
+                                    app.open_plugins(Vec::new());
+                                    app.status = format!("读取插件失败: {err}");
+                                }
+                            }
+                        }
+                    }
+                    KeyCode::Up if app.plugins.is_some() => app.plugins_move(-1),
+                    KeyCode::Down if app.plugins.is_some() => app.plugins_move(1),
+                    KeyCode::Char('r') if app.plugins.is_some() => {
+                        if let Some(id) = app.selected_plugin() {
+                            match client.plugin_run(&id) {
+                                Ok(result) => {
+                                    app.set_plugin_message(format!("{id} 运行结果: {result}"))
+                                }
+                                Err(err) => app.set_plugin_message(format!("{id} 运行失败: {err}")),
+                            }
+                        }
+                    }
+                    KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,

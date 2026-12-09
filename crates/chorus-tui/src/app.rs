@@ -28,6 +28,28 @@ pub enum InputTarget {
     PairingSealed,
 }
 
+/// 插件面板一行。
+#[derive(Debug, Clone, Default)]
+pub struct PluginRow {
+    /// 插件 id（manifest）。
+    pub id: String,
+    /// native / wasm。
+    pub kind: String,
+    /// ready / error。
+    pub status: String,
+}
+
+/// 插件面板状态。
+#[derive(Debug, Clone, Default)]
+pub struct PluginPanel {
+    /// 插件列表。
+    pub entries: Vec<PluginRow>,
+    /// 当前选中下标。
+    pub selected: usize,
+    /// 运行结果/提示。
+    pub message: String,
+}
+
 /// 设备配对面板状态。
 #[derive(Debug, Clone, Default)]
 pub struct PairingPanel {
@@ -71,6 +93,8 @@ pub struct App {
     pub input_target: InputTarget,
     /// 配对面板（`p` 打开）。
     pub pairing: Option<PairingPanel>,
+    /// 插件面板（`l` 打开）。
+    pub plugins: Option<PluginPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -93,6 +117,7 @@ impl App {
             input: String::new(),
             input_target: InputTarget::Session,
             pairing: None,
+            plugins: None,
             running: true,
         }
     }
@@ -202,6 +227,51 @@ impl App {
         self.input_target = InputTarget::PairingSealed;
         self.input_mode = true;
         self.input.clear();
+    }
+
+    /// 打开插件面板。
+    pub fn open_plugins(&mut self, entries: Vec<PluginRow>) {
+        let message = if entries.is_empty() {
+            "（没有可用插件）".to_string()
+        } else {
+            "↑/↓ 选择 · r 运行 · Esc 关闭".to_string()
+        };
+        self.plugins = Some(PluginPanel {
+            entries,
+            selected: 0,
+            message,
+        });
+    }
+
+    /// 关闭插件面板。
+    pub fn close_plugins(&mut self) {
+        self.plugins = None;
+    }
+
+    /// 插件选择移动（delta 为 ±1，越界截断）。
+    pub fn plugins_move(&mut self, delta: isize) {
+        if let Some(panel) = &mut self.plugins {
+            if panel.entries.is_empty() {
+                return;
+            }
+            let next = panel.selected as isize + delta;
+            panel.selected = next.clamp(0, panel.entries.len() as isize - 1) as usize;
+        }
+    }
+
+    /// 选中插件的 id。
+    pub fn selected_plugin(&self) -> Option<String> {
+        self.plugins
+            .as_ref()
+            .and_then(|panel| panel.entries.get(panel.selected))
+            .map(|row| row.id.clone())
+    }
+
+    /// 插件面板提示（运行结果等）。
+    pub fn set_plugin_message(&mut self, message: impl Into<String>) {
+        if let Some(panel) = &mut self.plugins {
+            panel.message = message.into();
+        }
     }
 
     /// 打开配对面板。
@@ -360,7 +430,24 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.pairing {
+        let output_body = if let Some(panel) = &self.plugins {
+            let mut lines = Vec::new();
+            for (index, row) in panel.entries.iter().enumerate() {
+                let marker = if index == panel.selected { "▶" } else { " " };
+                lines.push(Line::from(format!(
+                    "{marker} {}  [{}]  {}",
+                    row.id, row.kind, row.status
+                )));
+            }
+            if lines.is_empty() {
+                lines.push(Line::from("（没有可用插件）"));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.message.clone()));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("插件"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.pairing {
             let mut lines = vec![
                 Line::from(format!(
                     "本机公钥: {}",
@@ -696,6 +783,33 @@ mod tests {
         assert!(joined.contains("123456"), "应显示 SAS:\n{joined}");
         assert!(joined.contains("P1") || joined.contains("p1"));
         assert!(joined.replace(' ', "").contains("设备配对"));
+    }
+
+    #[test]
+    fn plugin_panel_lists_and_moves_selection() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_plugins(vec![
+            PluginRow {
+                id: "good.net".into(),
+                kind: "wasm".into(),
+                status: "ready".into(),
+            },
+            PluginRow {
+                id: "native.echo".into(),
+                kind: "native".into(),
+                status: "ready".into(),
+            },
+        ]);
+        assert_eq!(app.selected_plugin().as_deref(), Some("good.net"));
+        app.plugins_move(1);
+        assert_eq!(app.selected_plugin().as_deref(), Some("native.echo"));
+        app.plugins_move(5);
+        assert_eq!(app.selected_plugin().as_deref(), Some("native.echo"));
+        let lines = app.snapshot_lines(100, 30).expect("snapshot");
+        let joined = lines.join("\n").replace(' ', "");
+        assert!(joined.contains("good.net"), "{joined}");
+        assert!(joined.contains("native.echo"));
+        assert!(joined.contains("插件"));
     }
 
     #[test]

@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 chorus-client = { path = "../chorus-client" }
+serde_json.workspace = true
 chorus-proto = { path = "../chorus-proto" }
 chorus-plugins-official = { path = "../chorus-plugins-official" }
 chorus-term = { path = "../chorus-term" }
