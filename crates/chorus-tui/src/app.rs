@@ -690,6 +690,7 @@ mod tests {
             workspace: "/tmp/workspace".into(),
             pid: 42,
             exit_code: None,
+            interrupted: false,
         }
     }
 

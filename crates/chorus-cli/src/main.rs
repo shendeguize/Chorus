@@ -191,11 +191,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 for s in sessions {
                     let state = match s.exit_code {
                         Some(code) => format!("exit={code}"),
+                        None if s.interrupted => "interrupted".to_string(),
                         None => "running".to_string(),
                     };
                     outln!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
                 }
             }
+        }
+        "resume" => {
+            let session = cmd_args.first().ok_or("resume 需要 <session-id>")?;
+            let new_id = client.resume(session)?;
+            outln!("{new_id}");
         }
         "create" => {
             let program = flag(cmd_args, "--program").ok_or("create 需要 --program")?;
@@ -458,6 +464,7 @@ fn print_help() {
          list                         列出会话\n  \
          create --program p [--arg x] [--agent a] [--workspace w]\n  \
          send <session> <data>        写入输入（可含 \\n）\n  \
+         resume <id>                  恢复中断会话\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
          info                         守护进程信息\n  \

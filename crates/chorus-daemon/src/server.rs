@@ -578,17 +578,32 @@ pub(crate) fn execute(
         }
         "list" => Outcome::Reply(match manager.list() {
             Ok(sessions) => {
-                let list: Vec<Value> = sessions
+                let mut list: Vec<Value> = sessions
                     .into_iter()
                     .map(|s| {
                         json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
-                               "pid": s.pid, "exit_code": s.exit_code})
+                               "pid": s.pid, "exit_code": s.exit_code,
+                               "interrupted": s.interrupted})
                     })
                     .collect();
+                if let Ok(interrupted) = manager.interrupted() {
+                    list.extend(interrupted.into_iter().map(|s| {
+                        json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
+                               "pid": s.pid, "exit_code": s.exit_code,
+                               "interrupted": s.interrupted})
+                    }));
+                }
                 json!({"ok": true, "sessions": list})
             }
             Err(err) => error_json(&err),
         }),
+        "resume" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match manager.resume(session) {
+                Ok(new_id) => json!({"ok": true, "session": new_id, "resumed_from": session}),
+                Err(err) => error_json(&err),
+            })
+        }
         other => Outcome::Reply(json!({"ok": false, "error": format!("unknown cmd: {other}")})),
     }
 }

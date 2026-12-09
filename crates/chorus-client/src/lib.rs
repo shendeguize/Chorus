@@ -33,6 +33,8 @@ pub struct SessionRow {
     pub pid: u32,
     /// 退出码（未退出为 None）。
     pub exit_code: Option<i32>,
+    /// 是否为 daemon 重启后发现的中断会话（可用 `resume` 恢复）。
+    pub interrupted: bool,
 }
 
 /// daemon 客户端。
@@ -313,6 +315,16 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing result"))
     }
 
+    /// 恢复一个中断会话，返回新会话 id。
+    pub fn resume(&mut self, session: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"resume","session":session}))?;
+        ensure_ok(&reply)?;
+        reply["session"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing session"))
+    }
+
     /// 健康检查。
     pub fn ping(&mut self) -> std::io::Result<()> {
         ensure_ok(&self.call(json!({"cmd":"ping"}))?)
@@ -351,6 +363,7 @@ impl DaemonClient {
                 workspace: row["workspace"].as_str().unwrap_or_default().to_string(),
                 pid: row["pid"].as_u64().unwrap_or(0) as u32,
                 exit_code: row["exit_code"].as_i64().map(|v| v as i32),
+                interrupted: row["interrupted"].as_bool().unwrap_or(false),
             })
             .collect())
     }
