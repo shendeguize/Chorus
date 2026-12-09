@@ -12,6 +12,7 @@
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
+<div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -251,6 +252,8 @@ window.s7_plugins_text = () => read(instance.exports.plugins_text_ptr(), instanc
 window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), instance.exports.plugin_result_len());
 window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), instance.exports.sessions_text_len());
 window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
+window.s7_approval_text = () => read(instance.exports.approval_text_ptr(), instance.exports.approval_text_len());
+window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(approved ? 1 : 0); return true; };
 window.s7_resize = (rows, cols) => { instance.exports.resize_session(rows, cols); return true; };
 function syncPtySize() {
   const width = Math.max(400, window.innerWidth - 40);
@@ -362,6 +365,25 @@ setInterval(() => {
     setTimeout(() => window.s7_sync_size(), 500);
   }
   const sizeText = window.s7_size_text ? window.s7_size_text() : "";
+  const approvalText = window.s7_approval_text ? window.s7_approval_text() : "";
+  const approvalBox = document.getElementById("approval");
+  if (approvalText) {
+    if (approvalBox.dataset.rendered !== approvalText) {
+      approvalBox.dataset.rendered = approvalText;
+      approvalBox.textContent = approvalText + " ";
+      const yes = document.createElement("button");
+      yes.textContent = "批准";
+      yes.onclick = () => window.s7_approval_resolve(true);
+      const no = document.createElement("button");
+      no.textContent = "拒绝";
+      no.onclick = () => window.s7_approval_resolve(false);
+      approvalBox.appendChild(yes);
+      approvalBox.appendChild(no);
+    }
+  } else if (approvalBox.dataset.rendered) {
+    approvalBox.dataset.rendered = "";
+    approvalBox.textContent = "";
+  }
   if (sizeText) document.getElementById("pty-size").textContent = "PTY " + sizeText;
   const sessionsText = window.s7_sessions_text ? window.s7_sessions_text() : "";
   if (sessionsText) {

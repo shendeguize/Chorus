@@ -42,6 +42,7 @@ mod wasm_impl {
     static mut IMPORTED: usize = 0;
     static mut SESSIONS_TEXT: String = String::new();
     static mut SIZE_TEXT: String = String::new();
+    static mut APPROVAL_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
@@ -83,6 +84,7 @@ mod wasm_impl {
             SESSION_IDS.clear();
             SESSIONS_TEXT.clear();
             SIZE_TEXT.clear();
+            APPROVAL_TEXT.clear();
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -361,6 +363,33 @@ mod wasm_impl {
     #[no_mangle]
     pub extern "C" fn size_text_len() -> usize {
         unsafe { SIZE_TEXT.len() }
+    }
+
+    /// 当前审批提示文本（空 = 无待审批）。
+    #[no_mangle]
+    pub extern "C" fn approval_text_ptr() -> *const u8 {
+        unsafe { APPROVAL_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn approval_text_len() -> usize {
+        unsafe { APPROVAL_TEXT.len() }
+    }
+
+    /// 提交审批结论（approved != 0 为批准）。
+    #[no_mangle]
+    pub extern "C" fn approval_resolve(approved: u32) {
+        let session = unsafe { CURRENT_ID.clone() };
+        if session.is_empty() {
+            return;
+        }
+        let request = json!({
+            "cmd":"approval-resolve",
+            "session":session,
+            "approved":approved != 0,
+        })
+        .to_string();
+        send(&request, CTRL);
     }
 
     /// 刷新会话列表。
@@ -728,6 +757,13 @@ mod wasm_impl {
             chorus_proto::Event::SessionResized { rows, cols, .. } => {
                 unsafe { SIZE_TEXT = format!("{rows}×{cols}") };
             }
+            chorus_proto::Event::ApprovalRequested { reason, .. } => {
+                unsafe { APPROVAL_TEXT = format!("需审批: {reason}") };
+            }
+            chorus_proto::Event::ApprovalResolved { .. } => unsafe {
+                APPROVAL_TEXT.clear();
+                EVENT_COUNT += 1;
+            },
             _ => {}
         }
     }
@@ -746,6 +782,18 @@ mod wasm_impl {
     }
 
     fn append_chunk(record: &Value) {
+        if let Some(requested) = record.pointer("/event/ApprovalRequested") {
+            let reason = requested
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("审批请求");
+            unsafe { APPROVAL_TEXT = format!("需审批: {reason}") };
+            return;
+        }
+        if record.pointer("/event/ApprovalResolved").is_some() {
+            unsafe { APPROVAL_TEXT.clear() };
+            return;
+        }
         let Some(data) = record
             .pointer("/event/PtyChunk/data")
             .and_then(Value::as_array)
