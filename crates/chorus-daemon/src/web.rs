@@ -70,7 +70,7 @@ pub fn handle_http(mut stream: TcpStream, ws_url: String, secrets: Arc<Secrets>)
 
     if method == "POST" && path.starts_with("/sync/") {
         let sealed = String::from_utf8_lossy(&body).trim().to_string();
-        let reply = match secrets.import_sealed(&sealed) {
+        let reply = match secrets.handle_incoming_sync(&sealed) {
             Ok(imported) => format!("{{\"ok\":true,\"imported\":{imported}}}"),
             Err(err) => format!(
                 "{{\"ok\":false,\"error\":{}}}",

@@ -179,6 +179,16 @@ impl DaemonClient {
             .collect())
     }
 
+    /// 生成给对端的同步包（含发送方/序号，可防重放）。
+    pub fn sync_bundle(&mut self, peer: &str) -> std::io::Result<String> {
+        let reply = self.call(json!({"cmd":"sync-bundle","peer":peer}))?;
+        ensure_ok(&reply)?;
+        reply["sealed"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing sealed"))
+    }
+
     /// 轮换本地主密钥，返回新版本号。
     pub fn vault_rotate(&mut self) -> std::io::Result<u64> {
         let reply = self.call(json!({"cmd":"vault-rotate"}))?;

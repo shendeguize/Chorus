@@ -30,6 +30,10 @@ pub struct Secrets {
     pairings: Mutex<HashMap<String, PendingPairing>>,
     dir: PathBuf,
     peers: Mutex<std::collections::BTreeMap<String, String>>,
+    /// 本机同步序号（单调递增，持久化）。
+    sync_seq: Mutex<u64>,
+    /// 已见过的各发送方最新序号（持久化，防重放/回滚）。
+    sync_seen: Mutex<std::collections::BTreeMap<String, u64>>,
 }
 
 impl Secrets {
@@ -42,12 +46,24 @@ impl Secrets {
                 serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw).ok()
             })
             .unwrap_or_default();
+        let sync_seq = std::fs::read_to_string(dir.join("sync_seq"))
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let sync_seen = std::fs::read_to_string(dir.join("sync_seen.json"))
+            .ok()
+            .and_then(|raw| {
+                serde_json::from_str::<std::collections::BTreeMap<String, u64>>(&raw).ok()
+            })
+            .unwrap_or_default();
         Ok(Self {
             vault: Mutex::new(Vault::open(&dir)?),
             identity: DeviceIdentity::load_or_create(&dir)?,
             pairings: Mutex::new(HashMap::new()),
             dir,
             peers: Mutex::new(peers),
+            sync_seq: Mutex::new(sync_seq),
+            sync_seen: Mutex::new(sync_seen),
         })
     }
 
@@ -92,6 +108,102 @@ impl Secrets {
             .lock()
             .map_err(|_| SecretsError::Rng)?
             .merge(incoming)?;
+        Ok(count)
+    }
+
+    /// 生成给对端的同步包：`{v,sender,seq,ts_ms,entries}` 密封后返回 hex。
+    ///
+    /// 每次调用都会让 `seq` 单调递增并持久化，用于接收端防重放。
+    pub fn export_sync_bundle(&self, recipient: &str) -> Result<String, SecretsError> {
+        let seq = {
+            let mut seq = self.sync_seq.lock().map_err(|_| SecretsError::Rng)?;
+            *seq = seq.saturating_add(1);
+            (
+                std::fs::write(self.dir.join("sync_seq"), seq.to_string()),
+                *seq,
+            )
+                .1
+        };
+        let entries = {
+            let vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
+            vault.entries().clone()
+        };
+        let payload = serde_json::json!({
+            "v": 1,
+            "sender": self.device_public_key(),
+            "seq": seq,
+            "ts_ms": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+            "entries": entries,
+        });
+        let plain = serde_json::to_vec(&payload)?;
+        chorus_secrets::seal_to(recipient, &plain)
+    }
+
+    /// 处理收到的同步包：校验发送方与序号后合并；返回导入条数。
+    ///
+    /// 兼容旧格式（裸 entries map，无元数据）：直接合并，不做防重放。
+    pub fn handle_incoming_sync(&self, sealed: &str) -> Result<usize, SecretsError> {
+        let plain = self.identity.open_sealed(sealed)?;
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&plain) else {
+            return Err(SecretsError::BadPayload("同步包不是合法 JSON".into()));
+        };
+        if value.get("entries").is_none() {
+            // 旧格式：裸 map
+            let entries: std::collections::BTreeMap<String, String> =
+                serde_json::from_slice(&plain)?;
+            let count = entries.len();
+            self.vault
+                .lock()
+                .map_err(|_| SecretsError::Rng)?
+                .merge(entries)?;
+            return Ok(count);
+        }
+        let sender = value
+            .get("sender")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| SecretsError::BadPayload("同步包缺少 sender".into()))?
+            .to_string();
+        let seq = value
+            .get("seq")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| SecretsError::BadPayload("同步包缺少 seq".into()))?;
+        if !self
+            .peers
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .contains_key(&sender)
+        {
+            return Err(SecretsError::BadPayload(format!(
+                "未知发送方（未配对）: {sender}"
+            )));
+        }
+        {
+            let seen = self.sync_seen.lock().map_err(|_| SecretsError::Rng)?;
+            if let Some(last) = seen.get(&sender)
+                && seq <= *last
+            {
+                return Err(SecretsError::BadPayload(format!(
+                    "重复或过期的同步包（seq={seq} <= {last}）"
+                )));
+            }
+        }
+        let entries: std::collections::BTreeMap<String, String> =
+            serde_json::from_value(value.get("entries").cloned().unwrap_or_default())?;
+        let count = entries.len();
+        self.vault
+            .lock()
+            .map_err(|_| SecretsError::Rng)?
+            .merge(entries)?;
+        {
+            let mut seen = self.sync_seen.lock().map_err(|_| SecretsError::Rng)?;
+            seen.insert(sender, seq);
+            if let Ok(raw) = serde_json::to_string_pretty(&*seen) {
+                let _ = std::fs::write(self.dir.join("sync_seen.json"), raw);
+            }
+        }
         Ok(count)
     }
 
@@ -203,7 +315,7 @@ impl Secrets {
 
     /// 向对端推送一次加密快照（HTTP POST /sync/<self-pubkey>）。
     pub fn push_sync(&self, peer: &str, addr: &str) -> Result<(), SecretsError> {
-        let sealed = self.export_to(peer)?;
+        let sealed = self.export_sync_bundle(peer)?;
         let self_key = self.device_public_key();
         let path = format!("/sync/{self_key}");
         let body = sealed.as_bytes();
@@ -254,7 +366,7 @@ impl Secrets {
         let peers = self.peers();
 
         for peer in &peers {
-            let sealed = self.export_to(peer)?;
+            let sealed = self.export_sync_bundle(peer)?;
             let path = sync_dir.join(format!("{self_key}-to-{peer}.sealed"));
             let tmp = path.with_extension("sealed.tmp");
             std::fs::write(&tmp, &sealed)?;
@@ -273,7 +385,7 @@ impl Secrets {
             }
             let path = entry.path();
             if let Ok(sealed) = std::fs::read_to_string(&path) {
-                if self.import_sealed(sealed.trim()).is_ok() {
+                if self.handle_incoming_sync(sealed.trim()).is_ok() {
                     imported += 1;
                     let _ = std::fs::remove_file(&path);
                 }

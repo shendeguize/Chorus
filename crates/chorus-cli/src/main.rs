@@ -219,6 +219,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "vault-rotate" => println!("version={}", client.vault_rotate()?),
+        "sync-bundle" => {
+            let peer = flag(cmd_args, "--peer").ok_or("sync-bundle 需要 --peer <pubkey>")?;
+            println!("{}", client.sync_bundle(&peer)?);
+        }
         "vault-set" => {
             let name = cmd_args.first().ok_or("vault-set 需要 <name>")?;
             let value = cmd_args.get(1).ok_or("vault-set 需要 <value>")?;

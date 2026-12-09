@@ -432,6 +432,13 @@ pub(crate) fn execute(
             }))
         }
         "peers" => Outcome::Reply(json!({"ok": true, "peers": secrets.peers()})),
+        "sync-bundle" => {
+            let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.export_sync_bundle(peer) {
+                Ok(sealed) => json!({"ok": true, "sealed": sealed}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
         "vault-rotate" => Outcome::Reply(match secrets.rotate() {
             Ok(version) => json!({"ok": true, "version": version}),
             Err(err) => json!({"ok": false, "error": err.to_string()}),
