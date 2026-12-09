@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# 正式 WASM 客户端端到端：浏览器内双通道 WS（控制 JSON + 事件二进制帧）、输入回显、会话切换、断线重连。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+cd "$(dirname "$0")/.."
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -x "$CHROME" ] || { echo "e2e-wasm-client SKIP（未安装 Chrome）"; exit 0; }
+command -v node >/dev/null 2>&1 || { echo "e2e-wasm-client SKIP（未安装 node）"; exit 0; }
+
+build_log="$(mktemp /tmp/chorus-wasm-build.XXXXXX)"
+./crates/chorus-wasm/build.sh >"$build_log" 2>&1 || { cat "$build_log"; rm -f "$build_log"; exit 1; }
+rm -f "$build_log"
+wasm_size=$(wc -c < crates/chorus-wasm/www/chorus_wasm.wasm | tr -d ' ')
+
+cargo build --quiet -p chorus-daemon -p chorus-cli
+
+tmp="$(mktemp -d /tmp/chorus-e2e-wasm.XXXXXX)"
+cleanup() {
+  { kill "${daemon_pid:-0}" "${http_pid:-0}"; wait "${daemon_pid:-0}" "${http_pid:-0}"; } 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --ws 127.0.0.1:0 --token web-token \
+  --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 60); do grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+[ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
+
+mk_session() {
+  local marker="$1"
+  local cmd="printf \"$marker\\n\"; while read line; do printf \"echo:%s\\n\" \"\$line\"; done"
+  ./target/debug/chorus-cli --socket "$tmp/d.sock" create --program sh --arg -c --arg "$cmd" \
+    --agent wasm --workspace /tmp >/dev/null
+}
+mk_session marker-alpha
+mk_session marker-beta
+
+python3 -m http.server 8899 --bind 127.0.0.1 --directory crates/chorus-wasm/www >"$tmp/http.log" 2>&1 &
+http_pid=$!
+for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:8899/index.html" && break; sleep 0.1; done
+
+script='(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const raw = () => (window.s7_out ? window.s7_out() : "") || "";
+  const waitRaw = async (needle, limit = 150) => {
+    for (let i = 0; i < limit; i++) {
+      if (raw().includes(needle)) return true;
+      await sleep(200);
+    }
+    return false;
+  };
+  const evidence = [];
+  if (!(await waitRaw("marker-alpha"))) return "FAIL no-alpha; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-alpha");
+  window.s7_send("wasm-first");
+  if (!(await waitRaw("echo:wasm-first"))) return "FAIL no-echo1; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-echo1");
+  if (!window.s7_select(1)) return "FAIL select";
+  if (!(await waitRaw("marker-beta"))) return "FAIL no-beta; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-beta");
+  window.s7_send("wasm-second");
+  if (!(await waitRaw("echo:wasm-second"))) return "FAIL no-echo2; raw=" + JSON.stringify(raw().slice(-200));
+  evidence.push("step-echo2");
+
+  window.s7_drop();
+  for (let i = 0; i < 150; i++) {
+    if (window.s7_reconnects() > 0 && raw().includes("marker-beta")) break;
+    await sleep(200);
+  }
+  if (window.s7_reconnects() < 1) return "FAIL no-reconnect";
+  evidence.push("step-reconnect");
+  if (!(await waitRaw("marker-beta"))) return "FAIL no-resume";
+  evidence.push("step-resume");
+  return evidence.join(",");
+})()'
+
+node scripts/cdp-drive.mjs script \
+  "http://127.0.0.1:8899/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume" \
+  >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "e2e-wasm-client FAIL"; tail -8 "$tmp/cdp.err"; exit 1; }
+
+grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（输入/切换/重连均通过）"

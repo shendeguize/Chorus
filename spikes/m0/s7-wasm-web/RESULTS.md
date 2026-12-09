@@ -1,5 +1,8 @@
 # S7 · 浏览器端 WASM 客户端（WS + NDJSON，手写胶水）
 
+> 后续进展：已提升为正式 crate `crates/chorus-wasm`（含构建脚本、体积门禁、E2E），
+> 本 spike 保留为历史记录，不再由 CI 执行。
+
 目标：验证「WASM 直接在浏览器里说 Chorus 协议」可行（ADR-0013 的 WASM web 方向）。
 
 ## 做法

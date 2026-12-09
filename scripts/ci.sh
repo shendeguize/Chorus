@@ -83,6 +83,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-web-pairing-browser.sh
   echo "==> e2e: browser-driven session"
   ./scripts/e2e-web-session-browser.sh
+  echo "==> e2e: formal wasm client"
+  ./scripts/e2e-wasm-client.sh
 fi
 
 if [ "$with_real_agent" = 1 ]; then
@@ -104,8 +106,7 @@ if [ "$with_spikes" = 1 ]; then
   done
   echo "==> spike s6-wasm-client"
   ( cd spikes/m0/s6-wasm-client && ./run.sh | tail -2 )
-  echo "==> spike s7-wasm-web"
-  ( cd spikes/m0/s7-wasm-web && ./run.sh | tail -1 )
+
 fi
 
 echo "==> ok"
