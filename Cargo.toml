@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/chorus-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Chorus contributors"]
+
+# 依赖在 M1 由具体 crate 按需引入（避免空骨架产生 unused 告警）。
+# 计划栈：serde/serde_json/ciborium（协议）、tokio（运行时）、tracing（可观测）、
+#         thiserror（错误）、ulid（ID）、wasmtime（插件宿主）。
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,10 @@
+[package]
+name = "chorus-proto"
+description = "Chorus Wire Protocol v1 的类型、帧格式与 schema 导出"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]

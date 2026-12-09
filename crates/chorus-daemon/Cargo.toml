@@ -1,0 +1,10 @@
+[package]
+name = "chorus-daemon"
+description = "每台 Host 的守护进程（本地/远程同构）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]

@@ -1,0 +1,25 @@
+{
+  "name": "chorus-vscode",
+  "displayName": "Chorus",
+  "description": "Chorus 的 VSCode 薄扩展：会话面板、审批与 diff，全部状态来自 daemon",
+  "version": "0.0.0",
+  "private": true,
+  "engines": { "vscode": "^1.96.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "chorus.openPanel", "title": "Chorus: 打开会话面板" },
+      { "command": "chorus.switchHost", "title": "Chorus: 切换 Host" }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.96.0",
+    "typescript": "^5.7.0"
+  }
+}

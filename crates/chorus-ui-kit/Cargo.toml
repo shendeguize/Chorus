@@ -1,0 +1,10 @@
+[package]
+name = "chorus-ui-kit"
+description = "GPUI 控件库与共享渲染层"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
