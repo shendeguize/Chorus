@@ -101,6 +101,8 @@ pub fn handle_ws(
 }
 
 /// 极简页面：token 输入、会话列表、创建演示会话、输出与输入。
+///
+/// 支持 URL 参数便于自动化验证：`?token=<t>&demo=1`（自动连接并在无会话时建演示会话）。
 const INDEX_HTML: &str = r#"<!doctype html>
 <html lang="zh">
 <head>
@@ -108,16 +110,22 @@ const INDEX_HTML: &str = r#"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chorus Web</title>
 <style>
+  * { box-sizing: border-box; }
   body { font-family: -apple-system, system-ui, sans-serif; margin: 0; display: flex; height: 100vh; }
-  aside { width: 260px; border-right: 1px solid #ddd; padding: 12px; overflow: auto; }
-  main { flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+  aside { width: 280px; border-right: 1px solid #ddd; padding: 12px; overflow: auto; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 8px; min-width: 0; }
   #output { flex: 1; border: 1px solid #ddd; padding: 8px; overflow: auto; white-space: pre-wrap;
-            font-family: ui-monospace, monospace; font-size: 13px; }
+            font-family: ui-monospace, monospace; font-size: 13px; min-height: 120px; }
   #status { color: #666; font-size: 12px; min-height: 16px; }
   input, button { font-size: 13px; padding: 4px 8px; }
   .session { padding: 4px 6px; cursor: pointer; border-radius: 4px; }
   .session:hover { background: #f2f2f2; }
   .row { display: flex; gap: 6px; margin-bottom: 8px; }
+  @media (max-width: 720px) {
+    body { flex-direction: column; height: auto; min-height: 100vh; }
+    aside { width: auto; border-right: none; border-bottom: 1px solid #ddd; max-height: 42vh; }
+    main { min-height: 58vh; }
+  }
 </style>
 </head>
 <body>
@@ -135,7 +143,8 @@ const INDEX_HTML: &str = r#"<!doctype html>
 </main>
 <script>
 const WS_URL = "__WS_URL__";
-let ctrl = null, events = null, session = null, output = "", token = "";
+const params = new URLSearchParams(location.search);
+let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -174,26 +183,35 @@ function subscribeSession(id) {
     if (msg.type === "event") { applyEvent(msg.record); render(); }
     if (msg.ok === false) log("订阅错误: " + (msg.error || "?"));
   };
+  events.onclose = () => { log("订阅连接断开，1s 后重连"); setTimeout(() => { if (session === id) subscribeSession(id); }, 1000); };
   log("订阅 " + id);
 }
 function connect() {
-  token = $("token").value.trim();
+  token = ($("token").value || "").trim();
+  if (!token) { log("请填写 token"); return; }
   ctrl = new WebSocket(WS_URL);
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.authenticated) { log("已连接"); send({cmd: "list"}); }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
-    if (msg.sessions) drawSessions(msg.sessions);
+    if (msg.sessions) {
+      drawSessions(msg.sessions);
+      if (params.get("demo") === "1" && !autoDemoDone && msg.sessions.length === 0) {
+        autoDemoDone = true;
+        send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
+      }
+    }
     if (msg.session) { log("已创建 " + msg.session); send({cmd: "list"}); subscribeSession(msg.session); }
   };
-  ctrl.onclose = () => log("控制连接已关闭");
+  ctrl.onclose = () => { log("控制连接断开，1s 后重连"); setTimeout(() => { if (token) connect(); }, 1000); };
 }
 $("connect").onclick = connect;
 $("refresh").onclick = () => send({cmd: "list"});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; sleep 300"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
+if (params.get("token")) { $("token").value = params.get("token"); connect(); }
 </script>
 </body>
 </html>
