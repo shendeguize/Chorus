@@ -88,6 +88,10 @@ pub struct SessionSnapshot {
     pub pid: u32,
     /// 退出码。
     pub exit_code: Option<i32>,
+    /// 终端行数（来自最近的 resize；默认 24）。
+    pub rows: u16,
+    /// 终端列数（来自最近的 resize；默认 80）。
+    pub cols: u16,
     /// 已知最后事件序号。
     pub last_seq: u64,
     /// 日志是否已压缩（历史不完整）。
@@ -488,6 +492,16 @@ impl SessionManager {
             .lock()
             .map_err(|_| CoreError::Poisoned)?
             .resize(rows, cols)?;
+        emit(
+            &self.log,
+            &session,
+            Event::SessionResized {
+                session: id.to_string(),
+                rows,
+                cols,
+            },
+            false,
+        )?;
         Ok(())
     }
 
@@ -517,8 +531,16 @@ impl SessionManager {
             .unwrap_or_default();
         let mut pid = info.as_ref().map(|s| s.pid).unwrap_or(0);
         let mut truncated = false;
+        let mut rows = 24u16;
+        let mut cols = 80u16;
         for record in &records {
             match &record.event {
+                Event::SessionResized {
+                    rows: r, cols: c, ..
+                } => {
+                    rows = *r;
+                    cols = *c;
+                }
                 Event::SessionCreated { workspace: ws, .. } => workspace = ws.clone(),
                 Event::AgentSpawned {
                     agent: a, pid: p, ..
@@ -544,6 +566,8 @@ impl SessionManager {
             workspace,
             pid,
             exit_code: info.and_then(|s| s.exit_code),
+            rows,
+            cols,
             last_seq: records.last().map(|r| r.seq).unwrap_or(0),
             truncated,
             tail: String::from_utf8_lossy(&all[start..]).into_owned(),

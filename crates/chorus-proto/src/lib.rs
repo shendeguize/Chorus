@@ -88,6 +88,15 @@ pub enum Event {
         /// 进程退出码。
         code: i32,
     },
+    /// 会话终端尺寸变化。
+    SessionResized {
+        /// 会话 ULID。
+        session: String,
+        /// 行数。
+        rows: u16,
+        /// 列数。
+        cols: u16,
+    },
     /// 会话被中断：daemon 重启/崩溃后发现的未正常结束会话。
     SessionInterrupted {
         /// 会话 ULID。
@@ -119,6 +128,7 @@ impl Event {
             | Event::ApprovalRequested { session, .. }
             | Event::FileChanged { session, .. }
             | Event::SessionExited { session, .. }
+            | Event::SessionResized { session, .. }
             | Event::SessionInterrupted { session, .. }
             | Event::LogTruncated { session, .. } => Some(session),
             Event::PtyChunk { .. } => None,

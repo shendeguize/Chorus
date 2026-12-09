@@ -377,3 +377,28 @@ fn lone_chunk_is_flushed_even_without_further_writes() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn resize_is_emitted_and_reflected_in_snapshot() {
+    let dir = tmp_dir("resize-events");
+    let manager = SessionManager::new(&dir).expect("manager");
+    let id = manager
+        .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
+        .expect("create");
+    manager.resize(&id, 33, 101).expect("resize");
+    let records = manager.log().replay(&id, 0).expect("replay");
+    assert!(
+        records.iter().any(|record| matches!(
+            &record.event,
+            Event::SessionResized {
+                rows: 33,
+                cols: 101,
+                ..
+            }
+        )),
+        "应写入 SessionResized 事件"
+    );
+    let snapshot = manager.snapshot(&id, 1024).expect("snapshot");
+    assert_eq!((snapshot.rows, snapshot.cols), (33, 101));
+    std::fs::remove_dir_all(dir).ok();
+}
