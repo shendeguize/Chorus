@@ -11,12 +11,12 @@ if [[ ! "$first_line" =~ $pattern ]]; then
   echo "✗ commit-msg: 不符合 Conventional Commits"
   echo "  期望: type(scope): summary"
   echo "  type: feat|fix|refactor|perf|docs|test|build|ci|chore|spike"
-  echo "  scope: core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|term|web|mobile|vscode|cli|client|repo|deps|release|adr|plan"
+  echo "  scope: core|proto|daemon|host|plugin-host|plugins|sign|ui-kit|desktop|tui|term|web|mobile|vscode|cli|client|repo|deps|release|adr|plan"
   echo "  实际: $first_line"
   exit 1
 fi
 scope="${BASH_REMATCH[3]:-}"
-allowed='core|proto|daemon|host|plugin-host|plugins|ui-kit|desktop|tui|term|web|mobile|vscode|cli|client|repo|deps|release|adr|plan'
+allowed='core|proto|daemon|host|plugin-host|plugins|sign|ui-kit|desktop|tui|term|web|mobile|vscode|cli|client|repo|deps|release|adr|plan'
 if [[ -n "$scope" ]] && [[ ! "$scope" =~ ^($allowed)$ ]] && [[ ! "$scope" =~ ^(s[0-9][a-z]?(-[a-z0-9]+)*|e2e)$ ]]; then
   echo "✗ commit-msg: 未知 scope '$scope'"
   echo "  允许: $allowed 或 spike 作用域 s1..s5(-<slug>)|e2e"
