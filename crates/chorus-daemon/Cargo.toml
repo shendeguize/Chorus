@@ -12,6 +12,7 @@ chorus-core = { path = "../chorus-core" }
 chorus-host = { path = "../chorus-host" }
 chorus-proto = { path = "../chorus-proto" }
 chorus-plugin-host = { path = "../chorus-plugin-host" }
+chorus-secrets = { path = "../chorus-secrets" }
 ed25519-dalek.workspace = true
 tungstenite.workspace = true
 serde.workspace = true
@@ -23,6 +24,7 @@ getrandom.workspace = true
 [dev-dependencies]
 chorus-client = { path = "../chorus-client" }
 chorus-plugin-host = { path = "../chorus-plugin-host" }
+chorus-secrets = { path = "../chorus-secrets" }
 ed25519-dalek.workspace = true
 serde_json.workspace = true
 tungstenite.workspace = true

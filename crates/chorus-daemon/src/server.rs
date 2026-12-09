@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::auth::Auth;
 use crate::plugins::PluginManager;
+use crate::secrets::Secrets;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket: Option<PathBuf> = None;
@@ -54,6 +55,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &data_dir.join("plugins"),
         verifying_key.as_ref(),
     ));
+    let secrets = Arc::new(Secrets::open(&data_dir)?);
     if let Some(token) = &bootstrap_token {
         auth.add(token)?;
     }
@@ -76,6 +78,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let manager = Arc::clone(&manager);
         let auth_for_unix = Arc::clone(&auth);
         let plugins_for_unix = Arc::clone(&plugins);
+        let secrets_for_unix = Arc::clone(&secrets);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -83,7 +86,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let manager = Arc::clone(&manager);
                         let auth = Arc::clone(&auth_for_unix);
                         let plugins = Arc::clone(&plugins_for_unix);
-                        std::thread::spawn(move || handle(stream, manager, auth, plugins, false));
+                        let secrets = Arc::clone(&secrets_for_unix);
+                        std::thread::spawn(move || {
+                            handle(stream, manager, auth, plugins, secrets, false)
+                        });
                     }
                     Err(err) => eprintln!("unix accept error: {err}"),
                 }
@@ -109,6 +115,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let manager = Arc::clone(&manager);
         let auth_for_tcp = Arc::clone(&auth);
         let plugins_for_tcp = Arc::clone(&plugins);
+        let secrets_for_tcp = Arc::clone(&secrets);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -117,7 +124,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let manager = Arc::clone(&manager);
                         let auth = Arc::clone(&auth_for_tcp);
                         let plugins = Arc::clone(&plugins_for_tcp);
-                        std::thread::spawn(move || handle(stream, manager, auth, plugins, true));
+                        let secrets = Arc::clone(&secrets_for_tcp);
+                        std::thread::spawn(move || {
+                            handle(stream, manager, auth, plugins, secrets, true)
+                        });
                     }
                     Err(err) => eprintln!("tcp accept error: {err}"),
                 }
@@ -137,6 +147,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let manager = Arc::clone(&manager);
         let auth = Arc::clone(&auth);
         let plugins = Arc::clone(&plugins);
+        let secrets_for_ws = Arc::clone(&secrets);
         threads.push(std::thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -144,8 +155,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let manager = Arc::clone(&manager);
                         let auth = Arc::clone(&auth);
                         let plugins = Arc::clone(&plugins);
+                        let secrets = Arc::clone(&secrets_for_ws);
                         std::thread::spawn(move || {
-                            crate::web::handle_ws(stream, manager, auth, plugins)
+                            crate::web::handle_ws(stream, manager, auth, plugins, secrets)
                         });
                     }
                     Err(err) => eprintln!("ws accept error: {err}"),
@@ -227,6 +239,7 @@ pub(crate) fn execute(
     manager: &SessionManager,
     auth: &Auth,
     plugins: &PluginManager,
+    secrets: &Secrets,
     authed: &mut bool,
     require_auth: bool,
 ) -> Outcome {
@@ -342,6 +355,50 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "device-pubkey" => {
+            Outcome::Reply(json!({"ok": true, "pubkey": secrets.device_public_key()}))
+        }
+        "pairing-code" => {
+            let peer = request.get("peer").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.pairing_code(peer) {
+                Ok(code) => json!({"ok": true, "code": code}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "vault-set" => {
+            let name = request.get("name").and_then(Value::as_str).unwrap_or("");
+            let value = request.get("value").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.set(name, value) {
+                Ok(()) => json!({"ok": true}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "vault-get" => {
+            let name = request.get("name").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.get(name) {
+                Ok(Some(value)) => json!({"ok": true, "value": value}),
+                Ok(None) => json!({"ok": true, "value": null}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "vault-list" => Outcome::Reply(match secrets.list() {
+            Ok(names) => json!({"ok": true, "names": names}),
+            Err(err) => json!({"ok": false, "error": err.to_string()}),
+        }),
+        "vault-export" => {
+            let to = request.get("to").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.export_to(to) {
+                Ok(sealed) => json!({"ok": true, "sealed": sealed}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
+        "vault-import" => {
+            let sealed = request.get("sealed").and_then(Value::as_str).unwrap_or("");
+            Outcome::Reply(match secrets.import_sealed(sealed) {
+                Ok(count) => json!({"ok": true, "imported": count}),
+                Err(err) => json!({"ok": false, "error": err.to_string()}),
+            })
+        }
         "snapshot" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let tail_bytes = request
@@ -400,6 +457,7 @@ pub(crate) fn handle<S: Read + Write + Send + 'static>(
     manager: Arc<SessionManager>,
     auth: Arc<Auth>,
     plugins: Arc<PluginManager>,
+    secrets: Arc<Secrets>,
     require_auth: bool,
 ) {
     let mut authed = !require_auth;
@@ -432,6 +490,7 @@ pub(crate) fn handle<S: Read + Write + Send + 'static>(
             &manager,
             &auth,
             &plugins,
+            &secrets,
             &mut authed,
             require_auth,
         ) {

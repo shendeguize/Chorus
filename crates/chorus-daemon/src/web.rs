@@ -11,6 +11,7 @@ use chorus_core::SessionManager;
 
 use crate::auth::Auth;
 use crate::plugins::PluginManager;
+use crate::secrets::Secrets;
 
 /// 处理一个 HTTP 连接：`/` 返回页面，其余 404。
 pub fn handle_http(mut stream: TcpStream, ws_url: String) {
@@ -59,6 +60,7 @@ pub fn handle_ws(
     manager: Arc<SessionManager>,
     auth: Arc<Auth>,
     plugins: Arc<PluginManager>,
+    secrets: Arc<Secrets>,
 ) {
     let _ = stream.set_nodelay(true);
     let Ok(mut ws) = tungstenite::accept(stream) else {
@@ -81,7 +83,15 @@ pub fn handle_ws(
             ));
             continue;
         };
-        match crate::server::execute(&request, &manager, &auth, &plugins, &mut authed, true) {
+        match crate::server::execute(
+            &request,
+            &manager,
+            &auth,
+            &plugins,
+            &secrets,
+            &mut authed,
+            true,
+        ) {
             crate::server::Outcome::Reply(reply) => {
                 if ws
                     .send(tungstenite::Message::Text(reply.to_string().into()))
