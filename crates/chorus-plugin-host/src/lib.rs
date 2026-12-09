@@ -7,6 +7,7 @@
 
 pub mod manifest;
 pub mod native;
+pub mod signature;
 pub mod wasm;
 
 pub use manifest::{Capability, Manifest, PluginKind};
@@ -39,4 +40,7 @@ pub enum PluginError {
     /// 插件调用失败。
     #[error("plugin call failed: {0}")]
     Call(String),
+    /// 签名缺失或不合法。
+    #[error("signature error: {0}")]
+    Signature(String),
 }

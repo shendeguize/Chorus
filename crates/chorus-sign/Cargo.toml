@@ -1,0 +1,12 @@
+[package]
+name = "chorus-sign"
+description = "插件签名工具：ed25519 签名/校验与 hex 编解码（轻量，不依赖 wasmtime）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ed25519-dalek.workspace = true
+thiserror.workspace = true

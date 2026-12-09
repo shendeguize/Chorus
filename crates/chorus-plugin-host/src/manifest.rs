@@ -99,6 +99,9 @@ pub struct Manifest {
     /// 贡献点（自由字段，宿主按需解释）。
     #[serde(default)]
     pub contributes: serde_json::Value,
+    /// `plugin.wasm` 的 ed25519 签名（hex，可选；daemon 配了公钥时必须提供）。
+    #[serde(default)]
+    pub signature: Option<String>,
 }
 
 impl Manifest {
