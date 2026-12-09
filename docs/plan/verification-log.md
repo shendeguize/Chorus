@@ -385,6 +385,18 @@
   - `cargo test --workspace` 连续两次 75/75
 - 结论：ADR-0009 的日志体积上限真正兑现，TUI/Web 冷恢复的语义与存储都成立
 
+## V-2026-12-10-46 · 凭据保险库与设备间 E2EE 同步（最小原型）
+
+- 新增 `chorus-secrets`：
+  - 保险库：`master.key`（32B，0600）+ `vault.enc`（ChaCha20-Poly1305 加密 JSON）
+  - 设备身份：X25519 `device.key`（0600），公钥可公开
+  - 设备间交换：临时 X25519 → SHA-256 KDF → ChaCha20-Poly1305，hex 密文包
+- CLI：`vault-set/get/list`、`device-keygen`、`vault-export --to`、`vault-import --sealed`
+- 验证：
+  - 单测 3/3：保险库往返且文件无明文、篡改被拒、封包/解封往返且错误设备解不开
+  - `./scripts/e2e-vault-sync.sh`：A 导出→B 导入，密文与 vault.enc 均无明文，错误设备被拒
+- 结论：ADR-0015 的「E2EE 凭据同步」有了可运行的端到端原型（本地两设备）；配对确认 UX、密钥轮换与真实网络同步仍待做
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

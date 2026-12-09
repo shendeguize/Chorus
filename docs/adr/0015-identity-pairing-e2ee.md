@@ -32,3 +32,9 @@
 - 设备注册表升级为命名设备（`{hash, name, created_at_ms}`，v1 存储兼容），新增 `devices` / `device-revoke` 命令；
   按 12 hex 前缀吊销，吊销即失效并持久化。
 - 仍待办：设备证书/mTLS、E2EE 凭据同步、多用户与角色。
+
+## 实现进展补充（2026-12-10）
+
+- 凭据同步原型：`chorus-secrets`（ChaCha20-Poly1305 保险库 + X25519 封包），CLI `vault-*` / `device-keygen`；
+  双设备 E2E 验证「A 导出 → B 导入」且密文无明文、错误设备被拒。
+- 仍未做：配对确认 UX（防中间人）、密钥轮换/撤销、基于 daemon 的自动同步与冲突合并策略。
