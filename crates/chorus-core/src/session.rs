@@ -745,18 +745,62 @@ fn now_ms() -> u64 {
 
 /// 追加事件并广播；`durable=true` 时先 flush+fsync 再广播，
 /// 保证订阅者收到的事件（如 SessionExited）已经落盘。
-/// 通用审批/信任提示探测（大小写不敏感，去空白）。
+/// 去掉常见 ANSI 转义序列（CSI / OSC），避免控制码把提示词切断。
+fn strip_ansi(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != 0x1b {
+            let start = index;
+            while index < bytes.len() && bytes[index] != 0x1b {
+                index += 1;
+            }
+            out.push_str(&String::from_utf8_lossy(&bytes[start..index]));
+            continue;
+        }
+        index += 1;
+        if index >= bytes.len() {
+            break;
+        }
+        match bytes[index] {
+            b'[' => {
+                index += 1;
+                while index < bytes.len() && !(0x40..=0x7e).contains(&bytes[index]) {
+                    index += 1;
+                }
+                index += 1;
+            }
+            b']' => {
+                index += 1;
+                while index < bytes.len() && bytes[index] != 0x07 && bytes[index] != 0x1b {
+                    index += 1;
+                }
+                if index < bytes.len() {
+                    index += 1;
+                }
+            }
+            _ => index += 1,
+        }
+    }
+    out
+}
+
+/// 通用审批/信任提示探测（大小写不敏感，去空白与 ANSI 控制码）。
 fn detect_approval_hint(text: &str) -> Option<String> {
-    let lowered: String = text
+    let plain = strip_ansi(text);
+    let lowered: String = plain
         .chars()
         .filter(|c| !c.is_whitespace())
         .flat_map(char::to_lowercase)
         .collect();
-    let patterns: [(&str, &str); 4] = [
+    let patterns: [(&str, &str); 6] = [
         ("doyoutrustthefiles", "agent 询问是否信任目录"),
         ("trustthisfolder", "agent 询问是否信任目录"),
         ("requiresapproval", "agent 请求审批"),
         ("需要审批", "agent 请求审批"),
+        ("selectloginmethod", "agent 需要登录"),
+        ("signinwith", "agent 需要登录"),
     ];
     patterns
         .iter()

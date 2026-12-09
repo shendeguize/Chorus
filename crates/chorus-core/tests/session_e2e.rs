@@ -488,5 +488,35 @@ fn trust_prompt_emits_single_approval_request() {
         .filter(|r| matches!(r.event, Event::ApprovalRequested { .. }))
         .count();
     assert_eq!(total, 2, "resolve 之后再次出现提示应重新发审批请求");
+
+    // 登录提示同样进入审批事件流
+    let login_id = manager
+        .create(
+            PtySpawn::new("sh", ["-c", "printf 'Select login method\n'; sleep 30"]),
+            "claude-code",
+            "/tmp",
+        )
+        .expect("create login");
+    let mut reason = String::new();
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        let found = manager
+            .log()
+            .replay(&login_id, 0)
+            .expect("replay login")
+            .into_iter()
+            .find_map(|r| match r.event {
+                Event::ApprovalRequested { reason, .. } => Some(reason),
+                _ => None,
+            });
+        if let Some(value) = found {
+            reason = value;
+            break;
+        }
+    }
+    assert!(
+        reason.contains("登录"),
+        "登录提示应触发审批事件: {reason:?}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
