@@ -63,6 +63,7 @@
   <div id="policy-history" style="font-size:11px;color:#888"></div>
   <h4 style="margin:14px 0 6px">安全审计</h4>
   <div class="row">
+    <button id="audit-export">导出审计</button>
     <select id="audit-source">
       <option value="">全部来源</option>
       <option value="policy">policy</option>
@@ -92,6 +93,7 @@ const presetSession = params.get("session");
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
 let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
 let pendingSubscribe = null; let pairing = { id: null, code: null };
+let auditEntries = [];
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -222,6 +224,7 @@ function connect() {
       });
     }
     if (msg.unified && msg.ok) {
+      auditEntries = msg.unified;
       const box = $("audit-list");
       box.innerHTML = "";
       if (!msg.unified.length) box.textContent = "（暂无记录）";
@@ -322,6 +325,15 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+window.auditJsonl = () => auditEntries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+$("audit-export").onclick = () => {
+  const blob = new Blob([window.auditJsonl()], {type: "application/x-ndjson"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "chorus-audit.jsonl";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   send(source ? {cmd: "audit", limit: 20, source} : {cmd: "audit", limit: 20});
