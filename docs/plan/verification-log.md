@@ -1674,6 +1674,16 @@
   - 合法单值：`[ok] config: 已设置: CHORUS_SESSION_RETENTION=3`
 - 结论：部署时可发现拼写错误/越界配置，而不是静默忽略
 
+## V-2026-12-10-154 · 诊断包跨壳一致性 E2E
+
+- 扩展 `e2e-cross-shell-ops.sh`：除端点/会话数/自检 fail 数外，新增诊断包四元组对比
+  `doctor 检查数 | session_summaries 数 | event_tails 数 | endpoint socket`
+  - CLI：`diagnostics --to` 文件解析
+  - Web：点「下载诊断包」后解析 `window.diagnosticsJson`
+  - WASM：解析 `s7_diagnostics_text()`
+- 验证连跑 3 次：`diagnostics=9|1|1|/tmp/.../d.sock 在 CLI/TUI/Web/WASM 一致`
+- 结论：诊断包在 CLI/Web/WASM 的结构与关键计数无漂移（TUI 导出文件由 V-152 单独覆盖）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -111,4 +111,60 @@ IFS='|' read -r wasm_socket wasm_sessions wasm_fails <<<"$wasm_result"
 [ "$wasm_sessions" = "$cli_sessions" ] || { echo "WASM 会话数不一致: $wasm_sessions vs $cli_sessions"; exit 1; }
 [ "$wasm_fails" = "$cli_fails" ] || { echo "WASM 自检 fail 数不一致: $wasm_fails vs $cli_fails"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} 在 CLI/TUI/Web/WASM 一致"
+# 诊断包一致性：CLI / Web / WASM 的 doctor 检查数、会话摘要数、事件尾部数一致
+cli diagnostics --to "$tmp/cli-diag.json" >/dev/null
+cli_shape=$(python3 - "$tmp/cli-diag.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print("|".join(str(x) for x in [
+    len(d["doctor"]["checks"]),
+    len(d["session_summaries"]),
+    len(d["event_tails"]),
+    d["endpoints"]["socket"],
+]))
+PY
+)
+
+web_diag_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  for (let i = 0; i < 60 && !window.diagnosticsJson; i++) {
+    document.getElementById('diag-download').click();
+    await sleep(200);
+  }
+  if (!(await wait(() => (window.diagnosticsJson || '').includes('event_tails')))) return 'FAIL web-diag';
+  const d = JSON.parse(window.diagnosticsJson);
+  return [d.doctor.checks.length, d.session_summaries.length, d.event_tails.length,
+    d.endpoints.socket].join('|');
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_diag_script" "" \
+  "!!document.getElementById('diag-download')" >"$tmp/web-diag.out" 2>"$tmp/web-diag.err" \
+  || { echo "Web 诊断包失败"; tail -8 "$tmp/web-diag.err"; exit 1; }
+web_shape=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-diag.out" | sed 's/.*result="//;s/"$//')
+
+wasm_diag_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  if (!(await wait(() => (window.s7_diagnostics_text ? window.s7_diagnostics_text() : '').includes('event_tails')))) {
+    return 'FAIL wasm-diag';
+  }
+  const d = JSON.parse(window.s7_diagnostics_text());
+  return [d.doctor.checks.length, d.session_summaries.length, d.event_tails.length,
+    d.endpoints.socket].join('|');
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_diag_script" "" "!!window.s7_diagnostics_text" >"$tmp/wasm-diag.out" 2>"$tmp/wasm-diag.err" \
+  || { echo "WASM 诊断包失败"; tail -8 "$tmp/wasm-diag.err"; exit 1; }
+wasm_shape=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-diag.out" | sed 's/.*result="//;s/"$//')
+
+[ "$web_shape" = "$cli_shape" ] || { echo "Web 诊断包口径不一致: ${web_shape} vs ${cli_shape}"; exit 1; }
+[ "$wasm_shape" = "$cli_shape" ] || { echo "WASM 诊断包口径不一致: ${wasm_shape} vs ${cli_shape}"; exit 1; }
+
+echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
