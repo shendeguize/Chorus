@@ -2051,6 +2051,21 @@
 - 验证：`./scripts/check-docs.sh` 通过（README 数字与事实一致）
 - 结论：新用户/排障者不需要先读方案全文即可完成首轮定位
 
+## V-2026-12-10-187 · 连续三轮全量 CI（strict latency）稳定性体检
+
+- 连续 3 次 `./scripts/ci.sh --cross --spikes --e2e --strict-latency`，全部通过：
+  - 每次 67 个 e2e 段（70 组 - 4 真实 claude 需 `--real-agent` + 若干 SKIP 内部计数差异）
+  - `cargo test` 117 通过、交叉 4+2 目标、6 spike、check-docs OK
+- 延迟趋势（三次）：
+  | 轮次 | rtt | echo | stream | 5MB+compact |
+  | --- | --- | --- | --- | --- |
+  | 1 | 28ms | 28ms | 100ms | 1122ms |
+  | 2 | 38ms | 29ms | 126ms | 1053ms |
+  | 3 | 28ms | 27ms | 85ms | 1126ms |
+  strict 模式（x3 阈值 + 抗抖动门限）未触发告警，说明当前延迟波动属正常范围；`stream` 有轻微上行趋势，后续继续观察
+- 仓库状态：`git status` 干净，提交数 497
+- 结论：当前主干在严格性能门禁下可重复通过，无累积性不稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
