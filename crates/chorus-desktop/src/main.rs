@@ -18,6 +18,18 @@ use gpui::AppContext as _;
 
 const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 
+/// 对话区最多渲染的块数（更早的内容折叠，避免长会话全量布局造成卡顿）。
+const MAX_RENDERED_BLOCKS: usize = 200;
+
+/// 计算可见块窗口：(起始下标, 跳过数量)。
+fn render_window(total: usize, max: usize) -> (usize, usize) {
+    if total <= max {
+        (0, 0)
+    } else {
+        (total - max, total - max)
+    }
+}
+
 /// 面向对话的柔和深色主题：低饱和、重留白，代码/终端输出降级为可折叠卡片。
 mod theme {
     /// 主背景。
@@ -126,6 +138,41 @@ fn parse_blocks(text: &str) -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
     let mut text_lines: Vec<String> = Vec::new();
 
+    fn flush_paragraph(
+        blocks: &mut Vec<Block>,
+        merged: &mut Vec<String>,
+        paragraph: &mut Vec<String>,
+    ) {
+        while paragraph.last().is_some_and(|line| line.trim().is_empty()) {
+            paragraph.pop();
+        }
+        if paragraph.is_empty() {
+            return;
+        }
+        if let Some((title, detail, ok)) = classify_result(paragraph) {
+            if !merged.is_empty() {
+                push_agent(blocks, std::mem::take(merged));
+            }
+            blocks.push(Block::Result { title, detail, ok });
+            paragraph.clear();
+            return;
+        }
+        if !merged.is_empty() {
+            merged.push(String::new());
+        }
+        merged.append(paragraph);
+    }
+
+    fn push_agent(blocks: &mut Vec<Block>, lines: Vec<String>) {
+        let joined = lines.join("\n");
+        let success = joined.contains("test result: ok")
+            || joined.contains("✓")
+            || joined.contains("全部通过")
+            || joined.contains("passed")
+            || joined.contains("测试通过");
+        blocks.push(Block::Agent { lines, success });
+    }
+
     let flush_text = |blocks: &mut Vec<Block>, buffer: &mut Vec<String>| {
         while buffer.last().is_some_and(|line| line.trim().is_empty()) {
             buffer.pop();
@@ -134,45 +181,20 @@ fn parse_blocks(text: &str) -> Vec<Block> {
             return;
         }
         let taken = std::mem::take(buffer);
-        // 以连续空行分段：每个段落作为一条独立消息，更接近对话流
+        // 同一轮 agent 输出合并为一条消息（内部保留空行分段），成果段落单独抽成卡片
+        let mut merged: Vec<String> = Vec::new();
         let mut paragraph: Vec<String> = Vec::new();
-        let mut blank_run = 0;
-        let mut push_paragraph = |paragraph: &mut Vec<String>| {
-            while paragraph.last().is_some_and(|line| line.trim().is_empty()) {
-                paragraph.pop();
-            }
-            if paragraph.is_empty() {
-                return;
-            }
-            let joined = paragraph.join("\n");
-            if let Some((title, detail, ok)) = classify_result(paragraph) {
-                blocks.push(Block::Result { title, detail, ok });
-                paragraph.clear();
-                return;
-            }
-            let success = joined.contains("test result: ok")
-                || joined.contains("✓")
-                || joined.contains("全部通过")
-                || joined.contains("passed");
-            blocks.push(Block::Agent {
-                lines: std::mem::take(paragraph),
-                success,
-            });
-        };
         for line in taken {
             if line.trim().is_empty() {
-                blank_run += 1;
-                if blank_run >= 1 {
-                    push_paragraph(&mut paragraph);
-                } else {
-                    paragraph.push(line);
-                }
+                flush_paragraph(blocks, &mut merged, &mut paragraph);
             } else {
-                blank_run = 0;
                 paragraph.push(line);
             }
         }
-        push_paragraph(&mut paragraph);
+        flush_paragraph(blocks, &mut merged, &mut paragraph);
+        if !merged.is_empty() {
+            push_agent(blocks, merged);
+        }
     };
 
     let mut lines = text.lines().peekable();
@@ -242,10 +264,15 @@ mod block_tests {
     fn parses_agent_text_and_commands() {
         let text = "开始分析需求\n\n第二段说明\n$ cargo test --workspace\n\n test result: ok. 118 passed\n";
         let blocks = parse_blocks(text);
-        assert_eq!(blocks.len(), 4, "{blocks:?}");
-        assert!(matches!(&blocks[0], Block::Agent { lines, .. } if lines[0] == "开始分析需求"));
-        assert!(matches!(&blocks[1], Block::Agent { lines, .. } if lines[0] == "第二段说明"));
-        match &blocks[2] {
+        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        assert_eq!(
+            blocks[0],
+            Block::Agent {
+                lines: vec!["开始分析需求".into(), String::new(), "第二段说明".into()],
+                success: false
+            }
+        );
+        match &blocks[1] {
             Block::Command { cmd, ok, output } => {
                 assert_eq!(cmd, "cargo test --workspace");
                 assert_eq!(*ok, Some(true));
@@ -310,6 +337,14 @@ mod block_tests {
             &parse_blocks("error: missing toolchain\n")[0],
             Block::Result { ok: false, .. }
         ));
+    }
+
+    #[test]
+    fn render_window_keeps_tail() {
+        assert_eq!(super::render_window(10, 200), (0, 0));
+        assert_eq!(super::render_window(200, 200), (0, 0));
+        assert_eq!(super::render_window(250, 200), (50, 50));
+        assert_eq!(super::render_window(0, 200), (0, 0));
     }
 
     #[test]
@@ -1210,12 +1245,22 @@ impl gpui::Render for Desktop {
             })
             .collect::<Vec<_>>();
 
-        // 对话块：agent 文本 / 用户消息 / 折叠命令卡
-        let blocks =
-            self.blocks
-                .iter()
-                .enumerate()
-                .map(|(index, block)| match block {
+        let results = collect_results(&self.blocks);
+        let (skip, hidden_blocks) = render_window(self.blocks.len(), MAX_RENDERED_BLOCKS);
+        let jump_base = 1 + usize::from(hidden_blocks > 0);
+        let visible_blocks: Vec<(usize, &Block)> =
+            self.blocks.iter().enumerate().skip(skip).collect();
+        let results: Vec<(usize, String, bool)> = results
+            .into_iter()
+            .filter(|(index, _, _)| *index >= skip)
+            .collect();
+
+        // 对话块：agent 文本 / 用户消息 / 折叠命令卡（只渲染最近 MAX_RENDERED_BLOCKS 块）
+        let blocks = visible_blocks
+            .iter()
+            .map(|(index, block)| {
+                let index = *index;
+                match block {
                     Block::Agent { lines, success } => {
                         let color = if *success {
                             c(theme::SUCCESS)
@@ -1390,10 +1435,10 @@ impl gpui::Render for Desktop {
                             )
                             .into_any_element()
                     }
-                })
-                .collect::<Vec<_>>();
+                }
+            })
+            .collect::<Vec<_>>();
 
-        let results = collect_results(&self.blocks);
         let input_lines = input_preview_lines(&self.input, 6);
         let awaiting_secs = self
             .awaiting_since
@@ -1666,6 +1711,17 @@ impl gpui::Render for Desktop {
                                     .flex()
                                     .flex_col()
                                     .gap_3()
+                                    .when(hidden_blocks > 0, |this| {
+                                        this.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(c(theme::FAINT))
+                                                .child(format!(
+                                                    "更早的 {hidden_blocks} 块已折叠（仅显示最近 {} 块）",
+                                                    MAX_RENDERED_BLOCKS
+                                                )),
+                                        )
+                                    })
                                     .child(if self.blocks.is_empty() {
                                         div().text_sm().text_color(c(theme::FAINT)).child(
                                             if self.sessions.is_empty() {
@@ -1798,7 +1854,7 @@ impl gpui::Render for Desktop {
                                 } else {
                                     (theme::RESULT_ERR_BG, theme::DANGER, "✗")
                                 };
-                                let target = *block_index + 1;
+                                let target = (*block_index).saturating_sub(skip) + jump_base;
                                 let handle = self.scroll.clone();
                                 let view = results_view.clone();
                                 div()
