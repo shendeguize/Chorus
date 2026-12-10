@@ -17,10 +17,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 60); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
 grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
+http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
 
 cli() { $CLI --socket "$tmp/d.sock" "$@"; }
 
@@ -50,4 +52,34 @@ warn=$($CLI --socket "$tmp/d2.sock" doctor)
 printf '%s\n' "$warn" | grep -q "\[warn\] audit_limit" || { echo "非法审计上限应 warn: $warn"; exit 1; }
 kill "$daemon2" 2>/dev/null || true
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail 非零退出、非法配置 warn"
+# 信任根检查项
+printf '%s\n' "$out" | grep -q "plugin_trust" || { echo "缺少 plugin_trust 检查: $out"; exit 1; }
+
+# TUI 同步面板显示自检摘要
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 >"$tmp/tui.txt" 2>&1 || true
+tr -d ' ' <"$tmp/tui.txt" | grep -q "自检:fail=0" || { echo "TUI 未显示自检摘要"; head -10 "$tmp/tui.txt"; exit 1; }
+
+# Web 自检展示
+if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && command -v node >/dev/null 2>&1; then
+  script="(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = async (fn, limit = 150) => {
+      for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+      return false;
+    };
+    const rows = () => (document.getElementById('doctor-list')?.textContent || '');
+    for (let i = 0; i < 100 && !rows().includes('data_dir_writable'); i++) {
+      document.getElementById('doctor-refresh').click();
+      await sleep(200);
+    }
+    if (!rows().includes('data_dir_writable')) return 'FAIL no-doctor; ' + rows();
+    if (!(await wait(() => rows().includes('plugin_trust')))) return 'FAIL no-trust; ' + rows();
+    return 'step-web-doctor';
+  })()"
+  node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$script" \
+    "step-web-doctor" "!!document.getElementById('doctor-list')" \
+    >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "Web doctor 展示失败"; tail -8 "$tmp/cdp.err"; exit 1; }
+  grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
+fi
+
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail 非零退出、非法配置 warn、TUI/Web 可展示自检"
