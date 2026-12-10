@@ -56,6 +56,18 @@ assert "测试通过" in result_block["title"], result_block
 print(f"probe-ok: sessions={len(rows)} blocks={kinds} result={result_block['title']}")
 PY
 
+# 1a) 对话内搜索（probe --probe-query 复用同一匹配逻辑）
+$DESKTOP --socket "$tmp/d.sock" --probe --probe-query "demo-command" >"$tmp/query-hit.json"
+$DESKTOP --socket "$tmp/d.sock" --probe --probe-query "不存在的关键词" >"$tmp/query-miss.json"
+python3 - "$tmp/query-hit.json" "$tmp/query-miss.json" <<'PY'
+import json, sys
+hit = json.load(open(sys.argv[1], encoding="utf-8"))
+miss = json.load(open(sys.argv[2], encoding="utf-8"))
+assert hit["sessions"][0]["matched"] >= 1, hit
+assert miss["sessions"][0]["matched"] == 0, miss
+print(f"query-ok: hit={hit['sessions'][0]['matched']} miss={miss['sessions'][0]['matched']}")
+PY
+
 # 1b) 成果导出（Markdown）
 export_path="$tmp/export.md"
 $DESKTOP --socket "$tmp/d.sock" --export-results "$export_path" >"$tmp/export.out"
@@ -125,4 +137,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/成果导出/开窗/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/搜索/成果导出/开窗/实时回显/审批/断线重连均验证通过"

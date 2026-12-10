@@ -2386,6 +2386,19 @@
     ```
 - 结论：一次会话完成后可以直接把「成果」导出成可粘贴、可归档的 Markdown
 
+## V-2026-12-10-211 · 对话内搜索/过滤
+
+- `/` 进入搜索模式：输入进入过滤词，Enter 确认、Esc 取消；确认后只渲染匹配的对话块，
+  顶部横幅显示「过滤: <词> · N 块匹配 · Esc 清除」，无匹配时给出提示
+- 匹配覆盖所有块类型（agent 文本、用户消息、命令及其输出、成果卡），大小写不敏感
+- 成果面板点击定位会自动清除过滤，避免「点了却看不到」的错位
+- 验证：
+  - 桌面单测 15 个（新增 `block_matching_is_case_insensitive_and_covers_all_kinds`）
+  - `probe --probe-query` 复用同一匹配逻辑，`e2e-desktop` 断言
+    `query-ok: hit=1 miss=0`（命中/未命中都验证）
+  - 截图核对：过滤横幅与列表渲染正常（对话文字像素 1.53%）
+- 结论：长会话可以按关键词快速定位，不用滚轮翻找
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

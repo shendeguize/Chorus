@@ -342,6 +342,18 @@ mod block_tests {
     }
 
     #[test]
+    fn block_matching_is_case_insensitive_and_covers_all_kinds() {
+        let blocks =
+            parse_blocks("修复登录问题\n\n$ cargo test --workspace\ntest result: ok. 130 passed\n");
+        assert!(super::block_matches(&blocks[0], "登录"));
+        assert!(super::block_matches(&blocks[1], "CARGO TEST"));
+        let results = super::parse_blocks("check-docs OK\n");
+        assert!(super::block_matches(&results[0], "文档"));
+        assert!(!super::block_matches(&blocks[0], "不存在"));
+        assert!(super::block_matches(&blocks[0], "   "));
+    }
+
+    #[test]
     fn formats_timestamps_as_utc() {
         assert_eq!(super::format_timestamp(0), "1970-01-01 00:00:00 UTC");
         assert_eq!(super::format_timestamp(86_400), "1970-01-02 00:00:00 UTC");
@@ -458,6 +470,7 @@ struct Options {
     tcp: Option<String>,
     token: Option<String>,
     probe: bool,
+    probe_query: Option<String>,
     export_results: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
@@ -471,6 +484,7 @@ fn parse_args() -> Options {
         tcp: None,
         token: None,
         probe: false,
+        probe_query: None,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -487,6 +501,7 @@ fn parse_args() -> Options {
             "--tcp" => options.tcp = Some(args.next().expect("--tcp 需要参数")),
             "--token" => options.token = args.next(),
             "--probe" => options.probe = true,
+            "--probe-query" => options.probe_query = args.next(),
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
                     args.next().expect("--export-results 需要路径"),
@@ -762,6 +777,14 @@ fn probe(options: &Options) -> std::io::Result<()> {
                 }),
             })
             .collect::<Vec<_>>();
+        let blocks_struct = parse_blocks(&tail);
+        let matched = match &options.probe_query {
+            Some(query) => blocks_struct
+                .iter()
+                .filter(|block| block_matches(block, query))
+                .count(),
+            None => blocks_struct.len(),
+        };
         rows.push(serde_json::json!({
             "id": row.id,
             "agent": row.agent,
@@ -770,6 +793,7 @@ fn probe(options: &Options) -> std::io::Result<()> {
             "output_lines": tail.lines().count(),
             "last_line": last_line,
             "blocks": blocks,
+            "matched": matched,
         }));
     }
     println!(
@@ -1124,6 +1148,9 @@ struct Desktop {
     history: Vec<String>,
     history_index: Option<usize>,
     awaiting_since: Option<std::time::Instant>,
+    filter_mode: bool,
+    filter_edit: String,
+    filter_query: String,
     status: String,
 }
 
@@ -1185,6 +1212,25 @@ fn state_style(row: &SessionRow) -> (&'static str, u32) {
         None if row.interrupted => ("可恢复", theme::WARN),
         None => ("运行中", theme::SUCCESS),
     }
+}
+
+/// 块的纯文本（用于搜索/过滤）。
+fn block_text(block: &Block) -> String {
+    match block {
+        Block::Agent { lines, .. } => lines.join("\n"),
+        Block::User { lines } => lines.join("\n"),
+        Block::Command { cmd, output, .. } => format!("{cmd}\n{}", output.join("\n")),
+        Block::Result { title, detail, .. } => format!("{title}\n{detail}"),
+    }
+}
+
+/// 关键词匹配（大小写不敏感，空查询匹配全部）。
+fn block_matches(block: &Block, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    block_text(block).to_lowercase().contains(&query)
 }
 
 /// 从对话块中汇总「成果」清单（用于右侧成果面板）。
@@ -1353,7 +1399,43 @@ impl Desktop {
     fn handle_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut gpui::Context<Self>) {
         let key = event.keystroke.key.clone();
         let ch = event.keystroke.key_char.clone();
+        // 搜索模式：输入进入过滤词，Enter 确认、Esc 取消
+        if self.filter_mode {
+            match key.as_str() {
+                "enter" => {
+                    self.filter_query = self.filter_edit.trim().to_string();
+                    self.filter_mode = false;
+                    self.status = if self.filter_query.is_empty() {
+                        "已清除过滤".into()
+                    } else {
+                        format!("过滤: {}", self.filter_query)
+                    };
+                }
+                "escape" => {
+                    self.filter_mode = false;
+                    self.filter_edit = self.filter_query.clone();
+                    self.status = "已取消搜索".into();
+                }
+                "backspace" => {
+                    self.filter_edit.pop();
+                }
+                _ => {
+                    if let Some(text) = ch {
+                        if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                            self.filter_edit.push_str(&text);
+                        }
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
         match key.as_str() {
+            "/" => {
+                self.filter_mode = true;
+                self.filter_edit = self.filter_query.clone();
+                self.status = "搜索会话内容（Enter 确认 / Esc 取消）".into();
+            }
             "j" => self.select(1),
             "k" => self.select(-1),
             "up" if !self.history.is_empty() => {
@@ -1485,14 +1567,17 @@ impl gpui::Render for Desktop {
             .collect::<Vec<_>>();
 
         let results = collect_results(&self.blocks);
-        let (skip, hidden_blocks) = render_window(self.blocks.len(), MAX_RENDERED_BLOCKS);
-        let jump_base = 1 + usize::from(hidden_blocks > 0);
-        let visible_blocks: Vec<(usize, &Block)> =
-            self.blocks.iter().enumerate().skip(skip).collect();
-        let results: Vec<(usize, String, bool)> = results
-            .into_iter()
-            .filter(|(index, _, _)| *index >= skip)
+        // 关键词过滤 → 只对匹配块做窗口化渲染
+        let matched: Vec<(usize, &Block)> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| block_matches(block, &self.filter_query))
             .collect();
+        let matched_total = matched.len();
+        let (skip, hidden_blocks) = render_window(matched_total, MAX_RENDERED_BLOCKS);
+        let jump_base = 1 + usize::from(hidden_blocks > 0);
+        let visible_blocks: Vec<(usize, &Block)> = matched.into_iter().skip(skip).collect();
 
         // 对话块：agent 文本 / 用户消息 / 折叠命令卡（只渲染最近 MAX_RENDERED_BLOCKS 块）
         let blocks = visible_blocks
@@ -1939,6 +2024,33 @@ impl gpui::Render for Desktop {
                             } else {
                                 div()
                             })
+                            .when(
+                                !self.filter_query.is_empty() || self.filter_mode,
+                                |this| {
+                                    let label = if self.filter_mode {
+                                        format!("搜索: {}▌", self.filter_edit)
+                                    } else {
+                                        format!(
+                                            "过滤: {} · {} 块匹配 · Esc 清除",
+                                            self.filter_query, matched_total
+                                        )
+                                    };
+                                    this.child(
+                                        div()
+                                            .mx_6()
+                                            .mt_3()
+                                            .px_4()
+                                            .py_2()
+                                            .rounded_md()
+                                            .bg(c(theme::ELEVATED))
+                                            .border_l_2()
+                                            .border_color(c(theme::ACCENT))
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child(label),
+                                    )
+                                },
+                            )
                             .child(
                                 div()
                                     .id("conversation")
@@ -2109,6 +2221,10 @@ impl gpui::Render for Desktop {
                                     .on_click(move |_event, _window, cx| {
                                         handle.scroll_to_top_of_item(target);
                                         view.update(cx, |state, cx| {
+                                            if !state.filter_query.is_empty() {
+                                                state.filter_query.clear();
+                                                state.filter_edit.clear();
+                                            }
                                             state.status = "已定位到成果".into();
                                             cx.notify();
                                         })
@@ -2148,7 +2264,7 @@ impl gpui::Render for Desktop {
                     .border_t_1()
                     .border_color(c(theme::BORDER))
                     .child(div().text_xs().text_color(c(theme::FAINT)).child(
-                        "j/k 切换 · Enter 发送 · e 导出成果 · 滚轮查看输出 · y/n 审批 · q 退出",
+                        "j/k 切换 · / 搜索 · Enter 发送 · e 导出 · y/n 审批 · q 退出",
                     ))
                     .child(
                         div()
@@ -2187,6 +2303,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         tcp: options.tcp.clone(),
         token: options.token.clone(),
         probe: false,
+        probe_query: None,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -2210,6 +2327,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         history: Vec::new(),
         history_index: None,
         awaiting_since: None,
+        filter_mode: false,
+        filter_edit: String::new(),
+        filter_query: String::new(),
         status: initial_status,
     };
     let started = std::time::Instant::now();
