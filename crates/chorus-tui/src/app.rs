@@ -82,6 +82,8 @@ pub struct AuditPanel {
     pub message: String,
     /// 当前来源过滤（None 表示全部）。
     pub source: Option<String>,
+    /// 当前时间窗口：距现在的毫秒数（None 表示全部）。
+    pub since_ms_ago: Option<u64>,
 }
 
 /// 插件面板状态。
@@ -430,23 +432,60 @@ impl App {
     pub fn open_audit(&mut self, lines: Vec<String>) {
         self.audit_panel = Some(AuditPanel {
             lines,
-            message: Self::audit_message(None),
+            message: Self::audit_message(None, None),
             source: None,
+            since_ms_ago: None,
         });
     }
 
-    fn audit_message(source: Option<&str>) -> String {
+    fn audit_message(source: Option<&str>, since_ms_ago: Option<u64>) -> String {
+        let window = match since_ms_ago {
+            None => "全部".to_string(),
+            Some(ms) if ms <= 60 * 60 * 1000 => "1h".to_string(),
+            Some(ms) if ms <= 24 * 60 * 60 * 1000 => "24h".to_string(),
+            Some(_) => "7d".to_string(),
+        };
         format!(
-            "来源: {} · f 切换来源 · r 刷新 · Esc 关闭",
-            source.unwrap_or("全部")
+            "来源: {} · 窗口: {} · f 来源 · t 窗口 · r 刷新 · Esc 关闭",
+            source.unwrap_or("全部"),
+            window
         )
+    }
+
+    /// 当前时间窗口（用于请求 since）。
+    pub fn audit_since_ms(&self) -> Option<u64> {
+        self.audit_panel
+            .as_ref()
+            .and_then(|panel| panel.since_ms_ago)
+            .map(|ago| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                now.saturating_sub(ago)
+            })
+    }
+
+    /// 切换时间窗口（全部 → 1h → 24h → 7d → 全部）。
+    pub fn cycle_audit_window(&mut self) {
+        let Some(panel) = &mut self.audit_panel else {
+            return;
+        };
+        let next = match panel.since_ms_ago {
+            None => Some(60 * 60 * 1000),
+            Some(ms) if ms == 60 * 60 * 1000 => Some(24 * 60 * 60 * 1000),
+            Some(ms) if ms == 24 * 60 * 60 * 1000 => Some(7 * 24 * 60 * 60 * 1000),
+            Some(_) => None,
+        };
+        panel.since_ms_ago = next;
+        panel.message = Self::audit_message(panel.source.as_deref(), next);
     }
 
     /// 更新审计面板内容。
     pub fn update_audit(&mut self, lines: Vec<String>) {
         if let Some(panel) = &mut self.audit_panel {
             panel.lines = lines;
-            panel.message = Self::audit_message(panel.source.as_deref());
+            panel.message = Self::audit_message(panel.source.as_deref(), panel.since_ms_ago);
         }
     }
 
@@ -462,7 +501,7 @@ impl App {
             Some(_) => None,
         };
         panel.source = next.clone();
-        panel.message = Self::audit_message(next.as_deref());
+        panel.message = Self::audit_message(next.as_deref(), panel.since_ms_ago);
         next
     }
 
@@ -1106,6 +1145,49 @@ mod tests {
         assert!(app.audit_panel.as_ref().is_some_and(|p| p.lines.is_empty()));
         app.close_audit();
         assert!(app.audit_panel.is_none());
+    }
+
+    #[test]
+    fn audit_panel_cycles_time_window() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_audit(vec![]);
+        let before = app.audit_since_ms();
+        assert!(before.is_none());
+        app.cycle_audit_window();
+        let one_hour = app.audit_since_ms().expect("1h");
+        assert!(one_hour <= before.unwrap_or(u64::MAX));
+        assert!(
+            app.audit_panel
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("窗口: 1h")
+        );
+        app.cycle_audit_window();
+        assert!(
+            app.audit_panel
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("窗口: 24h")
+        );
+        app.cycle_audit_window();
+        assert!(
+            app.audit_panel
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("窗口: 7d")
+        );
+        app.cycle_audit_window();
+        assert!(app.audit_since_ms().is_none());
+        assert!(
+            app.audit_panel
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("窗口: 全部")
+        );
     }
 
     #[test]

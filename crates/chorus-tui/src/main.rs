@@ -92,9 +92,13 @@ struct RunOptions {
     audit_panel: bool,
 }
 
-fn audit_lines(client: &mut DaemonClient, source: Option<&str>) -> Vec<String> {
+fn audit_lines(
+    client: &mut DaemonClient,
+    source: Option<&str>,
+    since_ms: Option<u64>,
+) -> Vec<String> {
     client
-        .audit_unified_filtered(50, source)
+        .audit_unified_window(50, source, since_ms, None)
         .unwrap_or_default()
         .iter()
         .map(format_audit_entry)
@@ -225,7 +229,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     app.open_sync(sync_status_text(&status), peer_lines(&peers));
                 }
                 if audit_panel {
-                    let lines = audit_lines(&mut client, None);
+                    let lines = audit_lines(&mut client, None, None);
                     app.open_audit(lines);
                 }
                 if policy_panel {
@@ -280,7 +284,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             app.open_sync(sync_status_text(&status), peer_lines(&peers));
         }
         if audit_panel {
-            let lines = audit_lines(&mut client, None);
+            let lines = audit_lines(&mut client, None, None);
             app.open_audit(lines);
         }
         if policy_panel {
@@ -562,7 +566,7 @@ fn run_interactive(
                         if app.audit_panel.is_some() {
                             app.close_audit();
                         } else {
-                            let lines = audit_lines(client, None);
+                            let lines = audit_lines(client, None, None);
                             app.open_audit(lines);
                         }
                     }
@@ -571,16 +575,29 @@ fn run_interactive(
                             .audit_panel
                             .as_ref()
                             .and_then(|panel| panel.source.clone());
-                        let lines = audit_lines(client, source.as_deref());
+                        let since = app.audit_since_ms();
+                        let lines = audit_lines(client, source.as_deref(), since);
                         app.update_audit(lines);
                         app.status = "审计已刷新".into();
                     }
                     KeyCode::Char('f') if app.audit_panel.is_some() => {
                         let source = app.cycle_audit_source();
-                        let lines = audit_lines(client, source.as_deref());
+                        let since = app.audit_since_ms();
+                        let lines = audit_lines(client, source.as_deref(), since);
                         app.update_audit(lines);
                         app.status =
                             format!("审计来源: {}", source.unwrap_or_else(|| "全部".into()));
+                    }
+                    KeyCode::Char('t') if app.audit_panel.is_some() => {
+                        app.cycle_audit_window();
+                        let source = app
+                            .audit_panel
+                            .as_ref()
+                            .and_then(|panel| panel.source.clone());
+                        let since = app.audit_since_ms();
+                        let lines = audit_lines(client, source.as_deref(), since);
+                        app.update_audit(lines);
+                        app.status = "审计时间窗口已切换".into();
                     }
                     KeyCode::Char('o') => {
                         if app.policy_panel.is_some() {
