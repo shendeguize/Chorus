@@ -34,6 +34,7 @@ fn main() {
     let mut filter_arg: Option<String> = None;
     let mut audit_filter_arg: Option<String> = None;
     let mut plugin_filter_arg: Option<String> = None;
+    let mut sync_config_detail = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -54,6 +55,7 @@ fn main() {
             "--filter" => filter_arg = args.next(),
             "--audit-filter" => audit_filter_arg = args.next(),
             "--plugin-filter" => plugin_filter_arg = args.next(),
+            "--sync-config" => sync_config_detail = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -80,6 +82,7 @@ fn main() {
         filter_arg,
         audit_filter_arg,
         plugin_filter_arg,
+        sync_config_detail,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -102,6 +105,7 @@ struct RunOptions {
     filter_arg: Option<String>,
     audit_filter_arg: Option<String>,
     plugin_filter_arg: Option<String>,
+    sync_config_detail: bool,
 }
 
 fn audit_lines(
@@ -201,6 +205,28 @@ fn endpoints_text(client: &mut DaemonClient) -> String {
     text
 }
 
+fn config_detail_lines(config: &serde_json::Value) -> Vec<String> {
+    let entries = config["entries"].as_array().cloned().unwrap_or_default();
+    entries
+        .into_iter()
+        .map(|entry| {
+            let value = entry["value"]
+                .as_u64()
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "-".into());
+            let default = entry["default"]
+                .as_u64()
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "-".into());
+            format!(
+                "{} value={value} default={default} valid={}",
+                entry["name"].as_str().unwrap_or("?"),
+                entry["valid"].as_bool().unwrap_or(false)
+            )
+        })
+        .collect()
+}
+
 fn config_summary(config: &serde_json::Value) -> String {
     let effective = config["effective"].as_array().cloned().unwrap_or_default();
     if !effective.is_empty() {
@@ -290,6 +316,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         filter_arg,
         audit_filter_arg,
         plugin_filter_arg,
+        sync_config_detail,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -376,6 +403,12 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                         sync_storage_text(&mut client),
                         endpoints_text(&mut client),
                     );
+                    if sync_config_detail {
+                        if let Ok(config) = client.config() {
+                            app.set_sync_config_detail(config_detail_lines(&config));
+                        }
+                        app.toggle_sync_config_detail();
+                    }
                 }
                 if audit_panel {
                     let lines = audit_lines(&mut client, None, None);
@@ -454,6 +487,12 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 sync_storage_text(&mut client),
                 endpoints_text(&mut client),
             );
+            if sync_config_detail {
+                if let Ok(config) = client.config() {
+                    app.set_sync_config_detail(config_detail_lines(&config));
+                }
+                app.toggle_sync_config_detail();
+            }
         }
         if audit_panel {
             let lines = audit_lines(&mut client, None, None);
@@ -887,6 +926,14 @@ fn run_interactive(
                                 ),
                             }
                         }
+                    }
+                    KeyCode::Char('c') if app.sync_panel.is_some() => {
+                        let detail = client
+                            .config()
+                            .map(|config| config_detail_lines(&config))
+                            .unwrap_or_default();
+                        app.set_sync_config_detail(detail);
+                        app.toggle_sync_config_detail();
                     }
                     KeyCode::Char('r') if app.sync_panel.is_some() => match client.vault_rotate() {
                         Ok(version) => {

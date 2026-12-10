@@ -375,6 +375,15 @@ node scripts/cdp-drive.mjs script \
 wasm_config=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-config.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_config" = "ok" ] || { echo "WASM 配置摘要不一致: ${wasm_config}"; exit 1; }
 
+# TUI 配置明细：--sync-config 快照应含 value/default/valid 表格
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 --sync-config \
+  >"$tmp/tui-config.txt" 2>&1 || true
+tui_config=$(tr -d ' ' <"$tmp/tui-config.txt")
+echo "$tui_config" | grep -q "CHORUS_STORAGE_KEEPvalue=" \
+  || { echo "TUI 配置明细缺少 CHORUS_STORAGE_KEEP"; head -12 "$tmp/tui-config.txt"; exit 1; }
+echo "$tui_config" | grep -q "default=20valid=true" \
+  || { echo "TUI 配置明细缺少 default/valid"; exit 1; }
+
 # 配置明细：点击按钮展开完整表格（value/default/valid），再次点击收起
 web_detail_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

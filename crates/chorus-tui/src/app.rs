@@ -118,6 +118,10 @@ pub struct SyncPanel {
     pub storage: String,
     /// 监听端点摘要。
     pub endpoints: String,
+    /// 配置明细行（name value/default/valid）。
+    pub config_detail: Vec<String>,
+    /// 是否展开配置明细。
+    pub show_config_detail: bool,
 }
 
 /// 设备配对面板状态。
@@ -369,9 +373,11 @@ impl App {
         self.sync_panel = Some(SyncPanel {
             status,
             peers,
-            message: "r 轮换主密钥 · Esc 关闭".into(),
+            message: "r 轮换主密钥 · c 配置明细 · Esc 关闭".into(),
             storage,
             endpoints,
+            config_detail: Vec::new(),
+            show_config_detail: false,
         });
     }
 
@@ -524,6 +530,25 @@ impl App {
             filter: String::new(),
             filter_mode: false,
         });
+    }
+
+    /// 设置同步面板的配置明细行。
+    pub fn set_sync_config_detail(&mut self, lines: Vec<String>) {
+        if let Some(panel) = &mut self.sync_panel {
+            panel.config_detail = lines;
+        }
+    }
+
+    /// 切换同步面板配置明细展开状态。
+    pub fn toggle_sync_config_detail(&mut self) {
+        if let Some(panel) = &mut self.sync_panel {
+            panel.show_config_detail = !panel.show_config_detail;
+            self.status = if panel.show_config_detail {
+                "已展开配置明细".into()
+            } else {
+                "已收起配置明细".into()
+            };
+        }
     }
 
     fn audit_message(source: Option<&str>, since_ms_ago: Option<u64>) -> String {
@@ -999,6 +1024,15 @@ impl App {
             lines.push(Line::from(panel.storage.clone()));
             if !panel.endpoints.is_empty() {
                 lines.push(Line::from(panel.endpoints.clone()));
+            }
+            if panel.show_config_detail {
+                if panel.config_detail.is_empty() {
+                    lines.push(Line::from("（无配置明细）"));
+                } else {
+                    for line in &panel.config_detail {
+                        lines.push(Line::from(line.clone()));
+                    }
+                }
             }
             lines.push(Line::from(String::new()));
             lines.push(Line::from(panel.message.clone()));
