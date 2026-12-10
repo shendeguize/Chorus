@@ -53,6 +53,7 @@
     <button id="plugins-refresh">刷新插件</button>
     <input id="plugin-id" placeholder="插件 id" size="14">
     <button id="plugin-run">运行插件</button>
+    <input id="plugin-filter" placeholder="过滤插件（id / status）" style="font-size:11px">
     <div id="plugins-list" style="color:#444"></div>
     <div id="plugin-result" style="color:#0a7"></div>
   </div>
@@ -111,6 +112,14 @@ function openChannel(channel) {
     }
   };
 }
+
+function applyPluginFilter() {
+  const filter = (document.getElementById("plugin-filter")?.value || "").trim().toLowerCase();
+  document.querySelectorAll("#plugins-list > div[data-filter]").forEach((row) => {
+    row.style.display = !filter || (row.dataset.filter || "").includes(filter) ? "" : "none";
+  });
+}
+window.applyPluginFilter = () => applyPluginFilter();
 
 function applyAuditFilter() {
   const filter = (window.auditFilter || "").trim().toLowerCase();
@@ -478,6 +487,7 @@ setInterval(() => {
     opsRequested = true;
     window.s7_info_refresh();
     window.s7_diagnostics_refresh();
+    window.s7_plugins_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
   }
@@ -695,9 +705,27 @@ setInterval(() => {
   const peersText = window.s7_peers_text ? window.s7_peers_text() : "";
   document.getElementById("peers-text").textContent = peersText ? peersText.split("\n").join(" | ") : "";
   const pluginsText = window.s7_plugins_text ? window.s7_plugins_text() : "";
-  document.getElementById("plugins-list").textContent = pluginsText
-    ? "插件: " + pluginsText.split("\n").join(" | ")
-    : "";
+  const pluginsBox = document.getElementById("plugins-list");
+  if (pluginsBox.dataset.rendered !== (pluginsText || "")) {
+    pluginsBox.dataset.rendered = pluginsText || "";
+    pluginsBox.innerHTML = "";
+    const lines = pluginsText ? pluginsText.split("\n").filter(Boolean) : [];
+    if (!lines.length) {
+      pluginsBox.textContent = "";
+    }
+    lines.forEach((line) => {
+      const row = document.createElement("div");
+      row.dataset.filter = line.toLowerCase();
+      row.textContent = "· " + line;
+      pluginsBox.appendChild(row);
+    });
+    window.applyPluginFilter();
+  }
+  const pluginFilterInput = document.getElementById("plugin-filter");
+  if (pluginFilterInput && !pluginFilterInput.dataset.wired) {
+    pluginFilterInput.dataset.wired = "1";
+    pluginFilterInput.oninput = () => window.applyPluginFilter();
+  }
   const pluginResult = window.s7_plugin_result ? window.s7_plugin_result() : "";
   document.getElementById("plugin-result").textContent = pluginResult;
   const names = window.s7_vault_names ? window.s7_vault_names() : "";

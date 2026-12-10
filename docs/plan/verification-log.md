@@ -1784,6 +1784,21 @@
   ```
 - 结论：插件面板与审计/会话面板一样支持过滤（三壳一致：Web/WASM 插件区后续可对齐）
 
+## V-2026-12-10-163 · Web/WASM 插件过滤（三壳对齐）
+
+- Web 插件区：关键字输入（id/status），无匹配显示「（无匹配插件）」；渲染抽成 `drawPlugins()`
+- WASM 插件区：按行渲染 + 过滤输入 + `window.applyPluginFilter()`；连接后自动拉取一次插件列表
+  （此前只有手动点「刷新插件」才会出现）
+- 验证（扩展 `e2e-tui-plugins`，该用例现在带 http/ws/static 启动）：
+  - Web：过滤 `good` 只剩 good.net；`zzz` 显示「无匹配插件」
+  - WASM：`zzz` 隐藏全部、清空后恢复
+  ```
+  CDP-PASS script result="step-web-plugin-filter"
+  CDP-PASS script result="step-wasm-plugin-filter"
+  ```
+- 回归：`e2e-wasm-client` 通过（插件步骤不受影响）；连跑 3 次稳定
+- 结论：插件过滤在 TUI/Web/WASM 三壳一致
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

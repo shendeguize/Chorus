@@ -40,6 +40,7 @@
   </div>
   <div id="sessions"></div>
   <h4 style="margin:14px 0 6px">插件</h4>
+  <div class="row"><input id="plugin-filter" placeholder="过滤插件（id / status）" style="width:100%"></div>
   <div id="plugins" style="font-size:13px;color:#444"></div>
   <div id="plugin-out" style="font-size:12px;color:#0a7;padding-top:4px"></div>
   <h4 style="margin:14px 0 6px">设备配对 / 凭据</h4>
@@ -119,6 +120,7 @@ let ctrl = null, events = null, session = null, output = "", token = "", autoDem
 let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
 let pendingSubscribe = null; let pairing = { id: null, code: null };
 let auditEntries = [];
+let pluginsCache = [];
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
@@ -153,6 +155,32 @@ function drawSessions(rows) {
   $("info").textContent = infoText + " · sessions=" + visible.length +
     (filter ? "/" + rows.length : "");
 }
+function drawPlugins() {
+  const box = $("plugins");
+  const filter = ($("plugin-filter")?.value || "").trim().toLowerCase();
+  box.innerHTML = "";
+  const plugins = (pluginsCache || []).filter((p) => {
+    if (!filter) return true;
+    return ((p.id || p.dir || "") + " " + (p.status || "")).toLowerCase().includes(filter);
+  });
+  if (!plugins.length) {
+    box.textContent = filter ? "（无匹配插件）" : "（无插件）";
+    return;
+  }
+  plugins.forEach((p) => {
+    const div = document.createElement("div");
+    div.className = "session";
+    div.textContent = (p.id || p.dir || "?") + " · " + (p.status || "?");
+    div.title = p.error || "";
+    if (p.status === "ready") div.onclick = () => send({cmd: "plugin-run", id: p.id});
+    box.appendChild(div);
+    if (!autoRunDone && params.get("runplugin") === p.id && p.status === "ready") {
+      autoRunDone = true;
+      send({cmd: "plugin-run", id: p.id});
+    }
+  });
+}
+
 function drawAudit() {
   const box = $("audit-list");
   const filter = ($("audit-filter")?.value || "").trim().toLowerCase();
@@ -376,20 +404,8 @@ function connect() {
       openEventStream(id, snap.truncated ? (snap.last_seq + 1) : 0);
     }
     if (msg.plugins && Array.isArray(msg.plugins)) {
-      const box = $("plugins"); box.innerHTML = "";
-      if (msg.plugins.length === 0) box.textContent = "（无插件）";
-      msg.plugins.forEach((p) => {
-        const div = document.createElement("div");
-        div.className = "session";
-        div.textContent = (p.id || p.dir || "?") + " · " + (p.status || "?");
-        div.title = p.error || "";
-        if (p.status === "ready") div.onclick = () => send({cmd: "plugin-run", id: p.id});
-        box.appendChild(div);
-        if (!autoRunDone && params.get("runplugin") === p.id && p.status === "ready") {
-          autoRunDone = true;
-          send({cmd: "plugin-run", id: p.id});
-        }
-      });
+      pluginsCache = msg.plugins;
+      drawPlugins();
     }
     if (msg.sessions && presetSession && !pendingSubscribe && !session) {
       subscribeSession(presetSession);
@@ -433,6 +449,7 @@ $("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("session-filter").oninput = () => drawSessions(sessionsCache);
 $("session-status").onchange = () => drawSessions(sessionsCache);
 $("audit-filter").oninput = () => drawAudit();
+$("plugin-filter").oninput = () => drawPlugins();
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   const since = window.auditWindowSinceMs();
