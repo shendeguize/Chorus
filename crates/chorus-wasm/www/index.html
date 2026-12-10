@@ -337,7 +337,8 @@ document.getElementById("config-detail-toggle").onclick = () => {
     row.className = "config-entry";
     const value = entry.value === null || entry.value === undefined ? "-" : entry.value;
     const def = entry.default === null || entry.default === undefined ? "-" : entry.default;
-    row.textContent = entry.name + " · value=" + value + " · default=" + def + " · valid=" + entry.valid;
+    row.textContent = entry.name + " · value=" + value + " · default=" + def +
+      " · valid=" + entry.valid + " · restart=" + (entry.restart_required ? "true" : "false");
     box.appendChild(row);
   });
   box.style.display = "block";

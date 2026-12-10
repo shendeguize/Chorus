@@ -218,8 +218,9 @@ fn config_detail_lines(config: &serde_json::Value) -> Vec<String> {
                 .as_u64()
                 .map(|value| value.to_string())
                 .unwrap_or_else(|| "-".into());
+            let restart = entry["restart_required"].as_bool().unwrap_or(false);
             format!(
-                "{} value={value} default={default} valid={}",
+                "{} value={value} default={default} valid={} restart={restart}",
                 entry["name"].as_str().unwrap_or("?"),
                 entry["valid"].as_bool().unwrap_or(false)
             )

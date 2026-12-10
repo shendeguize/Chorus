@@ -383,6 +383,8 @@ echo "$tui_config" | grep -q "CHORUS_STORAGE_KEEPvalue=" \
   || { echo "TUI 配置明细缺少 CHORUS_STORAGE_KEEP"; head -12 "$tmp/tui-config.txt"; exit 1; }
 echo "$tui_config" | grep -q "default=20valid=true" \
   || { echo "TUI 配置明细缺少 default/valid"; exit 1; }
+echo "$tui_config" | grep -q "restart=true" \
+  || { echo "TUI 配置明细缺少 restart 标注"; exit 1; }
 
 # 配置明细：点击按钮展开完整表格（value/default/valid），再次点击收起
 web_detail_script="(async () => {
@@ -399,7 +401,8 @@ web_detail_script="(async () => {
     return 'FAIL hidden';
   }
   const text = document.getElementById('config-detail').textContent || '';
-  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20')) {
+  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20') ||
+      !text.includes('restart=true')) {
     return 'FAIL detail; ' + text;
   }
   toggle.click();
@@ -424,7 +427,8 @@ wasm_detail_script="(async () => {
   toggle.click();
   if (!(await wait(() => document.getElementById('config-detail').style.display !== 'none'))) return 'FAIL hidden';
   const text = document.getElementById('config-detail').textContent || '';
-  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20')) return 'FAIL detail; ' + text;
+  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20') ||
+      !text.includes('restart=true')) return 'FAIL detail; ' + text;
   return 'step-wasm-config-detail';
 })()"
 node scripts/cdp-drive.mjs script \

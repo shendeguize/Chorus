@@ -108,6 +108,7 @@ for expected_name in [
 ]:
     assert expected_name in names, f"配置快照缺少 {expected_name}"
 assert all("default" in entry and "valid" in entry for entry in config["entries"]), "配置项缺少默认值/合法性"
+assert all(entry.get("restart_required") is True for entry in config["entries"]), "配置项应标注需重启生效"
 assert isinstance(tails, list) and tails, "诊断包应包含 event_tails"
 tail = tails[0]
 assert tail["session"] and tail["last_seq"] >= 1, "event_tails 条目缺少会话/序号"

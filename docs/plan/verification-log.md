@@ -2007,6 +2007,15 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：插件信任排障时能区分「命令行传的」与「文件配的」，重复行也能看出被去重
 
+## V-2026-12-10-182 · 配置项标注「需重启生效」
+
+- `config_report` 每项新增 `restart_required: true`（这些开关均在 daemon 启动时读取）
+- CLI `config` 逐项提示「（修改后需重启 daemon 生效）」；TUI/Web/WASM 明细行追加 `restart=true`
+- 验证：`e2e-doctor` 断言所有配置项 `restart_required=true`；`e2e-cross-shell-ops` 断言
+  TUI/Web 明细含 `restart=true`
+- 连跑 3 次 + 全量 CI 通过
+- 结论：改配置的人能明确知道需要重启，而不是误以为热生效
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

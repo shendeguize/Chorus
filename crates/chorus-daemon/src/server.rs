@@ -472,6 +472,8 @@ fn config_report() -> Value {
             "default": default,
             "min": min,
             "valid": raw.is_none() || valid,
+            // 这些开关都在 daemon 启动时读取，修改后需重启才生效
+            "restart_required": true,
         }));
     }
     json!({

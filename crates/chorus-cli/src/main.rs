@@ -248,6 +248,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             .unwrap_or_else(|| "-".into()),
                         entry["valid"].as_bool().unwrap_or(false),
                     );
+                    if entry["restart_required"].as_bool() == Some(true) {
+                        outln!("\t（修改后需重启 daemon 生效）");
+                    }
                 }
             }
         }
