@@ -387,7 +387,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(50);
             let source = flag(cmd_args, "--source");
-            let entries = client.audit_unified_filtered(limit, source.as_deref())?;
+            let since = flag(cmd_args, "--since")
+                .map(|value| {
+                    parse_time_ms(&value).ok_or_else(|| format!("无法解析 --since {value}"))
+                })
+                .transpose()?;
+            let until = flag(cmd_args, "--until")
+                .map(|value| {
+                    parse_time_ms(&value).ok_or_else(|| format!("无法解析 --until {value}"))
+                })
+                .transpose()?;
+            let entries = client.audit_unified_window(limit, source.as_deref(), since, until)?;
             if let Some(path) = flag(cmd_args, "--export") {
                 let mut out = String::new();
                 for entry in &entries {
@@ -514,6 +524,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// 解析时间表达式：epoch 毫秒，或相对时间（30s/5m/2h/7d，从当前时间往前推）。
+fn parse_time_ms(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if let Ok(value) = text.parse::<u64>() {
+        return Some(value);
+    }
+    let (number, unit) = text.split_at(text.len().saturating_sub(1));
+    let amount: u64 = number.parse().ok()?;
+    let delta_ms = match unit {
+        "s" => amount * 1000,
+        "m" => amount * 60 * 1000,
+        "h" => amount * 60 * 60 * 1000,
+        "d" => amount * 24 * 60 * 60 * 1000,
+        _ => return None,
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Some(now_ms.saturating_sub(delta_ms))
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -566,7 +598,8 @@ fn print_help() {
          events <id>                  回放事件类型\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
          policy-audit                 策略变更历史\n  \
-         audit [--unified] [--source s] 审计（--unified 合并；可用 --export 导出 JSONL）\n  \
+         audit [--unified] [--source s] [--since t] [--until t]\n  \
+                                      审计（t 支持 epoch ms 或 30s/5m/2h/7d）\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \

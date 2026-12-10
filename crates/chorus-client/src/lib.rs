@@ -287,10 +287,27 @@ impl DaemonClient {
         limit: usize,
         source: Option<&str>,
     ) -> std::io::Result<Vec<Value>> {
-        let request = match source {
-            Some(source) => json!({"cmd":"audit","limit":limit,"source":source}),
-            None => json!({"cmd":"audit","limit":limit}),
-        };
+        self.audit_unified_window(limit, source, None, None)
+    }
+
+    /// 按来源与时间窗口过滤统一审计。
+    pub fn audit_unified_window(
+        &mut self,
+        limit: usize,
+        source: Option<&str>,
+        since_ms: Option<u64>,
+        until_ms: Option<u64>,
+    ) -> std::io::Result<Vec<Value>> {
+        let mut request = json!({"cmd":"audit","limit":limit});
+        if let Some(source) = source {
+            request["source"] = json!(source);
+        }
+        if let Some(since) = since_ms {
+            request["since_ms"] = json!(since);
+        }
+        if let Some(until) = until_ms {
+            request["until_ms"] = json!(until);
+        }
         let reply = self.call(request)?;
         ensure_ok(&reply)?;
         Ok(reply["unified"].as_array().cloned().unwrap_or_default())

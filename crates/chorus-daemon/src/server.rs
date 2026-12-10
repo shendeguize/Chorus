@@ -645,6 +645,8 @@ pub(crate) fn execute(
                 .get("source")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            let since_ms = request.get("since_ms").and_then(Value::as_u64);
+            let until_ms = request.get("until_ms").and_then(Value::as_u64);
             let entries = plugins.audit(limit);
             let mut unified: Vec<Value> = Vec::new();
             for record in &entries {
@@ -696,6 +698,16 @@ pub(crate) fn execute(
             if let Some(source) = &source_filter {
                 unified.retain(|entry| {
                     entry.get("source").and_then(Value::as_str) == Some(source.as_str())
+                });
+            }
+            if let Some(since) = since_ms {
+                unified.retain(|entry| {
+                    entry.get("ts_ms").and_then(Value::as_u64).unwrap_or(0) >= since
+                });
+            }
+            if let Some(until) = until_ms {
+                unified.retain(|entry| {
+                    entry.get("ts_ms").and_then(Value::as_u64).unwrap_or(0) <= until
                 });
             }
             unified.truncate(limit);
