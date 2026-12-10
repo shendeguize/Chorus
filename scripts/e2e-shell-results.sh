@@ -19,7 +19,7 @@ grep -q "READY http" "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
 http=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
 ws=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" create --program sh --arg -c \
-  --arg "printf '\$ cargo test --workspace\ntest result: ok. 134 passed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 120" \
+  --arg "printf '测试通过：中文输出\n\n'; printf '\$ cargo test --workspace\ntest result: ok. 134 passed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 120" \
   --agent claude --workspace /tmp)
 sleep 1
 
@@ -27,10 +27,21 @@ web_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = () => (document.getElementById('results-list')?.textContent || '');
   for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
+  // 输出区：UTF-8 中文解码 + 搜索高亮
+  const outputText = () => (document.getElementById('output')?.textContent || '');
+  for (let i = 0; i < 40 && !outputText().includes('测试通过'); i++) await sleep(250);
+  if (!outputText().includes('测试通过')) return 'FAIL cjk-output:' + outputText().slice(0, 60);
+  const search = document.getElementById('output-search');
+  search.value = '测试通过';
+  search.dispatchEvent(new Event('input'));
+  await sleep(400);
+  const marks = document.querySelectorAll('#output mark').length;
+  const hits = document.getElementById('output-hits')?.textContent || '';
+  if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
   const markdown = window.resultsMarkdown || '';
   const exported = markdown.includes('# Chorus 会话成果') && markdown.includes('✅ 测试通过');
   return text().includes('测试通过') && text().includes('文档一致性检查通过') && exported
-    ? 'ok:' + text()
+    ? 'ok:' + text() + ' · search_marks=' + marks
     : 'FAIL:' + text() + ' markdown=' + markdown.length;
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" "$web_script" "" \

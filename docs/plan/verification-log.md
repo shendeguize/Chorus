@@ -2531,6 +2531,19 @@
   - 全量测试 139 通过
 - 结论：桌面与 TUI 的搜索体验对齐（过滤/高亮/跳转）
 
+## V-2026-12-10-220 · Web 输出搜索 + 修复中文乱码
+
+- **真实缺陷**：Web 壳把 PTY 字节用 `String.fromCharCode` 逐字节转字符，UTF-8 中文变成乱码
+  （实测 `测试通过` 渲染为 `æµè¯éè¿`）。改为 `TextDecoder("utf-8")` 增量解码后中文正常
+- 新增输出区搜索：输入框实时高亮匹配（`<mark>`）、显示「N 处命中」、自动滚动到首个命中；
+  搜索按 DOM 节点拼接（不用 innerHTML），避免终端输出被当作 HTML 注入
+- 验证（扩展 `e2e-shell-results` Web 段）：
+  - 断言输出区含中文「测试通过」（证明 UTF-8 修复）
+  - 输入搜索后 `<mark>` 数量 ≥1 且提示「N 处命中」
+  - 实测：`marks=2 hits=2 处命中`，中文输出 `测试通过：第一处/第二处` 正常
+- 截图：`docs/assets/web-shell.png` 由浏览器 E2E 重新生成
+- 结论：Web 壳中文输出可用，且具备与桌面/TUI 一致的内容搜索高亮
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

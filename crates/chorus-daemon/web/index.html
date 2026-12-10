@@ -117,6 +117,10 @@
     <button id="deny">拒绝</button>
   </div>
   <div id="info" style="color:#888;font-size:12px"></div>
+  <div class="row" style="margin-bottom:4px">
+    <input id="output-search" placeholder="搜索输出（高亮）" style="flex:1">
+    <span id="output-hits" style="font-size:11px;color:#666"></span>
+  </div>
   <div id="output">（输出）</div>
   <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
 </main>
@@ -133,9 +137,51 @@ let auditEntries = [];
 let pluginsCache = [];
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
+const outputDecoder = new TextDecoder("utf-8");
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
 function send(obj) { if (ctrl && ctrl.readyState === 1) ctrl.send(JSON.stringify(obj)); }
-function render() { $("output").textContent = strip(output).slice(-20000); $("output").scrollTop = 1e9; }
+function render() { renderOutput(); }
+function renderOutput() {
+  const box = $("output");
+  const text = strip(output).slice(-20000);
+  const query = ($("output-search")?.value || "").trim();
+  const hits = $("output-hits");
+  if (!query) {
+    box.textContent = text;
+    box.scrollTop = 1e9;
+    if (hits) hits.textContent = "";
+    return;
+  }
+  const lower = text.toLowerCase();
+  const needle = query.toLowerCase();
+  if (lower.length !== text.length) {
+    box.textContent = text;
+    if (hits) hits.textContent = "";
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  let offset = 0;
+  let count = 0;
+  let firstMark = null;
+  while (true) {
+    const position = lower.indexOf(needle, offset);
+    if (position < 0) break;
+    if (position > offset) fragment.appendChild(document.createTextNode(text.slice(offset, position)));
+    const mark = document.createElement("mark");
+    mark.style.background = "#ffe58f";
+    mark.textContent = text.slice(position, position + needle.length);
+    fragment.appendChild(mark);
+    if (!firstMark) firstMark = mark;
+    count += 1;
+    offset = position + needle.length;
+  }
+  if (offset < text.length) fragment.appendChild(document.createTextNode(text.slice(offset)));
+  box.textContent = "";
+  box.appendChild(fragment);
+  if (hits) hits.textContent = count + " 处命中";
+  if (firstMark) box.scrollTop = Math.max(0, firstMark.offsetTop - 40);
+}
+document.getElementById("output-search").addEventListener("input", () => render());
 function drawSessions(rows) {
   sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
@@ -215,7 +261,8 @@ function applyEvent(record) {
   const e = record && record.event;
   if (!e) return;
   if (e.PtyChunk && e.PtyChunk.data) {
-    output += String.fromCharCode.apply(null, e.PtyChunk.data);
+    // 原始字节按 UTF-8 增量解码（String.fromCharCode 会把多字节字符拆成乱码）
+    output += outputDecoder.decode(new Uint8Array(e.PtyChunk.data), { stream: true });
   } else if (e.SessionExited) {
     log("会话已退出 code=" + e.SessionExited.code);
   } else if (e.ToolCall) {
