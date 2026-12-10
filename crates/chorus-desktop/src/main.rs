@@ -82,6 +82,7 @@ struct Options {
     token: Option<String>,
     probe: bool,
     probe_query: Option<String>,
+    filter: Option<String>,
     export_results: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
@@ -96,6 +97,7 @@ fn parse_args() -> Options {
         token: None,
         probe: false,
         probe_query: None,
+        filter: None,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -113,6 +115,7 @@ fn parse_args() -> Options {
             "--token" => options.token = args.next(),
             "--probe" => options.probe = true,
             "--probe-query" => options.probe_query = args.next(),
+            "--filter" => options.filter = args.next(),
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
                     args.next().expect("--export-results 需要路径"),
@@ -687,6 +690,7 @@ struct Desktop {
     filter_mode: bool,
     filter_edit: String,
     filter_query: String,
+    hit_index: usize,
     status: String,
 }
 
@@ -749,6 +753,49 @@ fn state_style(row: &SessionRow) -> (&'static str, u32) {
         None => ("运行中", theme::SUCCESS),
     }
 }
+/// 返回 `line` 中与 `query` 匹配的字节区间（大小写不敏感；空查询返回空）。
+fn match_ranges(line: &str, query: &str) -> Vec<(usize, usize)> {
+    let needle = query.trim();
+    if needle.is_empty() || line.is_empty() {
+        return Vec::new();
+    }
+    let haystack_lower = line.to_lowercase();
+    if haystack_lower.len() != line.len() {
+        return Vec::new();
+    }
+    let needle_lower = needle.to_lowercase();
+    let mut ranges = Vec::new();
+    let mut offset = 0;
+    while let Some(position) = haystack_lower[offset..].find(&needle_lower) {
+        let start = offset + position;
+        let end = start + needle_lower.len();
+        ranges.push((start, end));
+        offset = end.max(start + 1);
+    }
+    ranges
+}
+
+/// 生成带关键词高亮的文本（搜索模式下高亮命中片段）。
+fn highlighted(line: &str, query: &str) -> gpui::StyledText {
+    let text = if line.is_empty() {
+        " ".to_string()
+    } else {
+        line.to_string()
+    };
+    let ranges = match_ranges(&text, query);
+    if ranges.is_empty() {
+        return gpui::StyledText::new(text);
+    }
+    let style = gpui::HighlightStyle {
+        color: Some(c(theme::BG)),
+        background_color: Some(c(theme::ACCENT)),
+        font_weight: Some(gpui::FontWeight::BOLD),
+        ..Default::default()
+    };
+    gpui::StyledText::new(text)
+        .with_highlights(ranges.into_iter().map(|(start, end)| (start..end, style)))
+}
+
 fn workspace_name(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     trimmed
@@ -841,6 +888,29 @@ impl Desktop {
         }
     }
 
+    fn jump_hit(&mut self, delta: isize) {
+        let hits = self
+            .blocks
+            .iter()
+            .filter(|block| block_matches(block, &self.filter_query))
+            .count();
+        if hits == 0 {
+            self.status = "没有匹配内容".into();
+            return;
+        }
+        let next = self.hit_index as isize + delta;
+        self.hit_index = if next < 0 {
+            hits - 1
+        } else {
+            (next as usize) % hits
+        };
+        let (skip, hidden) = render_window(hits, MAX_RENDERED_BLOCKS);
+        let jump_base = 1 + usize::from(hidden > 0);
+        let target = self.hit_index.saturating_sub(skip) + jump_base;
+        self.scroll.scroll_to_top_of_item(target);
+        self.status = format!("命中 {}/{}", self.hit_index + 1, hits);
+    }
+
     fn export(&mut self) {
         let Some(row) = self.sessions.get(self.selected) else {
             self.status = "没有可导出的会话".into();
@@ -912,6 +982,7 @@ impl Desktop {
                 "enter" => {
                     self.filter_query = self.filter_edit.trim().to_string();
                     self.filter_mode = false;
+                    self.hit_index = 0;
                     self.status = if self.filter_query.is_empty() {
                         "已清除过滤".into()
                     } else {
@@ -938,6 +1009,8 @@ impl Desktop {
             return;
         }
         match key.as_str() {
+            "n" if !self.filter_query.is_empty() => self.jump_hit(1),
+            "N" if !self.filter_query.is_empty() => self.jump_hit(-1),
             "/" => {
                 self.filter_mode = true;
                 self.filter_edit = self.filter_query.clone();
@@ -1108,11 +1181,7 @@ impl gpui::Render for Desktop {
                                         .text_sm()
                                         .line_height(px(20.))
                                         .text_color(c(theme::TEXT))
-                                        .child(if line.is_empty() {
-                                            " ".to_string()
-                                        } else {
-                                            line.clone()
-                                        })
+                                        .child(highlighted(line, &self.filter_query))
                                 }),
                             ))
                             .into_any_element()
@@ -1132,11 +1201,7 @@ impl gpui::Render for Desktop {
                                         .text_sm()
                                         .line_height(px(20.))
                                         .text_color(c(theme::TEXT))
-                                        .child(if line.is_empty() {
-                                            " ".to_string()
-                                        } else {
-                                            line.clone()
-                                        })
+                                        .child(highlighted(line, &self.filter_query))
                                 })),
                         )
                         .into_any_element(),
@@ -1771,7 +1836,7 @@ impl gpui::Render for Desktop {
                     .border_t_1()
                     .border_color(c(theme::BORDER))
                     .child(div().text_xs().text_color(c(theme::FAINT)).child(
-                        "j/k 切换 · / 搜索 · Enter 发送 · e 导出 · y/n 审批 · q 退出",
+                        "j/k 切换 · / 搜索（n/N 跳转） · Enter 发送 · e 导出 · q 退出",
                     ))
                     .child(
                         div()
@@ -1811,12 +1876,14 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         token: options.token.clone(),
         probe: false,
         probe_query: None,
+        filter: None,
         export_results: None,
         demo: false,
         demo_reconnect: false,
         tail_bytes: options.tail_bytes,
         auto_quit_ms: 0,
     };
+    let initial_filter = options.filter.clone().unwrap_or_default();
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -1836,7 +1903,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         awaiting_since: None,
         filter_mode: false,
         filter_edit: String::new(),
-        filter_query: String::new(),
+        filter_query: initial_filter.clone(),
+        hit_index: 0,
         status: initial_status,
     };
     let started = std::time::Instant::now();
@@ -2090,7 +2158,7 @@ fn main() {
 
 #[cfg(test)]
 mod ui_tests {
-    use super::{history_step, input_preview_lines, render_window};
+    use super::{history_step, input_preview_lines, match_ranges, render_window};
 
     #[test]
     fn render_window_keeps_tail() {
@@ -2098,6 +2166,18 @@ mod ui_tests {
         assert_eq!(render_window(200, 200), (0, 0));
         assert_eq!(render_window(250, 200), (50, 50));
         assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn match_ranges_finds_all_case_insensitive_occurrences() {
+        assert_eq!(
+            match_ranges("Cargo test cargo", "cargo"),
+            vec![(0, 5), (11, 16)]
+        );
+        assert!(match_ranges("abc", "").is_empty());
+        assert!(match_ranges("", "abc").is_empty());
+        let hits = match_ranges("测试通过 · 测试", "测试");
+        assert_eq!(hits.len(), 2);
     }
 
     #[test]

@@ -2470,6 +2470,19 @@
   另修复 WASM 一处缩进错误的 `RESULTS_MARKDOWN.clear()` 与漏赋值
 - 结论：五端（桌面/TUI/CLI/Web/WASM）均能查看并导出同一份成果报告
 
+## V-2026-12-10-216 · 桌面搜索高亮 + n/N 跳转
+
+- 搜索模式命中片段高亮：用 `StyledText::with_highlights` 给匹配区间加强调色底 + 加粗，
+  覆盖 agent 文本、用户消息、命令、命令输出四类内容
+- `n`/`N` 在命中之间循环跳转（自动按窗口折叠偏移定位，状态栏显示「命中 i/N」）
+- 新增 `--filter <词>` 启动参数，便于截图/脚本直接进入过滤状态
+- 验证：
+  - `match_ranges` 单测（大小写不敏感、多次出现、空查询）
+  - 截图对比：`--filter 测试` 对话区文字像素 0.79%，`--filter 不存在的词` 仅 0.057%（横幅可见、
+    内容为空），证明过滤与渲染路径真实生效
+  - 全量测试 135 通过
+- 结论：长会话里既能定位（过滤）又能逐条跳读（n/N），且命中处一眼可见
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
