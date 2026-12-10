@@ -444,6 +444,33 @@ impl DaemonClient {
         Ok(records)
     }
 
+    /// 分页回放事件：返回本页记录与下一页起点（None 表示结束）。
+    pub fn replay_page(
+        &mut self,
+        session: &str,
+        from: u64,
+        limit: usize,
+        meta: bool,
+    ) -> std::io::Result<(Vec<chorus_proto::EventRecord>, Option<u64>)> {
+        let reply = self.call(json!({
+            "cmd":"events",
+            "session":session,
+            "from":from,
+            "limit":limit,
+            "meta":meta,
+        }))?;
+        ensure_ok(&reply)?;
+        let records = reply["records"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = reply["next_seq"].as_u64();
+        Ok((records, next))
+    }
+
     /// 回放事件（含 PTY 负载；大日志可能超出单行长度限制）。
     pub fn replay(
         &mut self,

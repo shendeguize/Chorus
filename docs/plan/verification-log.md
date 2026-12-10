@@ -1588,6 +1588,17 @@
 - 验证：`stress-sessions OK: 4 个并发 2MB 会话，用时 323ms` / `8 个并发，639ms`，均全部压缩且日志健康
 - 结论：并发压缩场景可用一条命令压测，且大日志的轻量回放不再受行长度限制
 
+## V-2026-12-10-148 · 事件分页导出（`events --export`）
+
+- daemon `events` 支持 `limit` 分页（返回 `next_seq`），可配合 `meta` 轻量回放
+- client 新增 `replay_page(session, from, limit, meta)`
+- CLI `events <id> --export <file>`：分页拉取**含 PTY 负载**的事件写 JSONL，规避单行 JSON 长度上限
+- 验证（扩展 `e2e-event-seq`）：导出 9 条事件、序号连续、PtyChunk 负载非空、含 SessionCreated/AgentSpawned
+  ```
+  export-ok: 9 条事件含负载导出完整
+  ```
+- 结论：需要完整事件（含输出内容）时不再受行长度限制，可安全用于诊断/归档
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

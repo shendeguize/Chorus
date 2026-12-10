@@ -313,6 +313,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "events" => {
+            // --export <file>: 分页拉取含负载的事件并以 JSONL 落盘（大日志安全）
+            if let Some(pos) = cmd_args.iter().position(|arg| arg == "--export") {
+                let session = cmd_args
+                    .first()
+                    .filter(|arg| *arg != "--export")
+                    .ok_or("events --export 需要 <session-id>")?;
+                let path = cmd_args.get(pos + 1).ok_or("--export 需要文件路径")?;
+                let mut file = std::fs::File::create(path)?;
+                let mut from = 0u64;
+                let mut count = 0usize;
+                loop {
+                    let (records, next) = client.replay_page(session, from, 200, false)?;
+                    for record in &records {
+                        use std::io::Write as _;
+                        writeln!(file, "{}", serde_json::to_string(record)?)?;
+                    }
+                    count += records.len();
+                    match next {
+                        Some(next_seq) => from = next_seq,
+                        None => break,
+                    }
+                    if records.is_empty() {
+                        break;
+                    }
+                }
+                outln!("exported {count} events to {path}");
+                return Ok(());
+            }
             let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
             for record in client.replay_meta(session, 0)? {
                 let value = serde_json::to_value(&record.event)?;
