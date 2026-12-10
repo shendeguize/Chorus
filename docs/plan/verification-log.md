@@ -2672,6 +2672,18 @@
   - 实测 `approval-events-ok: approved_flags=[True, False]`
 - 结论：审批两条分支都有真实闭环证据，事件负载而非仅事件类型
 
+## V-2026-12-10-231 · Web 输出阅读位置保持
+
+- 问题：Web 壳每次渲染都把输出区强行滚到底部，用户上翻阅读历史时会被打断
+- 修复：按会话记录「阅读位置 + 是否跟随尾部」：
+  - 滚动到底部 → 恢复跟随；上翻 → 停止跟随
+  - 切换会话保存当前位置，切回时按状态恢复（跟随中则贴底）
+- 验证：
+  - 实测：输出区从 `scrollTop=5729`（贴底）手动上滚到 0，1.2s 后仍为 0
+    （旧行为会被拉回 5729）
+  - `e2e-shell-results` 增加长输出 + 上滚后位置保持断言
+- 结论：长会话阅读时不再被新输出打断
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

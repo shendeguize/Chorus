@@ -131,7 +131,9 @@ const EXPECTED_PROTO = __CHORUS_PROTO__;
 const params = new URLSearchParams(location.search);
 const presetSession = params.get("session");
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
-let outputs = {}; let sessionsCache = []; let infoText = ""; let autoRunDone = false;
+let outputs = {}; let sessionsCache = [];
+// 每个会话的输出滚动位置与「是否跟随尾部」状态
+let outputScroll = {}; let followTail = {}; let infoText = ""; let autoRunDone = false;
 let pendingSubscribe = null; let pairing = { id: null, code: null };
 let auditEntries = [];
 let pluginsCache = [];
@@ -148,7 +150,13 @@ function renderOutput() {
   const hits = $("output-hits");
   if (!query) {
     box.textContent = text;
-    box.scrollTop = 1e9;
+    const id = session || "";
+    const following = followTail[id] !== false;
+    if (following) {
+      box.scrollTop = 1e9;
+    } else {
+      box.scrollTop = outputScroll[id] || 0;
+    }
     if (hits) hits.textContent = "";
     return;
   }
@@ -182,6 +190,13 @@ function renderOutput() {
   if (firstMark) box.scrollTop = Math.max(0, firstMark.offsetTop - 40);
 }
 document.getElementById("output-search").addEventListener("input", () => render());
+document.getElementById("output").addEventListener("scroll", (event) => {
+  const box = event.currentTarget;
+  const id = session || "";
+  outputScroll[id] = box.scrollTop;
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+  followTail[id] = atBottom;
+});
 function drawSessions(rows) {
   sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
@@ -324,8 +339,18 @@ function syncPtySize() {
   send({cmd: "resize", session, rows, cols});
 }
 function subscribeSession(id) {
-  if (session && session !== id) outputs[session] = output;
+  if (session && session !== id) {
+    outputs[session] = output;
+    const box = $("output");
+    if (box) outputScroll[session] = box.scrollTop;
+  }
   session = id; output = outputs[id] || ""; render();
+  // 切换回来后保持上次阅读位置（除非该会话本来就在跟随尾部）
+  const box = $("output");
+  if (box) {
+    const following = followTail[id] !== false;
+    box.scrollTop = following ? 1e9 : (outputScroll[id] || 0);
+  }
   pendingSubscribe = id;
   // 先取快照：若日志被压缩则用尾部填屏，再从 last_seq+1 续订
   send({cmd: "snapshot", session: id, tail_bytes: 8192});

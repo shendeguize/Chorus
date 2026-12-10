@@ -19,7 +19,7 @@ grep -q "READY http" "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
 http=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
 ws=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" create --program sh --arg -c \
-  --arg "printf '测试通过：中文输出\n\n'; printf '\$ cargo test --workspace\ntest result: ok. 134 passed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 120" \
+  --arg "for i in \$(seq 1 120); do printf 'pad line %s\n' \"\$i\"; done; printf '测试通过：中文输出\n\n'; printf '\$ cargo test --workspace\ntest result: ok. 134 passed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 120" \
   --agent claude --workspace /tmp)
 sleep 1
 
@@ -40,6 +40,13 @@ web_script="(async () => {
   const marks = document.querySelectorAll('#output mark').length;
   const hits = document.getElementById('output-hits')?.textContent || '';
   if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
+  // 阅读位置：手动上滚后不应被后续渲染强行拉回底部
+  const box = document.getElementById('output');
+  box.scrollTop = 0;
+  box.dispatchEvent(new Event('scroll'));
+  await sleep(1000);
+  const kept = box.scrollTop;
+  if (box.scrollHeight > box.clientHeight && kept > 40) return 'FAIL scroll kept=' + kept;
   const markdown = window.resultsMarkdown || '';
   const exported = markdown.includes('# Chorus 会话成果') && markdown.includes('✅ 测试通过');
   return text().includes('测试通过') && text().includes('文档一致性检查通过') && exported
