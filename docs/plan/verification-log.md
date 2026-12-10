@@ -2656,6 +2656,22 @@
   已把其重试次数 3→5、虚拟时间预算 12s→16s，降低再发概率
 - 结论：daemon 重启不再静默换 id，用户能明确看到「会话已续接」
 
+## V-2026-12-10-230 · 回归体检 + 审批拒绝路径
+
+- 回归体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=139 e2e=73 用时=383.7s
+  round 2: PASS tests=139 e2e=73 用时=378.0s
+  ci-repeat 结果: 2/2 轮全部通过
+  ```
+  桌面这波改动（窗口/字号/对话框/恢复提示）后无累积性不稳定
+- CLI `events` 新增 `--json`：输出完整事件负载 JSONL（便于脚本断言 `approved` 等字段）
+- `e2e-wasm-approval` 扩展为两条路径：
+  - 批准：点击「批准」→ ApprovalResolved(approved=true)
+  - 拒绝：点击「拒绝」→ ApprovalResolved(approved=false)
+  - 实测 `approval-events-ok: approved_flags=[True, False]`
+- 结论：审批两条分支都有真实闭环证据，事件负载而非仅事件类型
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

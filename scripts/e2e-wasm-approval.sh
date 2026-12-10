@@ -56,4 +56,41 @@ grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 ./target/debug/chorus-cli --socket "$tmp/d.sock" events "$session" | grep -q "ApprovalResolved" \
   || { echo "事件流未记录 ApprovalResolved"; exit 1; }
 
-echo "e2e-wasm-approval OK: WASM 收到审批请求→显示按钮→批准→事件闭环"
+# 第二轮：拒绝路径（按钮二 = 拒绝），事件负载 approved=false
+./target/debug/chorus-cli --socket "$tmp/d.sock" approval "$session" "second request (deny)" >/dev/null
+deny_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 120) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(250); }
+    return false;
+  };
+  if (!(await wait(() => (window.s7_sessions_text ? window.s7_sessions_text() : '').length > 0))) return 'FAIL no-sessions';
+  window.s7_select(0);
+  if (!(await wait(() => (window.s7_approval_text ? window.s7_approval_text() : '').includes('需审批')))) return 'FAIL no-approval';
+  const box = document.getElementById('approval');
+  if (!(await wait(() => box.querySelectorAll('button').length >= 2))) return 'FAIL no-buttons';
+  box.querySelectorAll('button')[1].click();
+  if (!(await wait(() => (window.s7_approval_text ? window.s7_approval_text() : '') === ''))) return 'FAIL not-resolved';
+  return 'step-wasm-approval-denied';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http}/static/index.html?ws=ws://${ws}&token=web-token" \
+  "$deny_script" "" "!!window.s7_approval_text" >"$tmp/cdp-deny.out" 2>"$tmp/cdp-deny.err" \
+  || { echo "WASM 拒绝场景失败"; tail -8 "$tmp/cdp-deny.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp-deny.out" | tail -1
+./target/debug/chorus-cli --socket "$tmp/d.sock" events --json "$session" >"$tmp/events.jsonl"
+python3 - "$tmp/events.jsonl" <<'PY'
+import json, sys
+records = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+resolved = [
+    r["event"]["ApprovalResolved"]
+    for r in records
+    if "ApprovalResolved" in r.get("event", {})
+]
+approved_flags = [item["approved"] for item in resolved]
+assert True in approved_flags, approved_flags
+assert False in approved_flags, approved_flags
+print(f"approval-events-ok: approved_flags={approved_flags}")
+PY
+
+echo "e2e-wasm-approval OK: WASM 审批闭环（批准 + 拒绝）事件负载均验证通过"

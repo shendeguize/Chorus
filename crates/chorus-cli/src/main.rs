@@ -459,6 +459,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 outln!("exported {count} events to {path}");
                 return Ok(());
             }
+            // --json：以 JSONL 输出完整事件负载（供脚本断言 approved 等字段）
+            if let Some(pos) = cmd_args.iter().position(|arg| arg == "--json") {
+                let session = cmd_args
+                    .iter()
+                    .enumerate()
+                    .find(|(index, _)| *index != pos)
+                    .map(|(_, arg)| arg.as_str())
+                    .ok_or("events --json 需要 <session-id>")?;
+                let mut from = 0u64;
+                loop {
+                    let (records, next) = client.replay_page(session, from, 200, false)?;
+                    for record in &records {
+                        outln!("{}", serde_json::to_string(record)?);
+                    }
+                    match next {
+                        Some(next_seq) => from = next_seq,
+                        None => break,
+                    }
+                    if records.is_empty() {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
             let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
             for record in client.replay_meta(session, 0)? {
                 let value = serde_json::to_value(&record.event)?;
@@ -848,7 +872,7 @@ fn print_help() {
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
-         events <id>                  回放事件类型\n  \
+         events <id> [--json]         回放事件（--json 输出完整负载 JSONL）\n  \
          doctor                      运行时自检（目录/存储/审计/插件/保险库）\n  \
          diagnostics [--to F]        诊断包（doctor/storage/sessions/audit 聚合）\n  \
          export-results [--session ID] [--to F]  导出会话成果 Markdown（默认输出到 stdout）\n  \
