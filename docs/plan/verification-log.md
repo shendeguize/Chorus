@@ -2206,6 +2206,17 @@
   ```
 - 结论：桌面壳从「只读快照」升级为可操作（选择/输入/刷新），且有真实回显验证
 
+## V-2026-12-10-200 · 桌面壳实时订阅（替代手动刷新）
+
+- worker 增加活动会话订阅：`snapshot` 填屏（truncated 时从 `last_seq+1` 续订）→ `subscribe` 回放 +
+  实时 `PtyChunk` 喂 `chorus-term` 仿真器 → 每次事件后发布屏幕文本给 UI
+- 事件处理：`PtyChunk` 追加、`SessionResized` 调整仿真器尺寸、`SessionExited` 结束订阅并触发列表刷新
+- 列表刷新改为「按需」（请求刷新/切换/退出后才 list），避免 100ms 空转造成 daemon 压力
+- `--demo` 改为不发 refresh，只等实时订阅出现回显，并打印延迟
+- 实测（2 次）：`live echo=true latency=114ms / 112ms`；E2E 断言 `< 1000ms`
+- 全量 CI 通过
+- 结论：桌面终端视图从「手动刷新快照」升级为实时事件驱动，与 TUI 的订阅模型一致
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

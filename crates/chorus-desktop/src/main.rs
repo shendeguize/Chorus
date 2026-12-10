@@ -174,7 +174,14 @@ enum Request {
     Send { session: String, text: String },
 }
 
+/// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
+struct Subscription {
+    session: String,
+    rx: std::sync::mpsc::Receiver<chorus_proto::EventRecord>,
+}
+
 /// 后台 IO 线程：唯一持有 client 的地方，避免 UI 线程阻塞。
+/// 负责：列表/快照刷新、输入发送、活动会话的实时事件订阅与屏幕更新。
 fn spawn_worker(
     options: Options,
     shared: Arc<Mutex<Option<Snapshot>>>,
@@ -184,78 +191,185 @@ fn spawn_worker(
     std::thread::spawn(move || {
         let mut selected: Option<String> = initial_session;
         let mut client: Option<DaemonClient> = None;
-        loop {
-            let request = match rx.recv() {
-                Ok(request) => request,
-                Err(_) => return,
-            };
-            if client.is_none() {
-                match connect(&options) {
-                    Ok(value) => client = Some(value),
-                    Err(err) => {
-                        eprintln!("desktop worker connect failed: {err}");
-                        continue;
-                    }
-                }
+        let mut subscription: Option<Subscription> = None;
+        let mut emulator = Emulator::new(40, 160);
+        let mut needs_refresh = true;
+        let mut last_snapshot: Snapshot = Snapshot {
+            sessions: Vec::new(),
+            output: String::new(),
+            active: None,
+        };
+
+        let publish = |snapshot: &Snapshot| {
+            if let Ok(mut slot) = shared.lock() {
+                *slot = Some(snapshot.clone());
             }
-            let Some(active_client) = client.as_mut() else {
-                continue;
+        };
+
+        loop {
+            let wait = if subscription.is_some() {
+                Duration::from_millis(100)
+            } else {
+                Duration::from_millis(200)
             };
-            match request {
-                Request::Refresh => {}
-                Request::Send { session, text } => {
+            match rx.recv_timeout(wait) {
+                Ok(Request::Send { session, text }) => {
                     let target = if session.is_empty() {
                         selected.clone().unwrap_or_default()
                     } else {
                         session
                     };
+                    let Some(active_client) = client.as_mut() else {
+                        continue;
+                    };
                     if let Err(err) = active_client.input(&target, &text) {
                         eprintln!("desktop worker input failed: {err}");
                         client = None;
+                        subscription = None;
+                        continue;
+                    }
+                }
+                Ok(Request::Refresh) => needs_refresh = true,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+
+            // 保持连接（必要时重连）
+            if client.is_none() {
+                match connect(&options) {
+                    Ok(value) => client = Some(value),
+                    Err(err) => {
+                        eprintln!("desktop worker connect failed: {err}");
+                        std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
                 }
             }
-            match active_client.list() {
-                Ok(sessions) => {
-                    let active = selected
-                        .clone()
-                        .filter(|id| sessions.iter().any(|row| &row.id == id))
-                        .or_else(|| {
-                            sessions
-                                .iter()
-                                .find(|row| row.exit_code.is_none() && !row.interrupted)
-                                .or_else(|| sessions.first())
-                                .map(|row| row.id.clone())
-                        });
-                    let output = active
-                        .as_ref()
-                        .and_then(|id| {
-                            active_client
-                                .snapshot(id, options.tail_bytes)
-                                .ok()
-                                .map(|snapshot| {
-                                    render_tail(snapshot["tail"].as_str().unwrap_or_default())
-                                })
-                        })
-                        .unwrap_or_default();
-                    selected = active.clone();
-                    if let Ok(mut slot) = shared.lock() {
-                        *slot = Some(Snapshot {
-                            sessions,
-                            output,
-                            active,
-                        });
+
+            // 列表 + 若活动会话变化则重建订阅（仅在请求刷新/切换后执行，避免空转 list）
+            if needs_refresh {
+                needs_refresh = false;
+                if let Some(active_client) = client.as_mut() {
+                    match active_client.list() {
+                        Ok(sessions) => {
+                            let active = selected
+                                .clone()
+                                .filter(|id| sessions.iter().any(|row| &row.id == id))
+                                .or_else(|| {
+                                    sessions
+                                        .iter()
+                                        .find(|row| row.exit_code.is_none() && !row.interrupted)
+                                        .or_else(|| sessions.first())
+                                        .map(|row| row.id.clone())
+                                });
+                            let switched = active != selected || subscription.is_none();
+                            selected = active.clone();
+                            if switched {
+                                subscription = None;
+                                emulator = Emulator::new(40, 160);
+                                if let Some(id) = &active {
+                                    let mut from = 0;
+                                    if let Ok(snapshot) =
+                                        active_client.snapshot(id, options.tail_bytes)
+                                    {
+                                        if snapshot["truncated"].as_bool() == Some(true) {
+                                            let tail =
+                                                snapshot["tail"].as_str().unwrap_or_default();
+                                            let _ = emulator.feed(tail.as_bytes());
+                                            from = snapshot["last_seq"]
+                                                .as_u64()
+                                                .unwrap_or(0)
+                                                .saturating_add(1);
+                                        }
+                                    }
+                                    match active_client.subscribe(id, from) {
+                                        Ok((replay, event_rx)) => {
+                                            for record in &replay {
+                                                if let chorus_proto::Event::PtyChunk {
+                                                    data, ..
+                                                } = &record.event
+                                                {
+                                                    let _ = emulator.feed(data);
+                                                }
+                                            }
+                                            subscription = Some(Subscription {
+                                                session: id.clone(),
+                                                rx: event_rx,
+                                            });
+                                        }
+                                        Err(err) => {
+                                            eprintln!("desktop worker subscribe failed: {err}")
+                                        }
+                                    }
+                                }
+                            }
+                            last_snapshot.sessions = sessions;
+                            last_snapshot.active = active;
+                            if subscription.is_none() {
+                                last_snapshot.output = emulator.screen_text();
+                            }
+                            publish(&last_snapshot);
+                        }
+                        Err(err) => {
+                            eprintln!("desktop worker list failed: {err}");
+                            client = None;
+                            subscription = None;
+                            needs_refresh = true;
+                            std::thread::sleep(Duration::from_millis(500));
+                        }
                     }
                 }
-                Err(err) => {
-                    eprintln!("desktop worker list failed: {err}");
-                    client = None;
+            }
+
+            // 冲刷实时事件
+            if let Some(active) = subscription.as_ref() {
+                let mut changed = false;
+                let mut exited = false;
+                loop {
+                    match active.rx.try_recv() {
+                        Ok(record) => match &record.event {
+                            chorus_proto::Event::PtyChunk { data, .. } => {
+                                let _ = emulator.feed(data);
+                                changed = true;
+                            }
+                            chorus_proto::Event::SessionResized { rows, cols, .. } => {
+                                emulator.resize(*rows, *cols);
+                                changed = true;
+                            }
+                            chorus_proto::Event::SessionExited { .. } => {
+                                exited = true;
+                                break;
+                            }
+                            _ => {}
+                        },
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            exited = true;
+                            break;
+                        }
+                    }
+                }
+                if changed {
+                    last_snapshot.output = emulator.screen_text();
+                    publish(&last_snapshot);
+                }
+                if exited {
+                    last_snapshot.output = emulator.screen_text();
+                    publish(&last_snapshot);
+                    subscription = None;
+                    selected = None;
+                    needs_refresh = true;
                 }
             }
+            let _ = &subscription;
+            let _ = active_session_id(&subscription);
         }
     });
     tx
+}
+
+fn active_session_id(subscription: &Option<Subscription>) -> Option<&str> {
+    subscription.as_ref().map(|sub| sub.session.as_str())
 }
 
 struct Desktop {
@@ -481,23 +595,31 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             let shared = Arc::clone(&shared);
             let requests = requests.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(400));
+                std::thread::sleep(Duration::from_millis(600));
+                let sent = std::time::Instant::now();
                 let _ = requests.send(Request::Send {
                     session: String::new(),
                     text: "desk-demo\n".into(),
                 });
-                std::thread::sleep(Duration::from_millis(800));
-                let _ = requests.send(Request::Refresh);
-                std::thread::sleep(Duration::from_millis(600));
-                let contains = shared
-                    .lock()
-                    .ok()
-                    .and_then(|slot| {
-                        slot.as_ref()
-                            .map(|snapshot| snapshot.output.contains("desk-demo"))
-                    })
-                    .unwrap_or(false);
-                println!("desktop: demo output_contains_echo={contains}");
+                // 不做 refresh：回显必须经实时订阅路径到达
+                let deadline = sent + Duration::from_secs(3);
+                let mut contains = false;
+                while std::time::Instant::now() < deadline {
+                    contains = shared
+                        .lock()
+                        .ok()
+                        .and_then(|slot| {
+                            slot.as_ref()
+                                .map(|snapshot| snapshot.output.contains("desk-demo"))
+                        })
+                        .unwrap_or(false);
+                    if contains {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let elapsed = sent.elapsed().as_millis();
+                println!("desktop: demo live echo={contains} latency={elapsed}ms");
                 std::process::exit(if contains { 0 } else { 3 });
             });
         }

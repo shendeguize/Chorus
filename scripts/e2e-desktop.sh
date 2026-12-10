@@ -59,11 +59,14 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   demo_status=$?
   set -e
   [ "$demo_status" -eq 0 ] || { echo "桌面 demo 失败: $demo_status"; tail -10 "$tmp/demo.log"; exit 1; }
-  grep -q "demo output_contains_echo=true" "$tmp/demo.log" \
-    || { echo "桌面 demo 未确认回显"; tail -10 "$tmp/demo.log"; exit 1; }
-  echo "demo-ok: 输入经桌面壳发送并刷新回显"
+  grep -q "demo live echo=true" "$tmp/demo.log" \
+    || { echo "桌面 demo 未确认实时回显"; tail -10 "$tmp/demo.log"; exit 1; }
+  demo_latency=$(sed -n 's/.*demo live echo=true latency=\([0-9]*\)ms.*/\1/p' "$tmp/demo.log" | head -1)
+  [ -n "$demo_latency" ] || { echo "demo 未输出回显延迟"; tail -10 "$tmp/demo.log"; exit 1; }
+  [ "$demo_latency" -lt 1000 ] || { echo "桌面实时回显延迟过高: ${demo_latency}ms"; exit 1; }
+  echo "demo-ok: 实时订阅回显 ${demo_latency}ms（无需手动刷新）"
 else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，输入/刷新交互回显验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时订阅回显验证通过"
