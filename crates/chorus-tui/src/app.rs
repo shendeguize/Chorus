@@ -52,6 +52,16 @@ pub struct PolicyPanel {
     pub history: Vec<String>,
 }
 
+/// 把统一审计条目格式化为 `source action detail`。
+pub fn format_audit_entry(entry: &serde_json::Value) -> String {
+    format!(
+        "{}  {}  {}",
+        entry["source"].as_str().unwrap_or("?"),
+        entry["action"].as_str().unwrap_or("?"),
+        entry["detail"].as_str().unwrap_or("")
+    )
+}
+
 /// 把审计 JSONL 行格式化为 `action workspace`（解析失败时原样返回）。
 pub fn format_policy_history(line: &str) -> String {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -61,6 +71,15 @@ pub fn format_policy_history(line: &str) -> String {
     let workspace = value["workspace"].as_str().unwrap_or("?");
     let ts = value["ts_ms"].as_u64().unwrap_or(0) % 100_000;
     format!("{action} {workspace} · t={ts}")
+}
+
+/// 统一审计面板状态。
+#[derive(Debug, Clone)]
+pub struct AuditPanel {
+    /// 已格式化的审计行（新的在前）。
+    pub lines: Vec<String>,
+    /// 提示信息。
+    pub message: String,
 }
 
 /// 插件面板状态。
@@ -136,6 +155,8 @@ pub struct App {
     pub sync_panel: Option<SyncPanel>,
     /// 审批自动通过策略面板（`o` 打开）。
     pub policy_panel: Option<PolicyPanel>,
+    /// 统一安全审计面板（`u` 打开）。
+    pub audit_panel: Option<AuditPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -163,6 +184,7 @@ impl App {
             plugins: None,
             sync_panel: None,
             policy_panel: None,
+            audit_panel: None,
             running: true,
         }
     }
@@ -402,6 +424,26 @@ impl App {
             .and_then(|panel| panel.rules.get(panel.selected).cloned())
     }
 
+    /// 打开统一审计面板。
+    pub fn open_audit(&mut self, lines: Vec<String>) {
+        self.audit_panel = Some(AuditPanel {
+            lines,
+            message: "r 刷新 · Esc 关闭".to_string(),
+        });
+    }
+
+    /// 更新审计面板内容。
+    pub fn update_audit(&mut self, lines: Vec<String>) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.lines = lines;
+        }
+    }
+
+    /// 关闭统一审计面板。
+    pub fn close_audit(&mut self) {
+        self.audit_panel = None;
+    }
+
     /// 打开插件面板。
     pub fn open_plugins(&mut self, entries: Vec<PluginRow>) {
         let message = if entries.is_empty() {
@@ -604,7 +646,20 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.policy_panel {
+        let output_body = if let Some(panel) = &self.audit_panel {
+            let mut lines = vec![Line::from("统一安全审计（新的在前）：")];
+            if panel.lines.is_empty() {
+                lines.push(Line::from("（暂无记录）"));
+            }
+            for item in panel.lines.iter().take(20) {
+                lines.push(Line::from(item.clone()));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.message.clone()));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("安全审计"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.policy_panel {
             let mut lines = vec![Line::from("审批自动通过（工作区前缀）：")];
             if panel.rules.is_empty() {
                 lines.push(Line::from("（无规则，所有审批需人工）"));
@@ -998,6 +1053,32 @@ mod tests {
         assert_eq!(app.selected_policy().as_deref(), Some("/tmp/b"));
         app.close_policy();
         assert!(app.policy_panel.is_none());
+    }
+
+    #[test]
+    fn audit_panel_renders_entries() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_audit(vec![
+            format_audit_entry(
+                &serde_json::json!({"source":"policy","action":"allow","detail":"/tmp/w"}),
+            ),
+            format_audit_entry(
+                &serde_json::json!({"source":"vault","action":"rotate","detail":"version=2"}),
+            ),
+        ]);
+        assert!(app.audit_panel.is_some());
+        let rendered = app
+            .snapshot_lines(120, 40)
+            .expect("snapshot")
+            .join("")
+            .replace(' ', "");
+        assert!(rendered.contains("统一安全审计"), "rendered={rendered}");
+        assert!(rendered.contains("policy"), "rendered={rendered}");
+        assert!(rendered.contains("vault"), "rendered={rendered}");
+        app.update_audit(vec![]);
+        assert!(app.audit_panel.as_ref().is_some_and(|p| p.lines.is_empty()));
+        app.close_audit();
+        assert!(app.audit_panel.is_none());
     }
 
     #[test]

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::{App, InputTarget, PluginRow, encode_key, format_policy_history};
+use app::{App, InputTarget, PluginRow, encode_key, format_audit_entry, format_policy_history};
 use std::sync::mpsc::Receiver;
 
 fn main() {
@@ -30,6 +30,7 @@ fn main() {
     let mut plugins_panel = false;
     let mut sync_panel = false;
     let mut policy_panel = false;
+    let mut audit_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -46,6 +47,7 @@ fn main() {
             "--plugins" => plugins_panel = true,
             "--sync" => sync_panel = true,
             "--policy" => policy_panel = true,
+            "--audit" => audit_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -68,6 +70,7 @@ fn main() {
         plugins_panel,
         sync_panel,
         policy_panel,
+        audit_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -86,6 +89,7 @@ struct RunOptions {
     plugins_panel: bool,
     sync_panel: bool,
     policy_panel: bool,
+    audit_panel: bool,
 }
 
 fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
@@ -148,6 +152,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         plugins_panel,
         sync_panel,
         policy_panel,
+        audit_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -195,7 +200,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
 
     let Some(index) = selected else {
         if snapshot {
-            if pairing_panel || plugins_panel || sync_panel || policy_panel {
+            if pairing_panel || plugins_panel || sync_panel || policy_panel || audit_panel {
                 let mut app = App::new(target, sessions, 0);
                 if pairing_panel {
                     let pubkey = client.device_pubkey().ok();
@@ -209,6 +214,15 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     let status = client.vault_status().unwrap_or_default();
                     let peers = client.peers_detailed().unwrap_or_default();
                     app.open_sync(sync_status_text(&status), peer_lines(&peers));
+                }
+                if audit_panel {
+                    let lines = client
+                        .audit_unified(50)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(format_audit_entry)
+                        .collect();
+                    app.open_audit(lines);
                 }
                 if policy_panel {
                     let rules = client.approval_policy().unwrap_or_default();
@@ -260,6 +274,15 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             let status = client.vault_status().unwrap_or_default();
             let peers = client.peers_detailed().unwrap_or_default();
             app.open_sync(sync_status_text(&status), peer_lines(&peers));
+        }
+        if audit_panel {
+            let lines = client
+                .audit_unified(50)
+                .unwrap_or_default()
+                .iter()
+                .map(format_audit_entry)
+                .collect();
+            app.open_audit(lines);
         }
         if policy_panel {
             let rules = client.approval_policy().unwrap_or_default();
@@ -536,6 +559,29 @@ fn run_interactive(
                             }
                         }
                     }
+                    KeyCode::Char('u') => {
+                        if app.audit_panel.is_some() {
+                            app.close_audit();
+                        } else {
+                            let lines = client
+                                .audit_unified(50)
+                                .unwrap_or_default()
+                                .iter()
+                                .map(format_audit_entry)
+                                .collect();
+                            app.open_audit(lines);
+                        }
+                    }
+                    KeyCode::Char('r') if app.audit_panel.is_some() => {
+                        let lines = client
+                            .audit_unified(50)
+                            .unwrap_or_default()
+                            .iter()
+                            .map(format_audit_entry)
+                            .collect();
+                        app.update_audit(lines);
+                        app.status = "审计已刷新".into();
+                    }
                     KeyCode::Char('o') => {
                         if app.policy_panel.is_some() {
                             app.close_policy();
@@ -581,6 +627,7 @@ fn run_interactive(
                         }
                         Err(err) => app.set_sync_message(format!("轮换失败: {err}")),
                     },
+                    KeyCode::Esc if app.audit_panel.is_some() => app.close_audit(),
                     KeyCode::Esc if app.policy_panel.is_some() => app.close_policy(),
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),
                     KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
