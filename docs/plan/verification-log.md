@@ -1051,6 +1051,18 @@
   `audit --unified` 同时出现 policy allow/deny 与 vault rotate，且 deny 排在 allow 前（倒序），`--limit` 生效
 - 结论：安全相关操作有统一审计视图，便于排查与合规检查
 
+## V-2026-12-10-101 · 统一审计的 TUI/Web 视图
+
+- TUI：新面板 `u`（`--audit` 快照）：展示统一审计（新的在前，最多 20 条），`r` 刷新
+- Web：安全审计区展示最近条目 + 「刷新审计」按钮；策略增删后自动刷新
+- 验证：
+  - TUI 单测 `audit_panel_renders_entries`（渲染/更新/关闭）
+  - `./scripts/e2e-audit-ui.sh`：policy allow + vault rotate 后，TUI 与 Web 均显示 policy/vault 条目
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-visible"
+  ```
+- 结论：统一审计可在 TUI/Web 直接查看（WASM 后续对齐）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
