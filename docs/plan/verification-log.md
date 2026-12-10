@@ -1396,6 +1396,15 @@
 - 连跑 3 次稳定
 - 结论：除了单测级吞吐门禁（V-129），端到端链路也有可执行的性能基线
 
+## V-2026-12-10-131 · 事件流延迟基线
+
+- `e2e-latency.sh` 增加第 4 项：建立订阅连接（`tail`）后，`send` 到事件被推送并被读取的耗时，
+  阈值 **< 800ms**（实测 ~10–12ms，含 shell/文件轮询开销）
+- 四项指标输出示例：
+  `e2e-latency OK: rtt_avg=24ms echo=13ms stream=11ms 5MB+compact=2155ms`
+- 连跑 3 次稳定
+- 结论：命令、回显、事件流、大批量压缩四条路径均有端到端延迟基线
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

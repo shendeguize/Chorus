@@ -61,5 +61,28 @@ bulk_ms=$(( end - start ))
 [ "$truncated" = 1 ] || { echo "5MB 会话未在时限内完成压缩"; exit 1; }
 [ "$bulk_ms" -lt 20000 ] || { echo "5MB 读取+压缩耗时过高: ${bulk_ms}ms (阈值 20000ms)"; exit 1; }
 
+# 4) 事件流延迟：订阅连接建立后，输入到事件被推送的耗时
+stream_session=$(cli create --program sh --arg -c \
+  --arg "printf 'ready\n'; while read line; do printf 'stream:%s\n' \"\$line\"; done" \
+  --agent stream --workspace /tmp)
+[ -n "$stream_session" ] || { echo "创建事件流会话失败"; exit 1; }
+sleep 0.3
+cli tail "$stream_session" --timeout-ms 8000 >"$tmp/tail.txt" 2>&1 &
+tail_pid=$!
+sleep 0.8
+start=$(now_ms)
+cli send "$stream_session" $'probe-stream\n' >/dev/null
+stream_seen=0
+for _ in $(seq 1 200); do
+  if grep -q "stream:probe-stream" "$tmp/tail.txt" 2>/dev/null; then stream_seen=1; break; fi
+  sleep 0.01
+done
+end=$(now_ms)
+stream_latency=$(( end - start ))
+kill "$tail_pid" 2>/dev/null || true
+wait "$tail_pid" 2>/dev/null || true
+[ "$stream_seen" = 1 ] || { echo "订阅未收到事件"; exit 1; }
+[ "$stream_latency" -lt 800 ] || { echo "事件流延迟过高: ${stream_latency}ms (阈值 800ms)"; exit 1; }
+
 size=$(cli storage | sed -n 's/^session_bytes=//p')
-echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"
+echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms stream=${stream_latency}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"
