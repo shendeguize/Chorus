@@ -75,5 +75,36 @@ compare web "http://${http_addr}/?token=web-token" auditJsonl \
 compare wasm "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
   s7_audit_jsonl "!!document.getElementById('audit')"
 
+# Web 审计关键字过滤：输入 vault 后只剩 vault 来源条目，清空后恢复
+filter_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const rows = () => Array.from(document.querySelectorAll('#audit-list > div')).map((row) => row.textContent);
+  if (!(await wait(() => rows().some((text) => text.includes('vault'))))) {
+    return 'FAIL audit-rows; ' + JSON.stringify(rows());
+  }
+  const before = rows().length;
+  const input = document.getElementById('audit-filter');
+  input.value = 'vault';
+  input.dispatchEvent(new Event('input'));
+  if (!(await wait(() => rows().length > 0 && rows().length <= before &&
+    rows().every((text) => text.includes('vault'))))) {
+    return 'FAIL audit-filter; ' + JSON.stringify(rows());
+  }
+  const filtered = rows().length;
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  if (!(await wait(() => rows().length > filtered))) return 'FAIL audit-clear; ' + rows().length;
+  return 'step-web-audit-filter';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$filter_script" \
+  "step-web-audit-filter" "!!document.getElementById('audit-filter')" \
+  >"$tmp/audit-filter.out" 2>"$tmp/audit-filter.err" \
+  || { echo "Web 审计过滤失败"; tail -8 "$tmp/audit-filter.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/audit-filter.out" | tail -1
+
 expected_text=$(printf '%s ' $expected)
-echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目集合一致（${expected_text}）"
+echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目集合一致（${expected_text}），Web 可按关键字过滤"

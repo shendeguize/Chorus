@@ -96,6 +96,7 @@
     </select>
     <button id="audit-refresh">刷新审计</button>
   </div>
+  <div class="row"><input id="audit-filter" placeholder="过滤审计（source / action / detail）" style="width:100%"></div>
   <div id="audit-list" style="font-size:11px;color:#666"></div>
   <div class="row"><input id="policy-input" placeholder="工作区前缀，如 /tmp/workspace" style="flex:1"><button id="policy-add">添加</button></div>
 </aside>
@@ -152,6 +153,26 @@ function drawSessions(rows) {
   $("info").textContent = infoText + " · sessions=" + visible.length +
     (filter ? "/" + rows.length : "");
 }
+function drawAudit() {
+  const box = $("audit-list");
+  const filter = ($("audit-filter")?.value || "").trim().toLowerCase();
+  box.innerHTML = "";
+  const entries = (auditEntries || []).slice(0, 15).filter((entry) => {
+    if (!filter) return true;
+    return ((entry.source || "") + " " + (entry.action || "") + " " + (entry.detail || ""))
+      .toLowerCase().includes(filter);
+  });
+  if (!entries.length) {
+    box.textContent = filter ? "（无匹配审计）" : "（暂无记录）";
+    return;
+  }
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.textContent = "· " + (entry.source || "?") + " " + (entry.action || "?") + " " + (entry.detail || "");
+    box.appendChild(row);
+  });
+}
+
 function applyEvent(record) {
   const e = record && record.event;
   if (!e) return;
@@ -301,14 +322,7 @@ function connect() {
     }
     if (msg.unified && msg.ok) {
       auditEntries = msg.unified;
-      const box = $("audit-list");
-      box.innerHTML = "";
-      if (!msg.unified.length) box.textContent = "（暂无记录）";
-      msg.unified.slice(0, 15).forEach((entry) => {
-        const row = document.createElement("div");
-        row.textContent = "· " + (entry.source || "?") + " " + (entry.action || "?") + " " + (entry.detail || "");
-        box.appendChild(row);
-      });
+      drawAudit();
     }
     if (msg.history && msg.ok) {
       const box = $("policy-history");
@@ -418,6 +432,7 @@ $("doctor-refresh").onclick = () => send({cmd: "doctor"});
 $("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("session-filter").oninput = () => drawSessions(sessionsCache);
 $("session-status").onchange = () => drawSessions(sessionsCache);
+$("audit-filter").oninput = () => drawAudit();
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   const since = window.auditWindowSinceMs();

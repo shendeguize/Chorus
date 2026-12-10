@@ -1725,6 +1725,17 @@
   ```
 - 结论：多会话排障时可按状态一键缩小范围（Live/已退出/待恢复）
 
+## V-2026-12-10-158 · Web 审计关键字过滤
+
+- Web 审计区新增关键字输入（匹配 source/action/detail），与来源/时间窗口过滤叠加；
+  无匹配时显示「（无匹配审计）」
+- 验证（扩展 `e2e-cross-shell-audit`）：输入 `vault` 后只剩 vault 来源条目，清空后恢复
+  ```
+  CDP-PASS script result="step-web-audit-filter"
+  ```
+- 连跑 3 次通过
+- 结论：统一审计条目多时可按关键字快速定位（如只看 policy/vault 相关）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
