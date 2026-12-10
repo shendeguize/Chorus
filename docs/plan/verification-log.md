@@ -1027,6 +1027,19 @@
     审计恰 3 条且不含 nonexistent
 - 结论：策略变更有可审计轨迹；wasm 体积约束更严格
 
+## V-2026-12-10-99 · 策略变更审计的 TUI/Web 展示
+
+- TUI 策略面板新增「最近变更」（解析 JSONL 为 `action workspace · t=…`，最多 5 条）；增删后即时刷新
+- Web 策略区新增「最近变更」列表（最多 5 条），添加/移除规则后自动重新拉取
+- 验证：
+  - TUI 单测：`policy_history_line_is_formatted` + 面板渲染断言（CJK 宽度需去空格）
+  - `./scripts/e2e-policy-audit-ui.sh`：allow+deny 后 TUI 快照可见、Web 列表可见，
+    Web 添加规则后审计自动出现新条目
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-history"
+  ```
+- 结论：策略变更不仅在文件里可审计，也能在 TUI/Web 直接看到
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
