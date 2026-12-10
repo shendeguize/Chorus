@@ -24,7 +24,8 @@ for _ in $(seq 1 100); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; 
 grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
 
 session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
-  --arg "printf 'desktop-marker\n'; sleep 30" --agent desktop-agent --workspace /tmp)
+  --arg "printf 'desktop-marker\n\n'; printf '\$ echo demo-command\n'; printf 'command-output\n'; sleep 30" \
+  --agent desktop-agent --workspace /tmp)
 [ -n "$session" ] || { echo "创建会话失败"; exit 1; }
 sleep 0.6
 
@@ -41,8 +42,15 @@ assert session in rows, f"probe 缺少会话: {list(rows)}"
 row = rows[session]
 assert row["agent"] == "desktop-agent", row
 assert row["state"] == "running", row
-assert "desktop-marker" in row["last_line"], row
-print(f"probe-ok: sessions={len(rows)} last_line={row['last_line']}")
+kinds = [block["kind"] for block in row["blocks"]]
+assert "agent" in kinds, f"缺少对话块: {kinds}"
+assert "command" in kinds, f"缺少命令块: {kinds}"
+command_block = next(block for block in row["blocks"] if block["kind"] == "command")
+assert command_block["cmd"] == "echo demo-command", command_block
+assert command_block["ok"] is None, command_block
+agent_block = next(block for block in row["blocks"] if block["kind"] == "agent")
+assert "desktop-marker" in agent_block["preview"], agent_block
+print(f"probe-ok: sessions={len(rows)} blocks={kinds}")
 PY
 
 # 2) GUI：需要 macOS + Metal 工具链（否则 SKIP 这部分）

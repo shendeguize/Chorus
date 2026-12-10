@@ -23,7 +23,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**118 个测试**、**72 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
+> 验证规模：**122 个测试**、**72 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
 > `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
 > --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
 
