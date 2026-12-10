@@ -24,6 +24,8 @@ struct PluginEntry {
 pub struct PluginManager {
     entries: Vec<PluginEntry>,
     audit: Vec<Value>,
+    /// 配置的插件签名信任根数量。
+    trust_roots: usize,
 }
 
 impl PluginManager {
@@ -36,11 +38,13 @@ impl PluginManager {
     }
 
     fn load_inner(dir: &Path, public_keys: &[VerifyingKey], audit_path: Option<PathBuf>) -> Self {
+        let trust_roots = public_keys.len();
         let mut entries = Vec::new();
         let Ok(read_dir) = std::fs::read_dir(dir) else {
             return Self {
                 entries,
                 audit: Vec::new(),
+                trust_roots,
             };
         };
         for entry in read_dir.flatten() {
@@ -77,7 +81,16 @@ impl PluginManager {
         if let Some(path) = &audit_path {
             append_audit(path, &audit);
         }
-        Self { entries, audit }
+        Self {
+            entries,
+            audit,
+            trust_roots,
+        }
+    }
+
+    /// 配置的插件签名信任根数量。
+    pub fn trust_roots(&self) -> usize {
+        self.trust_roots
     }
 
     /// 审计条目（最近 `limit` 条，内存版本）。

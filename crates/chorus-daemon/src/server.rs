@@ -519,12 +519,22 @@ pub(crate) fn execute(
                 Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
             }
 
-            // 插件
+            // 插件：信任根数量与审计条目
             let plugin_count = plugins.audit(usize::MAX).len();
+            let trust_roots = plugins.trust_roots();
             push(
                 "plugins",
                 if plugin_count == 0 { "warn" } else { "ok" },
-                format!("audit_entries={plugin_count}"),
+                format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
+            );
+            push(
+                "plugin_trust",
+                if trust_roots == 0 { "warn" } else { "ok" },
+                if trust_roots == 0 {
+                    "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
+                } else {
+                    format!("trust_roots={trust_roots}")
+                },
             );
 
             // 保险库
