@@ -261,6 +261,7 @@ window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
 window.s7_audit_set_window = (ago_ms) => { instance.exports.audit_set_window(ago_ms | 0); return true; };
+window.s7_audit_requests = () => instance.exports.audit_request_count();
 window.s7_audit_window_ms = () => instance.exports.audit_window_ms();
 window.s7_audit_jsonl = () => {
   const text = window.s7_audit_text ? window.s7_audit_text() : "";
@@ -382,6 +383,7 @@ window.s7_drop = () => {
 window.s7_reconnects = () => (instance ? instance.exports.reconnect_count() : 0);
 
 let sizeSynced = false;
+let lastReconnects = 0;
 setInterval(() => {
   const authed = instance.exports.authenticated() === 1;
   const count = instance.exports.session_count();
@@ -395,6 +397,16 @@ setInterval(() => {
   const hasBeta = output.includes("marker-beta");
   const hasEcho = output.includes("echo:wasm-");
   const reconnects = instance.exports.reconnect_count();
+  // 断线重连后重新拉取状态（会话/策略/审计/同步/身份），避免界面停留在旧数据
+  if (reconnects > lastReconnects) {
+    lastReconnects = reconnects;
+    sessionsRequested = false;
+    policyRequested = false;
+    auditRequested = false;
+    syncRequested = false;
+    identityRequested = false;
+    sizeSynced = false;
+  }
   if (instance.exports.authenticated() === 1 && !identityRequested) {
     identityRequested = true;
     window.s7_refresh_identity();

@@ -87,6 +87,7 @@ script='(async () => {
   if (!(await waitRaw("echo:wasm-second"))) return "FAIL no-echo2; raw=" + JSON.stringify(raw().slice(-200));
   evidence.push("step-echo2");
 
+  const auditBefore = window.s7_audit_requests();
   window.s7_drop();
   for (let i = 0; i < 150; i++) {
     if (window.s7_reconnects() > 0 && raw().includes("marker-beta")) break;
@@ -94,6 +95,13 @@ script='(async () => {
   }
   if (window.s7_reconnects() < 1) return "FAIL no-reconnect";
   evidence.push("step-reconnect");
+  // 重连后应重新拉取状态（审计请求次数增加）
+  for (let i = 0; i < 100; i++) {
+    if (window.s7_audit_requests() > auditBefore) break;
+    await sleep(200);
+  }
+  if (window.s7_audit_requests() <= auditBefore) return "FAIL no-state-refresh";
+  evidence.push("step-state-refresh");
   if (!(await waitRaw("marker-beta"))) return "FAIL no-resume";
   evidence.push("step-resume");
 

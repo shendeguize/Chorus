@@ -49,6 +49,7 @@ mod wasm_impl {
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
     static mut AUDIT_SINCE_AGO_MS: u64 = 0;
+    static mut AUDIT_REQUESTS: u32 = 0;
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -457,7 +458,14 @@ mod wasm_impl {
             let now_ms = unsafe { js_now_ms() };
             request["since_ms"] = json!(now_ms.saturating_sub(since_ago));
         }
+        unsafe { AUDIT_REQUESTS = AUDIT_REQUESTS.saturating_add(1) };
         send(&request.to_string(), CTRL);
+    }
+
+    /// 审计请求次数（用于验证重连后是否重新拉取状态）。
+    #[no_mangle]
+    pub extern "C" fn audit_request_count() -> u32 {
+        unsafe { AUDIT_REQUESTS }
     }
 
     /// 设置审计时间窗口（距现在毫秒数；0 = 全部），并立即刷新。
