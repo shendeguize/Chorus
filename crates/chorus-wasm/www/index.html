@@ -10,6 +10,7 @@
   <input id="input" placeholder="发送到会话"><button id="send">发送</button>
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
+<div class="row"><input id="session-filter" placeholder="过滤会话（id / agent / 状态）"></div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
@@ -103,6 +104,14 @@ function openChannel(channel) {
   };
 }
 
+function applySessionFilter() {
+  const filter = (document.getElementById("session-filter")?.value || "").trim().toLowerCase();
+  const rows = document.querySelectorAll("#session-list > div");
+  rows.forEach((row) => {
+    row.style.display = !filter || (row.dataset.filter || "").includes(filter) ? "" : "none";
+  });
+}
+
 const imports = {
   env: {
     js_open: (ptr, len, channel) => {
@@ -163,6 +172,7 @@ window.s7_out = () => {
   if (len === 0) return "";
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), len));
 };
+window.s7_apply_session_filter = () => applySessionFilter();
 window.s7_select = (index) => {
   if (!instance) return false;
   if (instance.exports.select_session(index) !== 1) return false;
@@ -612,6 +622,7 @@ setInterval(() => {
       for (const line of sessionsText.split("\n")) {
         const [id, agent, state] = line.split("|");
         const row = document.createElement("div");
+        row.dataset.filter = `${id} ${agent} ${state}`.toLowerCase();
         row.textContent = `${id} · ${agent} · ${state} `;
         if (state === "interrupted") {
           const button = document.createElement("button");
@@ -629,6 +640,11 @@ setInterval(() => {
   if (code) document.getElementById("pair-status").textContent = "配对短码 SAS=" + code + "（与对端比对后确认）";
   const sealed = window.s7_sealed ? window.s7_sealed() : "";
   const sealedBox = document.getElementById("pair-sealed");
+  const sessionFilter = document.getElementById("session-filter");
+  if (sessionFilter) {
+    sessionFilter.oninput = () => applySessionFilter();
+    applySessionFilter();
+  }
   if (sealed && sealedBox.value !== sealed) sealedBox.value = sealed;
   const vaultStatus = window.s7_vault_status ? window.s7_vault_status() : "";
   document.getElementById("vault-status").textContent = vaultStatus;

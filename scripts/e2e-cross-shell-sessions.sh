@@ -38,6 +38,11 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
+# 额外会话用于过滤验证（多会话场景）
+filter_agent=$(cli create --program sh --arg -c --arg "printf 'filter-me\n'; sleep 60" --agent filter-target --workspace /tmp)
+[ -n "$filter_agent" ] || { echo "创建过滤会话失败"; exit 1; }
+sleep 0.4
+
 # 归一化：id:state（exit=0 / running）
 cli_pairs=$(cli list | awk -F'\t' '{state=$4; if ($1 == "'"$running"'") state="running"; print $1":"state}' | sort)
 [ -n "$cli_pairs" ] || { echo "CLI 会话列表为空"; exit 1; }
@@ -108,4 +113,63 @@ printf '%s' "$wasm_running" | grep -q "^$running|run-agent|running$" \
 printf '%s' "$wasm_exited" | grep -q "^$exited|exit-agent|exit=0$" \
   || { echo "WASM 退出会话行不一致: $wasm_exited"; exit 1; }
 
-echo "e2e-cross-shell-sessions OK: running=$running exit=$exited 状态在 CLI/TUI/Web/WASM 一致"
+# Web 过滤：输入 filter-target 后仅该行可见
+web_filter_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const visible = () => Array.from(document.querySelectorAll('#sessions .session'))
+    .filter((row) => row.style.display !== 'none')
+    .map((row) => row.textContent);
+  if (!(await wait(() => visible().some((text) => text.includes('filter-target'))))) {
+    return 'FAIL filter-initial; ' + JSON.stringify(visible());
+  }
+  const input = document.getElementById('session-filter');
+  input.value = 'filter-target';
+  input.dispatchEvent(new Event('input'));
+  if (!(await wait(() => visible().length > 0 && visible().every((text) => text.includes('filter-target'))))) {
+    return 'FAIL filter-apply; ' + JSON.stringify(visible());
+  }
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  if (!(await wait(() => visible().length >= 2))) return 'FAIL filter-clear; ' + visible().length;
+  return 'step-web-filter';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_filter_script" \
+  "step-web-filter" "!!document.getElementById('session-filter')" \
+  >"$tmp/web-filter.out" 2>"$tmp/web-filter.err" \
+  || { echo "Web 会话过滤失败"; tail -8 "$tmp/web-filter.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/web-filter.out" | tail -1
+
+# WASM 过滤：输入 filter-target 后仅该行可见
+wasm_filter_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const visible = () => Array.from(document.querySelectorAll('#session-list > div'))
+    .filter((row) => row.style.display !== 'none')
+    .map((row) => row.textContent);
+  if (!(await wait(() => visible().some((text) => text.includes('filter-target'))))) {
+    return 'FAIL filter-initial; ' + JSON.stringify(visible());
+  }
+  const input = document.getElementById('session-filter');
+  input.value = 'filter-target';
+  input.dispatchEvent(new Event('input'));
+  window.s7_apply_session_filter();
+  if (!(await wait(() => visible().length > 0 && visible().every((text) => text.includes('filter-target'))))) {
+    return 'FAIL filter-apply; ' + JSON.stringify(visible());
+  }
+  return 'step-wasm-filter';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_filter_script" "step-wasm-filter" "!!window.s7_sessions_text" \
+  >"$tmp/wasm-filter.out" 2>"$tmp/wasm-filter.err" \
+  || { echo "WASM 会话过滤失败"; tail -8 "$tmp/wasm-filter.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/wasm-filter.out" | tail -1
+
+echo "e2e-cross-shell-sessions OK: running=$running exit=$exited 状态一致，Web/WASM 可过滤会话"

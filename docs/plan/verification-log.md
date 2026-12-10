@@ -1684,6 +1684,19 @@
 - 验证连跑 3 次：`diagnostics=9|1|1|/tmp/.../d.sock 在 CLI/TUI/Web/WASM 一致`
 - 结论：诊断包在 CLI/Web/WASM 的结构与关键计数无漂移（TUI 导出文件由 V-152 单独覆盖）
 
+## V-2026-12-10-155 · Web/WASM 会话过滤
+
+- Web：会话区新增过滤输入（id/agent/状态），客户端即时过滤并在信息行显示 `sessions=可见/总数`
+- WASM：页面同样新增过滤输入（按 `id|agent|state` 文本过滤行），`s7_apply_session_filter()` 可编程触发
+- 验证（扩展 `e2e-cross-shell-sessions`）：多会话下输入 `filter-target`
+  - Web：可见行只剩匹配项，清空后恢复
+  - WASM：同样只剩匹配项
+  ```
+  CDP-PASS script result="step-web-filter"
+  CDP-PASS script result="step-wasm-filter"
+  ```
+- 结论：多会话场景下三壳都能快速定位会话（CLI 用 `list | grep`，TUI 用 j/k，Web/WASM 用过滤框）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
