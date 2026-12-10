@@ -140,5 +140,47 @@ node scripts/cdp-drive.mjs script \
   || { echo "WASM 审计过滤失败"; tail -8 "$tmp/audit-wasm-filter.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/audit-wasm-filter.out" | tail -1
 
+# 导出内容一致性：CLI --export / Web auditJsonl / WASM s7_audit_jsonl 的 (source,action,detail) 集合一致
+cli_export="$tmp/cli-audit.jsonl"
+$CLI --socket "$tmp/d.sock" audit --unified --export "$cli_export" >/dev/null
+cli_tuples=$(python3 - "$cli_export" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+pairs = sorted({f"{r.get('source','?')}:{r.get('action','?')}:{r.get('detail','')}" for r in rows})
+print(",".join(pairs))
+PY
+)
+
+web_export_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 200 && (typeof window.auditJsonl !== 'function' || !window.auditJsonl().trim()); i++) {
+    await sleep(200);
+  }
+  const rows = window.auditJsonl().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return [...new Set(rows.map((r) => (r.source || '?') + ':' + (r.action || '?') + ':' + (r.detail || '')))].sort().join(',');
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_export_script" "" \
+  "!!document.getElementById('audit-export')" >"$tmp/web-export.out" 2>"$tmp/web-export.err" \
+  || { echo "Web 审计导出失败"; tail -8 "$tmp/web-export.err"; exit 1; }
+web_tuples=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-export.out" | sed 's/.*result="//;s/"$//')
+
+wasm_export_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 200 && (typeof window.s7_audit_jsonl !== 'function' || !window.s7_audit_jsonl().trim()); i++) {
+    await sleep(200);
+  }
+  const rows = window.s7_audit_jsonl().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return [...new Set(rows.map((r) => (r.source || '?') + ':' + (r.action || '?') + ':' + (r.detail || '')))].sort().join(',');
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_export_script" "" "!!window.s7_audit_jsonl" >"$tmp/wasm-export.out" 2>"$tmp/wasm-export.err" \
+  || { echo "WASM 审计导出失败"; tail -8 "$tmp/wasm-export.err"; exit 1; }
+wasm_tuples=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-export.out" | sed 's/.*result="//;s/"$//')
+
+[ "$web_tuples" = "$cli_tuples" ] || { echo "Web 审计导出内容不一致: ${web_tuples} vs ${cli_tuples}"; exit 1; }
+[ "$wasm_tuples" = "$cli_tuples" ] || { echo "WASM 审计导出内容不一致: ${wasm_tuples} vs ${cli_tuples}"; exit 1; }
+echo "导出内容一致（source:action:detail 集合）"
+
 expected_text=$(printf '%s ' $expected)
-echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目集合一致（${expected_text}），Web/WASM 可按关键字过滤"
+echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目与导出内容一致（${expected_text}），Web/WASM 可按关键字过滤"

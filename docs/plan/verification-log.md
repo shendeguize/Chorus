@@ -1757,6 +1757,20 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：TUI/Web/WASM 审计均支持关键字过滤，与来源/时间窗口可叠加
 
+## V-2026-12-10-161 · 审计导出内容跨壳一致
+
+- 扩展 `e2e-cross-shell-audit`：对比 CLI `audit --unified --export`、Web `window.auditJsonl()`、
+  WASM `s7_audit_jsonl()` 导出的 `(source, action, detail)` 集合
+  ```
+  导出内容一致（source:action:detail 集合）
+  ```
+- 调试：bash 双引号脚本里内嵌 `split("
+")` 的引号会提前终止字符串（JS 收到 `split(n)`），
+  改为单引号 `split('
+')` 后通过
+- 连跑 3 次 + 全量 CI 通过
+- 结论：审计导出在 CLI/Web/WASM 内容一致（TUI 通过 `--audit-filter` 快照单独覆盖）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
