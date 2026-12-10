@@ -1238,6 +1238,14 @@
   ```
 - 结论：TUI（自动 resume）/ Web（点击恢复）/ WASM（自动重连+resume）三壳的 daemon 重启恢复路径均有 E2E
 
+## V-2026-12-10-117 · `resume --last` 便捷恢复
+
+- CLI `resume --last`：从会话列表里自动挑选最近的中断会话并恢复，无需先查 id
+- 验证 `./scripts/e2e-cli-resume-last.sh`：创建会话 → 杀 daemon → 重启 → `resume --last` →
+  新会话 running → 输入 `hello-last` 收到回显；连跑 3 次稳定
+- 说明：daemon 目前不阻止对同一中断会话重复 resume（每次都会新建会话），属已知语义
+- 结论：daemon 重启后的手动恢复路径更顺手（脚本/自动化可直接用 `--last`）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
