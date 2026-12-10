@@ -1178,6 +1178,10 @@ mod wasm_impl {
             chorus_proto::Event::PtyChunk { data, .. } => unsafe {
                 OUTPUT.push_str(&String::from_utf8_lossy(data));
                 EVENT_COUNT += 1;
+                if js_now_ms().saturating_sub(unsafe { RESULTS_REFRESH_AT }) >= 500 {
+                    unsafe { RESULTS_REFRESH_AT = js_now_ms() };
+                    results_refresh();
+                }
             },
             chorus_proto::Event::SessionResized { rows, cols, .. } => {
                 unsafe { SIZE_TEXT = format!("{rows}×{cols}") };
@@ -1200,6 +1204,10 @@ mod wasm_impl {
                 AUDIT_SOURCE.clear();
                 AUDIT_SINCE_AGO_MS = 0;
                 EVENT_COUNT += 1;
+                if js_now_ms().saturating_sub(unsafe { RESULTS_REFRESH_AT }) >= 500 {
+                    unsafe { RESULTS_REFRESH_AT = js_now_ms() };
+                    results_refresh();
+                }
             },
             _ => {}
         }

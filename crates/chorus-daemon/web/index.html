@@ -240,7 +240,11 @@ function openEventStream(id, from) {
   events.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.replay) { output = ""; for (const r of msg.replay) applyEvent(r); render(); }
-    if (msg.type === "event") { applyEvent(msg.record); render(); }
+    if (msg.type === "event") {
+      applyEvent(msg.record);
+      render();
+      if (window.refreshResults) window.refreshResults(false);
+    }
     if (msg.ok === false) log("订阅错误: " + (msg.error || "?"));
   };
   events.onclose = () => { log("订阅连接断开，1s 后重连"); setTimeout(() => { if (session === id) subscribeSession(id); }, 1000); };
@@ -651,7 +655,8 @@ document.getElementById("results-export").onclick = () => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 };
-setInterval(() => { if (window.refreshResults) window.refreshResults(false); }, 1500);
+// 事件驱动为主（onmessage 里触发），这里仅作低频兜底
+setInterval(() => { if (window.refreshResults) window.refreshResults(false); }, 5000);
 </script>
 </body>
 </html>

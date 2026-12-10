@@ -2498,6 +2498,21 @@
   - 全量测试 138 通过
 - 结论：桌面与 TUI 都具备「搜索 + 命中高亮」；桌面还有 n/N 跳转
 
+## V-2026-12-10-218 · 多轮改动后的回归体检 + 成果刷新事件化
+
+- 回归体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=138 e2e=70 用时=362.4s
+  round 2: PASS tests=138 e2e=70 用时=361.5s
+  ci-repeat 结果: 2/2 轮全部通过
+  ```
+  延迟基线复测：`rtt=35→30ms echo=28→13ms stream=10→28ms tui_ready=105→112ms 5MB+压缩=1196→1159ms`
+- 成果刷新事件化（减少空转）：
+  - Web：`events.onmessage` 收到事件时触发成果刷新（内部 1.2s 节流），低频轮询兜底从 1.5s 放宽到 5s
+  - WASM：`PtyChunk` 等事件处理时按 500ms 节流调用 `results_refresh`，页面保底轮询 5s
+- 验证：`e2e-shell-results`、`e2e-events` 均通过（避免再次引入订阅回归）；全量 CI 全绿
+- 结论：连续两轮严格门禁无累积性不稳定；成果面板刷新从纯轮询变为「事件为主、轮询兜底」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
