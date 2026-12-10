@@ -1483,6 +1483,16 @@
 - wasm 产物 239,425 bytes（门禁 260 KB）
 - 结论：监听端点/存储/自检在 TUI/Web/WASM 三壳运维视图齐全
 
+## V-2026-12-10-139 · 跨壳运维视图一致性 E2E
+
+- 新 `./scripts/e2e-cross-shell-ops.sh`：同一 daemon 下核对三源
+  1. **监听端点**：CLI `info.endpoints.socket` / TUI「监听:socket=」/ Web `endpoints-info` / WASM `endpoints_text`
+  2. **存储会话数**：CLI `storage.sessions` / TUI「存储:sessions=N」/ Web / WASM 一致
+  3. **自检 fail 数**：CLI `doctor.checks` 计数 / TUI「自检:fail=N」/ WASM `[fail]` 计数一致
+- 验证连跑 3 次通过：
+  `e2e-cross-shell-ops OK: 端点=… sessions=1 fails=0 在 CLI/TUI/Web/WASM 一致`
+- 结论：运维视图在三壳与 CLI 之间没有口径漂移
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

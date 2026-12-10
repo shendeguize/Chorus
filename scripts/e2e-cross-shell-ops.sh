@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# 跨壳运维视图一致性：同一 daemon 下 CLI/TUI/Web/WASM 的监听端点、存储会话数、自检 fail 数一致。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+cd "$(dirname "$0")/.."
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -x "$CHROME" ] || { echo "e2e-cross-shell-ops SKIP（未安装 Chrome）"; exit 0; }
+command -v node >/dev/null 2>&1 || { echo "e2e-cross-shell-ops SKIP（未安装 node）"; exit 0; }
+[ "$(uname)" = "Darwin" ] || { echo "e2e-cross-shell-ops SKIP（需要 script 伪终端）"; exit 0; }
+
+./crates/chorus-wasm/build.sh >/dev/null
+cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
+CLI=./target/debug/chorus-cli
+
+tmp="$(mktemp -d /tmp/chorus-e2e-xops.XXXXXX)"
+cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 60); do
+  grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && grep -q "READY http://" "$tmp/daemon.log" 2>/dev/null && break
+  sleep 0.1
+done
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+[ -n "$ws_addr" ] && [ -n "$http_addr" ] || { echo "daemon 未就绪"; exit 1; }
+
+cli() { $CLI --socket "$tmp/d.sock" "$@"; }
+cli create --program sh --arg -c --arg "printf 'ops\n'; sleep 60" --agent ops --workspace /tmp >/dev/null
+sleep 0.4
+
+# CLI 基线
+cli_json=$(cli --json info)
+cli --json storage >"$tmp/cli-storage.json"
+cli --json doctor >"$tmp/cli-doctor.json"
+socket_path=$(printf '%s' "$cli_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["endpoints"]["socket"])')
+cli_sessions=$(python3 -c 'import json; print(json.load(open("'"$tmp"'/cli-storage.json"))["sessions"])')
+cli_fails=$(python3 -c 'import json,sys; d=json.load(open("'"$tmp"'/cli-doctor.json")); print(sum(1 for c in d["checks"] if c["status"]=="fail"))')
+[ -n "$socket_path" ] || { echo "CLI 未拿到 socket 端点"; exit 1; }
+
+# TUI 快照
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 250 >"$tmp/tui.txt" 2>&1 || true
+tui_plain=$(tr -d ' ' <"$tmp/tui.txt")
+echo "$tui_plain" | grep -q "监听:socket=${socket_path}" || { echo "TUI 端点不一致"; exit 1; }
+echo "$tui_plain" | grep -q "存储:sessions=${cli_sessions}" || { echo "TUI 存储会话数不一致"; exit 1; }
+echo "$tui_plain" | grep -q "自检:fail=${cli_fails}" || { echo "TUI 自检 fail 数不一致"; exit 1; }
+
+# Web 页面
+read -r -d '' web_script <<'JS' || true
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const endpoints = () => (document.getElementById("endpoints-info")?.textContent || "");
+  const storage = () => (document.getElementById("storage-info")?.textContent || "");
+  for (let i = 0; i < 100 && !endpoints().includes("监听:"); i++) {
+    document.getElementById("status-refresh")?.click();
+    await sleep(200);
+  }
+  if (!(await wait(() => endpoints().includes("socket=")))) return "FAIL endpoints; " + endpoints();
+  if (!(await wait(() => storage().includes("sessions=")))) return "FAIL storage; " + storage();
+  const sockets = (endpoints().match(/socket=(\S+)/) || [])[1] || "";
+  const sessions = (storage().match(/sessions=(\d+)/) || [])[1] || "";
+  return sockets + "|" + sessions;
+})()
+JS
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_script" "" \
+  "!!document.getElementById('endpoints-info')" >"$tmp/web.out" 2>"$tmp/web.err" \
+  || { echo "Web 运维视图失败"; tail -8 "$tmp/web.err"; exit 1; }
+web_result=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web.out" | sed 's/.*result="//;s/"$//')
+web_socket=${web_result%%|*}
+web_sessions=${web_result##*|}
+[ "$web_socket" = "$socket_path" ] || { echo "Web 端点不一致: $web_socket vs $socket_path"; exit 1; }
+[ "$web_sessions" = "$cli_sessions" ] || { echo "Web 会话数不一致: $web_sessions vs $cli_sessions"; exit 1; }
+
+# WASM 页面
+read -r -d '' wasm_script <<'JS' || true
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const endpoints = () => (window.s7_endpoints_text ? window.s7_endpoints_text() : "");
+  const storage = () => (window.s7_storage_text ? window.s7_storage_text() : "");
+  const doctor = () => (window.s7_doctor_text ? window.s7_doctor_text() : "");
+  if (!(await wait(() => endpoints().includes("socket=")))) return "FAIL endpoints; " + endpoints();
+  if (!(await wait(() => storage().includes("sessions=")))) return "FAIL storage; " + storage();
+  if (!(await wait(() => doctor().includes("[fail]") || doctor().includes("[ok]") || doctor().includes("[warn]")))) {
+    return "FAIL doctor; " + doctor();
+  }
+  const sockets = (endpoints().match(/socket=(\S+)/) || [])[1] || "";
+  const sessions = (storage().match(/sessions=(\d+)/) || [])[1] || "";
+  const fails = (doctor().match(/\[fail\]/g) || []).length;
+  return sockets + "|" + sessions + "|" + fails;
+})()
+JS
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_script" "" "!!window.s7_endpoints_text" >"$tmp/wasm.out" 2>"$tmp/wasm.err" \
+  || { echo "WASM 运维视图失败"; tail -8 "$tmp/wasm.err"; exit 1; }
+wasm_result=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm.out" | sed 's/.*result="//;s/"$//')
+IFS='|' read -r wasm_socket wasm_sessions wasm_fails <<<"$wasm_result"
+[ "$wasm_socket" = "$socket_path" ] || { echo "WASM 端点不一致: $wasm_socket vs $socket_path"; exit 1; }
+[ "$wasm_sessions" = "$cli_sessions" ] || { echo "WASM 会话数不一致: $wasm_sessions vs $cli_sessions"; exit 1; }
+[ "$wasm_fails" = "$cli_fails" ] || { echo "WASM 自检 fail 数不一致: $wasm_fails vs $cli_fails"; exit 1; }
+
+echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} 在 CLI/TUI/Web/WASM 一致"
