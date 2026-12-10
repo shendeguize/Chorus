@@ -68,6 +68,12 @@
     <div id="plugin-result" style="color:#0a7"></div>
   </div>
 </div>
+<h4 style="margin:14px 0 6px">终端输出</h4>
+<div class="row" style="margin-bottom:4px">
+  <input id="terminal-search" placeholder="搜索输出（高亮）" style="flex:1">
+  <span id="terminal-hits" style="font-size:11px;color:#666"></span>
+</div>
+<pre id="terminal" style="font-size:11px;background:#0b0e13;color:#d0d0d0;max-height:220px;overflow:auto;padding:6px"></pre>
 <pre id="out">pending</pre>
 <script type="module">
 const params = new URLSearchParams(location.search);
@@ -859,11 +865,59 @@ setInterval(() => {
   document.getElementById("vault-list").textContent = names ? "凭据: " + names.split("\n").join(", ") : "";
   const error = window.s7_error ? window.s7_error() : "";
   document.getElementById("status").textContent = error ? "错误: " + error : "";
+  if (window.renderTerminal) renderTerminal();
   if (authed && count > 0 && events > 0) {
     document.getElementById("out").textContent =
       `WASM sessions=${count} current=${current} events=${events} reconnects=${reconnects} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
   }
 }, 200);
+window.renderTerminal = renderTerminal;
+window.s7_terminal_text = () => (document.getElementById("terminal")?.textContent || "");
+window.s7_terminal_hits = () => document.querySelectorAll("#terminal mark").length;
+function renderTerminal() {
+  const box = document.getElementById("terminal");
+  if (!box) return;
+  const text = window.s7_out ? window.s7_out() : "";
+  const query = (document.getElementById("terminal-search")?.value || "").trim();
+  const hits = document.getElementById("terminal-hits");
+  if (!query) {
+    if (box.dataset.rendered !== text) {
+      box.dataset.rendered = text;
+      box.textContent = text;
+      box.scrollTop = 1e9;
+    }
+    if (hits) hits.textContent = "";
+    return;
+  }
+  const lower = text.toLowerCase();
+  const needle = query.toLowerCase();
+  if (lower.length !== text.length) {
+    box.textContent = text;
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  let offset = 0;
+  let count = 0;
+  while (true) {
+    const position = lower.indexOf(needle, offset);
+    if (position < 0) break;
+    if (position > offset) fragment.appendChild(document.createTextNode(text.slice(offset, position)));
+    const mark = document.createElement("mark");
+    mark.style.background = "#ffe58f";
+    mark.textContent = text.slice(position, position + needle.length);
+    fragment.appendChild(mark);
+    count += 1;
+    offset = position + needle.length;
+  }
+  if (offset < text.length) fragment.appendChild(document.createTextNode(text.slice(offset)));
+  box.textContent = "";
+  box.appendChild(fragment);
+  if (hits) hits.textContent = count + " 处命中";
+}
+document.getElementById("terminal-search")?.addEventListener("input", () => {
+  document.getElementById("terminal").dataset.rendered = "";
+  renderTerminal();
+});
 window.addEventListener("resize", () => window.s7_sync_size());
 </script>
 </body>

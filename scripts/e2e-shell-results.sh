@@ -55,10 +55,21 @@ wasm_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = () => (window.s7_results_text ? window.s7_results_text() : '');
   for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
+  // 终端视图：中文输出 + 搜索高亮
+  const terminal = () => (window.s7_terminal_text ? window.s7_terminal_text() : '');
+  for (let i = 0; i < 60 && !terminal().includes('测试通过'); i++) await sleep(200);
+  if (!terminal().includes('测试通过')) return 'FAIL wasm-terminal:' + terminal().slice(0, 60);
+  const search = document.getElementById('terminal-search');
+  search.value = '测试通过';
+  search.dispatchEvent(new Event('input'));
+  await sleep(400);
+  const marks = window.s7_terminal_hits ? window.s7_terminal_hits() : 0;
+  const hits = document.getElementById('terminal-hits')?.textContent || '';
+  if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
   const markdown = window.s7_results_markdown ? window.s7_results_markdown() : '';
   const exported = markdown.includes('# Chorus 会话成果') && markdown.includes('✅ 测试通过');
   return text().includes('测试通过') && exported
-    ? 'ok:' + text().replace(/\n/g, ' | ')
+    ? 'ok:' + text().replace(/\n/g, ' | ') + ' · terminal_marks=' + marks
     : 'FAIL:' + text() + ' markdown=' + markdown.length;
 })()"
 node scripts/cdp-drive.mjs script \

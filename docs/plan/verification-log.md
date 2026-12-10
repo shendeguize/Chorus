@@ -2544,6 +2544,19 @@
 - 截图：`docs/assets/web-shell.png` 由浏览器 E2E 重新生成
 - 结论：Web 壳中文输出可用，且具备与桌面/TUI 一致的内容搜索高亮
 
+## V-2026-12-10-221 · WASM 终端视图补齐
+
+- WASM 壳此前只有一个状态行（无真实输出区）。新增「终端输出」视图：
+  - 200ms 刷新 `s7_out()` 屏幕文本（UTF-8 增量解码已在 wasm 侧完成）
+  - 输出区搜索：输入框实时 `<mark>` 高亮 + 「N 处命中」，DOM 节点拼接避免注入
+  - 暴露 `s7_terminal_text` / `s7_terminal_hits` 供 E2E 断言
+- 验证（扩展 `e2e-shell-results` WASM 段）：
+  ```
+  wasm-results-ok: … · terminal_marks=1
+  ```
+  断言终端含中文「测试通过」、搜索后 mark 数 ≥1 且提示命中数
+- 结论：WASM 壳现在也有可读终端输出与搜索，与桌面/TUI/Web 对齐
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
