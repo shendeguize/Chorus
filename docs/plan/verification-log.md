@@ -1771,6 +1771,19 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：审计导出在 CLI/Web/WASM 内容一致（TUI 通过 `--audit-filter` 快照单独覆盖）
 
+## V-2026-12-10-162 · TUI 插件面板关键字过滤
+
+- 插件面板新增过滤（`/` 进入、回车保留、Esc 清除），标题显示 `插件 · 过滤: xxx（可见/总数）`；
+  无匹配显示「（无匹配插件）」；上下键与 `r` 运行按可见列表工作
+- 快照新增 `--plugin-filter <text>`
+- 验证：
+  - 单测 `plugin_filter_narrows_visible_rows`（可见项、选中项、commit/clear）
+  - 扩展 `e2e-tui-plugins`：`--plugin-filter good` 保留 good.net；`zzz` 显示「无匹配插件」且不显示插件
+  ```
+  e2e-tui-plugins OK: 插件面板列出 good.net [wasm] ready，并支持关键字过滤
+  ```
+- 结论：插件面板与审计/会话面板一样支持过滤（三壳一致：Web/WASM 插件区后续可对齐）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

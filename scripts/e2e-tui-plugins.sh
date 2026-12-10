@@ -44,4 +44,17 @@ for needle in "good.net" "wasm" "ready" "插件"; do
   grep -q "$needle" "$tmp/tui.compact.txt" || { echo "插件面板缺少 $needle"; head -8 "$tmp/tui.txt"; exit 1; }
 done
 
-echo "e2e-tui-plugins OK: 插件面板列出 good.net [wasm] ready"
+# 插件面板过滤：匹配项保留，非匹配显示「无匹配插件」
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --plugins --wait-ms 300 \
+  --plugin-filter good >"$tmp/tui-filtered.txt" 2>&1 || true
+filtered=$(tr -d ' ' <"$tmp/tui-filtered.txt")
+echo "$filtered" | grep -q "过滤:good" || { echo "插件过滤未生效（无表头）"; head -8 "$tmp/tui-filtered.txt"; exit 1; }
+echo "$filtered" | grep -q "good.net" || { echo "过滤后缺少匹配插件"; exit 1; }
+
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --plugins --wait-ms 300 \
+  --plugin-filter zzz >"$tmp/tui-nomatch.txt" 2>&1 || true
+nomatch=$(tr -d ' ' <"$tmp/tui-nomatch.txt")
+echo "$nomatch" | grep -q "无匹配插件" || { echo "无匹配时应提示"; head -8 "$tmp/tui-nomatch.txt"; exit 1; }
+if echo "$nomatch" | grep -q "good.net"; then echo "过滤无匹配时仍显示插件"; exit 1; fi
+
+echo "e2e-tui-plugins OK: 插件面板列出 good.net [wasm] ready，并支持关键字过滤"

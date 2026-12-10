@@ -99,6 +99,10 @@ pub struct PluginPanel {
     pub selected: usize,
     /// 运行结果/提示。
     pub message: String,
+    /// 关键字过滤（id / kind / status，空表示不过滤）。
+    pub filter: String,
+    /// 是否处于过滤输入模式。
+    pub filter_mode: bool,
 }
 
 /// 同步/轮换面板状态。
@@ -605,6 +609,8 @@ impl App {
             entries,
             selected: 0,
             message,
+            filter: String::new(),
+            filter_mode: false,
         });
     }
 
@@ -613,22 +619,93 @@ impl App {
         self.plugins = None;
     }
 
+    /// 按过滤串筛出可见插件（id/kind/status，大小写不敏感）。
+    pub fn visible_plugins(&self) -> Vec<&PluginRow> {
+        let Some(panel) = &self.plugins else {
+            return Vec::new();
+        };
+        if panel.filter.is_empty() {
+            return panel.entries.iter().collect();
+        }
+        let needle = panel.filter.to_lowercase();
+        panel
+            .entries
+            .iter()
+            .filter(|row| {
+                format!("{} {} {}", row.id, row.kind, row.status)
+                    .to_lowercase()
+                    .contains(&needle)
+            })
+            .collect()
+    }
+
+    /// 插件面板内进入关键字过滤。
+    pub fn begin_plugin_filter(&mut self) {
+        if let Some(panel) = &mut self.plugins {
+            panel.filter_mode = true;
+            self.status = "过滤插件：输入关键字后回车（Esc 清除）".into();
+        }
+    }
+
+    /// 追加插件过滤字符。
+    pub fn push_plugin_filter_char(&mut self, ch: char) {
+        if let Some(panel) = &mut self.plugins {
+            panel.filter.push(ch);
+            panel.selected = 0;
+        }
+    }
+
+    /// 删除插件过滤字符。
+    pub fn pop_plugin_filter_char(&mut self) {
+        if let Some(panel) = &mut self.plugins {
+            panel.filter.pop();
+            panel.selected = 0;
+        }
+    }
+
+    /// 结束插件过滤输入（保留过滤串）。
+    pub fn commit_plugin_filter(&mut self) {
+        if let Some(panel) = &mut self.plugins {
+            panel.filter_mode = false;
+            self.status = if panel.filter.is_empty() {
+                "已清除插件过滤".into()
+            } else {
+                format!("插件过滤: {}", panel.filter)
+            };
+        }
+    }
+
+    /// 清除插件过滤并退出输入模式。
+    pub fn clear_plugin_filter(&mut self) {
+        if let Some(panel) = &mut self.plugins {
+            panel.filter.clear();
+            panel.filter_mode = false;
+            panel.selected = 0;
+        }
+        self.status = "已清除插件过滤".into();
+    }
+
     /// 插件选择移动（delta 为 ±1，越界截断）。
     pub fn plugins_move(&mut self, delta: isize) {
+        let visible = self.visible_plugins().len();
+        if visible == 0 {
+            return;
+        }
         if let Some(panel) = &mut self.plugins {
-            if panel.entries.is_empty() {
-                return;
-            }
             let next = panel.selected as isize + delta;
-            panel.selected = next.clamp(0, panel.entries.len() as isize - 1) as usize;
+            panel.selected = next.clamp(0, visible as isize - 1) as usize;
         }
     }
 
     /// 选中插件的 id。
     pub fn selected_plugin(&self) -> Option<String> {
-        self.plugins
-            .as_ref()
-            .and_then(|panel| panel.entries.get(panel.selected))
+        self.visible_plugins()
+            .get(
+                self.plugins
+                    .as_ref()
+                    .map(|panel| panel.selected)
+                    .unwrap_or(0),
+            )
             .map(|row| row.id.clone())
     }
 
@@ -929,8 +1006,19 @@ impl App {
                 .block(Block::default().borders(Borders::ALL).title("同步状态"))
                 .wrap(Wrap { trim: false })
         } else if let Some(panel) = &self.plugins {
+            let visible = self.visible_plugins();
+            let title = if panel.filter.is_empty() {
+                "插件".to_string()
+            } else {
+                format!(
+                    "插件 · 过滤: {}（{}/{}）",
+                    panel.filter,
+                    visible.len(),
+                    panel.entries.len()
+                )
+            };
             let mut lines = Vec::new();
-            for (index, row) in panel.entries.iter().enumerate() {
+            for (index, row) in visible.iter().enumerate() {
                 let marker = if index == panel.selected { "▶" } else { " " };
                 lines.push(Line::from(format!(
                     "{marker} {}  [{}]  {}",
@@ -938,12 +1026,16 @@ impl App {
                 )));
             }
             if lines.is_empty() {
-                lines.push(Line::from("（没有可用插件）"));
+                lines.push(Line::from(if panel.entries.is_empty() {
+                    "（没有可用插件）"
+                } else {
+                    "（无匹配插件）"
+                }));
             }
             lines.push(Line::from(String::new()));
             lines.push(Line::from(panel.message.clone()));
             Paragraph::new(Text::from(lines))
-                .block(Block::default().borders(Borders::ALL).title("插件"))
+                .block(Block::default().borders(Borders::ALL).title(title))
                 .wrap(Wrap { trim: false })
         } else if let Some(panel) = &self.pairing {
             let mut lines = vec![
@@ -1466,6 +1558,34 @@ mod tests {
         assert!(joined.contains("123456"), "应显示 SAS:\n{joined}");
         assert!(joined.contains("P1") || joined.contains("p1"));
         assert!(joined.replace(' ', "").contains("设备配对"));
+    }
+
+    #[test]
+    fn plugin_filter_narrows_visible_rows() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![], 0);
+        app.open_plugins(vec![
+            PluginRow {
+                id: "net.plugin".into(),
+                kind: "wasm".into(),
+                status: "ready".into(),
+            },
+            PluginRow {
+                id: "fs.plugin".into(),
+                kind: "native".into(),
+                status: "error".into(),
+            },
+        ]);
+        assert_eq!(app.visible_plugins().len(), 2);
+        app.begin_plugin_filter();
+        for ch in "native".chars() {
+            app.push_plugin_filter_char(ch);
+        }
+        assert_eq!(app.visible_plugins().len(), 1);
+        assert_eq!(app.selected_plugin().as_deref(), Some("fs.plugin"));
+        app.commit_plugin_filter();
+        assert!(!app.plugins.as_ref().unwrap().filter_mode);
+        app.clear_plugin_filter();
+        assert_eq!(app.visible_plugins().len(), 2);
     }
 
     #[test]
