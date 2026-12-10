@@ -1075,6 +1075,16 @@
 - wasm 产物 235,434 bytes（门禁 260 KB）
 - 结论：统一安全审计在 TUI/Web/WASM 三壳齐备
 
+## V-2026-12-10-103 · 凭据操作审计并入统一时间线
+
+- daemon `Secrets` 新增 `<data>/vault-audit.log`（JSONL），记录 `set/export/import/pair-initiate/pair-confirm`，
+  只记名称/条数/对端前缀等**非敏感**信息；文件超过 512 KiB 时裁剪为最近一半
+- 统一审计合并该来源（source=`vault`），CLI `audit --unified` 可见
+- 新增 CLI `export --to <pubkey>`（经 daemon 导出，便于审计；原离线 `vault-export --dir` 保留）
+- 验证 `./scripts/e2e-credential-audit.sh`：`vault-set` → `export` → `pair-init` → `vault-rotate` 后，
+  审计含 `vault set/export/pair-initiate/rotate`，且**不含任何明文凭据值**（审计文件与数据目录均检查）
+- 结论：凭据生命周期操作可审计，敏感值不落审计
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
