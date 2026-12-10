@@ -102,7 +102,9 @@ impl Secrets {
         self.vault
             .lock()
             .map_err(|_| SecretsError::Rng)?
-            .set(name, value)
+            .set(name, value)?;
+        self.append_vault_audit("set", name);
+        Ok(())
     }
 
     /// 读取凭据。
@@ -121,7 +123,12 @@ impl Secrets {
     pub fn export_to(&self, recipient: &str) -> Result<String, SecretsError> {
         let vault = self.vault.lock().map_err(|_| SecretsError::Rng)?;
         let payload = serde_json::to_vec(vault.entries())?;
-        chorus_secrets::seal_to(recipient, &payload)
+        let sealed = chorus_secrets::seal_to(recipient, &payload)?;
+        self.append_vault_audit(
+            "export",
+            &format!("to={}", &recipient[..recipient.len().min(12)]),
+        );
+        Ok(sealed)
     }
 
     /// 导入其它设备的密文，返回导入条数。
@@ -130,6 +137,7 @@ impl Secrets {
         let value: serde_json::Value = serde_json::from_slice(&plain)?;
         let (report, count) = self.merge_value(value)?;
         let _ = report;
+        self.append_vault_audit("import", &format!("count={count}"));
         Ok(count)
     }
 
@@ -346,11 +354,13 @@ impl Secrets {
             .lock()
             .map_err(|_| SecretsError::Rng)?
             .insert(id, pending.clone());
+        self.append_vault_audit("pair-initiate", &peer[..peer.len().min(12)]);
         Ok(pending)
     }
 
     /// 确认配对：返回发给对端的密文（需用户核对短码后再调用）。
     pub fn pair_confirm(&self, id: &str) -> Result<String, SecretsError> {
+        // 审计在成功返回前写入（见函数末尾）
         let mut pairings = self.pairings.lock().map_err(|_| SecretsError::Rng)?;
         let pending = pairings
             .get_mut(id)
@@ -374,6 +384,9 @@ impl Secrets {
         let sealed = chorus_secrets::seal_to(&pending.peer, &plain)?;
         pending.confirmed = true;
         pending.sealed_for_peer = Some(sealed.clone());
+        let peer = pending.peer[..pending.peer.len().min(12)].to_string();
+        drop(pairings);
+        self.append_vault_audit("pair-confirm", &peer);
         Ok(sealed)
     }
 
@@ -514,6 +527,49 @@ impl Secrets {
     }
 
     /// 轮换本地主密钥（返回新版本）；同时递增密钥 epoch 并触发一次即时同步。
+    fn vault_audit_path(&self) -> std::path::PathBuf {
+        self.dir.join("vault-audit.log")
+    }
+
+    /// 记录一条凭据操作审计（不含敏感值；超过 512 KiB 时只保留最近一半）。
+    fn append_vault_audit(&self, action: &str, detail: &str) {
+        use std::io::Write;
+        let ts_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let line =
+            serde_json::json!({"ts_ms": ts_ms, "action": action, "detail": detail}).to_string();
+        let path = self.vault_audit_path();
+        if let Ok(meta) = std::fs::metadata(&path)
+            && meta.len() > 512 * 1024
+            && let Ok(raw) = std::fs::read_to_string(&path)
+        {
+            let lines: Vec<&str> = raw.lines().collect();
+            let keep = lines.len() / 2;
+            let keep: Vec<&str> = lines[lines.len().saturating_sub(keep)..].to_vec();
+            let _ = std::fs::write(&path, keep.join("\n") + "\n");
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+
+    /// 凭据操作审计历史。
+    pub fn vault_audit_history(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.vault_audit_path())
+            .map(|raw| {
+                raw.lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// 主密钥轮换历史（rotation.log 的 JSON 行）。
     pub fn rotation_history(&self) -> Vec<serde_json::Value> {
         std::fs::read_to_string(self.dir.join("rotation.log"))

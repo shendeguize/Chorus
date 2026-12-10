@@ -667,6 +667,14 @@ pub(crate) fn execute(
                     }));
                 }
             }
+            for record in secrets.vault_audit_history() {
+                unified.push(json!({
+                    "ts_ms": record.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
+                    "source": "vault",
+                    "action": record.get("action").and_then(Value::as_str).unwrap_or("op"),
+                    "detail": record.get("detail").and_then(Value::as_str).unwrap_or(""),
+                }));
+            }
             for record in secrets.rotation_history() {
                 unified.push(json!({
                     "ts_ms": record.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
