@@ -160,6 +160,26 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
+fn sync_storage_text(client: &mut DaemonClient) -> String {
+    let storage = client.storage().unwrap_or_default();
+    let mut text = storage_text(&storage);
+    if let Ok(doctor) = client.doctor() {
+        let checks = doctor["checks"].as_array().cloned().unwrap_or_default();
+        let count = |status: &str| {
+            checks
+                .iter()
+                .filter(|check| check["status"].as_str() == Some(status))
+                .count()
+        };
+        text.push_str(&format!(
+            " · 自检: fail={} warn={}",
+            count("fail"),
+            count("warn")
+        ));
+    }
+    text
+}
+
 fn peer_lines(peers: &[serde_json::Value]) -> Vec<String> {
     peers
         .iter()
@@ -259,11 +279,10 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 if sync_panel {
                     let status = client.vault_status().unwrap_or_default();
                     let peers = client.peers_detailed().unwrap_or_default();
-                    let storage = client.storage().unwrap_or_default();
                     app.open_sync(
                         sync_status_text(&status),
                         peer_lines(&peers),
-                        storage_text(&storage),
+                        sync_storage_text(&mut client),
                     );
                 }
                 if audit_panel {
@@ -319,11 +338,10 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         if sync_panel {
             let status = client.vault_status().unwrap_or_default();
             let peers = client.peers_detailed().unwrap_or_default();
-            let storage = client.storage().unwrap_or_default();
             app.open_sync(
                 sync_status_text(&status),
                 peer_lines(&peers),
-                storage_text(&storage),
+                sync_storage_text(&mut client),
             );
         }
         if audit_panel {
@@ -739,14 +757,11 @@ fn run_interactive(
                             app.status = "已关闭同步面板".into();
                         } else {
                             match (client.vault_status(), client.peers_detailed()) {
-                                (Ok(status), Ok(peers)) => {
-                                    let storage = client.storage().unwrap_or_default();
-                                    app.open_sync(
-                                        sync_status_text(&status),
-                                        peer_lines(&peers),
-                                        storage_text(&storage),
-                                    )
-                                }
+                                (Ok(status), Ok(peers)) => app.open_sync(
+                                    sync_status_text(&status),
+                                    peer_lines(&peers),
+                                    sync_storage_text(client),
+                                ),
                                 (Err(err), _) | (_, Err(err)) => app.open_sync(
                                     format!("读取同步状态失败: {err}"),
                                     Vec::new(),
