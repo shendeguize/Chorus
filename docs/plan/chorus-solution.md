@@ -174,7 +174,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 审批策略：工作区白名单自动通过（落盘 `approval-policy.json`，保留 request 审计）；
   CLI `policy allow/deny`、TUI `o` 面板、Web/WASM 列表管理；变更留审计（`approval-policy.log`），
   TUI/Web 展示最近变更；`audit --unified` 合并策略/轮换/插件为统一时间线，
-  TUI `u` 面板 / Web「安全审计」区展示
+  TUI `u` 面板 / Web「安全审计」区 / WASM 审计区展示
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 三壳 resize：TUI（终端尺寸）、Web（输出区域）、WASM（窗口）自动同步远端 PTY，并展示 SessionResized 尺寸

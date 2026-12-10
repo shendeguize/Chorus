@@ -76,6 +76,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-audit-unified.sh
   echo "==> e2e: unified audit ui"
   ./scripts/e2e-audit-ui.sh
+  echo "==> e2e: wasm unified audit"
+  ./scripts/e2e-wasm-audit.sh
   echo "==> e2e: tui snapshot recovery"
   ./scripts/e2e-tui-recovery.sh
   echo "==> e2e: web shell"

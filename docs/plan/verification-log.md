@@ -1063,6 +1063,18 @@
   ```
 - 结论：统一审计可在 TUI/Web 直接查看（WASM 后续对齐）
 
+## V-2026-12-10-102 · WASM 壳统一审计视图
+
+- wasm：解析 `unified` 审计条目 → 文本（每行 `source action detail`），导出
+  `audit_refresh / audit_text_*`；页面展示并用「刷新审计」按钮手动刷新，策略变更后自动刷新
+- 验证 `./scripts/e2e-wasm-audit.sh`：policy allow + vault rotate 后页面可见两类条目，
+  页面添加策略后审计自动出现新记录
+  ```
+  CDP-PASS script result="step-audit-visible,step-refresh"
+  ```
+- wasm 产物 235,434 bytes（门禁 260 KB）
+- 结论：统一安全审计在 TUI/Web/WASM 三壳齐备
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
