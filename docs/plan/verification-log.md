@@ -1161,6 +1161,19 @@
   epoch ms 生效；`--since 5x` 报错
 - 结论：审计可按时间窗口检索（配合来源过滤/导出使用）
 
+## V-2026-12-10-111 · 审计时间窗口的 TUI/Web 交互
+
+- TUI 审计面板：`t` 循环窗口（全部 → 1h → 24h → 7d），面板显示「窗口: X」，`r`/`f` 按当前窗口请求
+- Web 审计区：新增时间窗口下拉（全部/最近 1 小时/24 小时/7 天），刷新请求携带 `since_ms`
+- 验证：
+  - TUI 单测 `audit_panel_cycles_time_window`（循环、提示文案、since 计算）
+  - `./scripts/e2e-audit-window.sh` 扩展：TUI 快照显示「窗口:全部」；Web 选 1h 后请求的
+    `since_ms` 落在 now-1h±10s 内、条目仍可见、复位为 0
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-window"
+  ```
+- 结论：时间窗口在 CLI/TUI/Web 三处可用（WASM 后续对齐）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
