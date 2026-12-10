@@ -276,6 +276,13 @@ impl DaemonClient {
         Ok(reply["entries"].as_array().cloned().unwrap_or_default())
     }
 
+    /// 统一安全审计（策略/密钥轮换/插件，按时间倒序）。
+    pub fn audit_unified(&mut self, limit: usize) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"audit","limit":limit}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["unified"].as_array().cloned().unwrap_or_default())
+    }
+
     /// 会话快照（元信息 + 最近输出，用于压缩后的 UI 恢复）。
     pub fn snapshot(&mut self, session: &str, tail_bytes: usize) -> std::io::Result<Value> {
         let reply =

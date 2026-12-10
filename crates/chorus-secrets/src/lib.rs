@@ -271,6 +271,17 @@ impl Vault {
         Ok(self.version)
     }
 
+    /// 主密钥轮换历史（rotation.log 的 JSON 行）。
+    pub fn rotation_history(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.dir.join("rotation.log"))
+            .map(|raw| {
+                raw.lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn save(&mut self) -> Result<(), SecretsError> {
         self.version = self.version.saturating_add(1);
         let file = VaultFile {

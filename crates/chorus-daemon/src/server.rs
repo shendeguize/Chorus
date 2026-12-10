@@ -641,7 +641,48 @@ pub(crate) fn execute(
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
         "audit" => {
             let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            Outcome::Reply(json!({"ok": true, "entries": plugins.audit(limit)}))
+            let entries = plugins.audit(limit);
+            let mut unified: Vec<Value> = Vec::new();
+            for record in &entries {
+                let action = record
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .or_else(|| record.get("kind").and_then(Value::as_str))
+                    .unwrap_or("plugin");
+                let plugin = record.get("id").and_then(Value::as_str).unwrap_or("?");
+                unified.push(json!({
+                    "ts_ms": record.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
+                    "source": "plugin",
+                    "action": action,
+                    "detail": plugin,
+                }));
+            }
+            for line in manager.approval_policy_history() {
+                if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                    unified.push(json!({
+                        "ts_ms": value.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
+                        "source": "policy",
+                        "action": value.get("action").and_then(Value::as_str).unwrap_or("change"),
+                        "detail": value.get("workspace").and_then(Value::as_str).unwrap_or(""),
+                    }));
+                }
+            }
+            for record in secrets.rotation_history() {
+                unified.push(json!({
+                    "ts_ms": record.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
+                    "source": "vault",
+                    "action": "rotate",
+                    "detail": format!("version={}", record.get("version").and_then(Value::as_u64).unwrap_or(0)),
+                }));
+            }
+            unified.sort_by(|a, b| {
+                b.get("ts_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .cmp(&a.get("ts_ms").and_then(Value::as_u64).unwrap_or(0))
+            });
+            unified.truncate(limit);
+            Outcome::Reply(json!({"ok": true, "entries": entries, "unified": unified}))
         }
         "plugin-run" => {
             let id = request.get("id").and_then(Value::as_str).unwrap_or("");

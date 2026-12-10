@@ -377,6 +377,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         }
+        "audit" if cmd_args.iter().any(|arg| arg == "--unified") => {
+            let limit = flag(cmd_args, "--limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(50);
+            for entry in client.audit_unified(limit)? {
+                let ts = entry["ts_ms"].as_u64().unwrap_or(0);
+                outln!(
+                    "{ts}\t{}\t{}\t{}",
+                    entry["source"].as_str().unwrap_or("?"),
+                    entry["action"].as_str().unwrap_or("?"),
+                    entry["detail"].as_str().unwrap_or(""),
+                );
+            }
+        }
         "audit" => {
             let limit = flag(cmd_args, "--limit")
                 .and_then(|v| v.parse::<usize>().ok())
@@ -535,6 +549,7 @@ fn print_help() {
          events <id>                  回放事件类型\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
          policy-audit                 策略变更历史\n  \
+         audit [--unified]            审计（--unified 合并策略/轮换/插件）\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \
