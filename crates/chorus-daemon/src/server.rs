@@ -714,6 +714,34 @@ pub(crate) fn execute(
                 Outcome::Reply(reply) => reply,
                 Outcome::Stream { reply, .. } => reply,
             };
+            // 与 list 命令同口径：包含 daemon 重启后发现的中断会话
+            let mut session_summaries: Vec<Value> = manager
+                .list()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| {
+                    json!({
+                        "id": s.id,
+                        "agent": s.agent,
+                        "workspace": s.workspace,
+                        "pid": s.pid,
+                        "exit_code": s.exit_code,
+                        "interrupted": s.interrupted,
+                    })
+                })
+                .collect();
+            if let Ok(interrupted) = manager.interrupted() {
+                session_summaries.extend(interrupted.into_iter().map(|s| {
+                    json!({
+                        "id": s.id,
+                        "agent": s.agent,
+                        "workspace": s.workspace,
+                        "pid": s.pid,
+                        "exit_code": s.exit_code,
+                        "interrupted": s.interrupted,
+                    })
+                }));
+            }
             Outcome::Reply(json!({
                 "ok": true,
                 "generated_ms": server_now_ms(),
@@ -725,19 +753,7 @@ pub(crate) fn execute(
                     .unwrap_or_else(|_| json!({})),
                 "doctor": doctor_report(manager, plugins, secrets),
                 "storage": storage,
-                "sessions": manager
-                    .list()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|s| json!({
-                        "id": s.id,
-                        "agent": s.agent,
-                        "workspace": s.workspace,
-                        "pid": s.pid,
-                        "exit_code": s.exit_code,
-                        "interrupted": s.interrupted,
-                    }))
-                    .collect::<Vec<_>>(),
+                "session_summaries": session_summaries,
                 "audit": audit,
             }))
         }

@@ -1611,6 +1611,29 @@
   ```
 - 结论：排障时一条命令即可收集完整上下文（不包含保险库明文等敏感值）
 
+## V-2026-12-10-150 · 诊断包接入 Web / WASM
+
+- Web：自检区新增「下载诊断包」按钮 → `diagnostics` 回复存到 `window.diagnosticsJson` 并触发
+  Blob 下载（`chorus-diagnostics-<ts>.json`），状态行显示字节数
+- WASM：导出 `diagnostics_refresh / diagnostics_text_*`，运维区用 `<pre>` 展示诊断包 JSON；
+  「重新自检」同时刷新 doctor 与诊断包
+- 验证（扩展 `e2e-doctor`）：
+  ```
+  CDP-PASS script result="step-web-diagnostics"
+  CDP-PASS script result="step-wasm-diagnostics"
+  ```
+  Web 校验 `diagnosticsJson` 含 doctor/storage/endpoints、状态行出现「诊断包已生成」；
+  WASM 校验文本含 doctor 与 storage。wasm 241,774 bytes（<260 KB）
+- **过程中发现两个真实问题**：
+  1. doctor E2E 的 daemon 未带 `--static-dir`，WASM 页面 404 导致「页面未就绪」
+  2. 诊断包回复里用了 `sessions` 键，与 WASM 列表回复同名字段冲突 → 重连后诊断包把会话列表覆盖成
+     「仅 live、缺 interrupted」，`e2e-wasm-reconnect` 报 `FAIL no-interrupted`（空文本）
+     → 诊断包字段改名 `session_summaries`（客户端/Web/E2E 同步），避免再被前端当作列表回复
+- 过程问题：doctor E2E 的 daemon 未带 `--static-dir`，WASM 页面 404 导致「页面未就绪」
+  → 补上参数后通过（同时给 `cdp-drive.mjs` 增加 env 级调试开关 `CDP_LOG_EVENTS`/`CDP_RELOAD_ONCE`）
+- 验证：修复后 `e2e-wasm-reconnect` 重新通过（`step-reconnected, step-interrupted-visible, step-state-refresh, step-resumed, step-echo`）
+- 结论：诊断包在 CLI / Web / WASM 三处可获取，且不与既有回复字段冲突
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -49,6 +49,7 @@ mod wasm_impl {
     static mut STORAGE_TEXT: String = String::new();
     static mut DOCTOR_TEXT: String = String::new();
     static mut ENDPOINTS_TEXT: String = String::new();
+    static mut DIAGNOSTICS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
     static mut AUDIT_SINCE_AGO_MS: u64 = 0;
@@ -98,6 +99,7 @@ mod wasm_impl {
             STORAGE_TEXT.clear();
             DOCTOR_TEXT.clear();
             ENDPOINTS_TEXT.clear();
+            DIAGNOSTICS_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
             AUDIT_SINCE_AGO_MS = 0;
@@ -541,6 +543,23 @@ mod wasm_impl {
         unsafe { DOCTOR_TEXT.len() }
     }
 
+    /// 拉取诊断包。
+    #[no_mangle]
+    pub extern "C" fn diagnostics_refresh() {
+        send("{\"cmd\":\"diagnostics\"}", CTRL);
+    }
+
+    /// 诊断包文本（JSON）。
+    #[no_mangle]
+    pub extern "C" fn diagnostics_text_ptr() -> *const u8 {
+        unsafe { DIAGNOSTICS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn diagnostics_text_len() -> usize {
+        unsafe { DIAGNOSTICS_TEXT.len() }
+    }
+
     /// 查找监听端点（info）。
     #[no_mangle]
     pub extern "C" fn info_refresh() {
@@ -809,6 +828,11 @@ mod wasm_impl {
                 );
                 unsafe { STORAGE_TEXT = text };
             }
+            if value.get("doctor").is_some() && value.get("storage").is_some() {
+                let text = serde_json::to_string_pretty(&value)
+                    .unwrap_or_else(|_| "diagnostics: (序列化失败)".to_string());
+                unsafe { DIAGNOSTICS_TEXT = text };
+            }
             if let Some(endpoints) = value.get("endpoints") {
                 let mut parts = Vec::new();
                 for key in ["socket", "tcp", "http", "ws"] {
@@ -1012,6 +1036,7 @@ mod wasm_impl {
                 STORAGE_TEXT.clear();
                 DOCTOR_TEXT.clear();
                 ENDPOINTS_TEXT.clear();
+                DIAGNOSTICS_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();
                 AUDIT_SINCE_AGO_MS = 0;

@@ -76,6 +76,9 @@ let nextId = 1;
 const pending = new Map();
 ws.onmessage = (event) => {
   const msg = JSON.parse(event.data);
+  if (process.env.CDP_LOG_EVENTS && (msg.method === "Runtime.exceptionThrown" || msg.method === "Runtime.consoleAPICalled")) {
+    console.error("CDP-EVENT:", JSON.stringify(msg.params).slice(0, 600));
+  }
   if (msg.id && pending.has(msg.id)) {
     const { resolve, reject } = pending.get(msg.id);
     pending.delete(msg.id);
@@ -114,6 +117,10 @@ async function waitFor(expression, timeoutMs = 15000) {
 
 await send("Runtime.enable");
 await send("Page.enable");
+if (process.env.CDP_RELOAD_ONCE) {
+  await send("Page.navigate", { url: pageUrl });
+  await sleep(1500);
+}
 
 if (mode === "pairing") {
 const peerPubkey = arg2;

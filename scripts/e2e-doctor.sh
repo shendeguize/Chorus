@@ -18,11 +18,12 @@ cleanup() {
 trap cleanup EXIT
 
 ./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
-  --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 60); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
 grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
 http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 
 cli() { $CLI --socket "$tmp/d.sock" "$@"; }
 
@@ -76,7 +77,7 @@ import json, sys
 
 path, socket_path = sys.argv[1], sys.argv[2]
 data = json.load(open(path, encoding="utf-8"))
-for key in ["doctor", "storage", "sessions", "audit", "endpoints", "version", "proto", "generated_ms"]:
+for key in ["doctor", "storage", "session_summaries", "audit", "endpoints", "version", "proto", "generated_ms"]:
     assert key in data, f"诊断包缺少 {key}"
 assert data["endpoints"]["socket"] == socket_path, "诊断包 socket 路径不一致"
 assert isinstance(data["doctor"]["checks"], list) and data["doctor"]["checks"], "诊断包缺少 doctor 检查项"
@@ -85,6 +86,49 @@ assert isinstance(data["audit"].get("entries"), list), "诊断包缺少审计条
 assert data["version"] and data["proto"] >= 1, "诊断包版本信息异常"
 print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}")
 PY
+
+# Web/WASM 诊断包展示
+if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && command -v node >/dev/null 2>&1; then
+  web_diag_script="(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = async (fn, limit = 150) => {
+      for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+      return false;
+    };
+    for (let i = 0; i < 60 && !window.diagnosticsJson; i++) {
+      document.getElementById('diag-download').click();
+      await sleep(200);
+    }
+    if (!(await wait(() => (window.diagnosticsJson || '').includes('\"doctor\"')))) return 'FAIL web-diag';
+    const parsed = JSON.parse(window.diagnosticsJson);
+    if (!parsed.doctor || !parsed.storage || !parsed.endpoints) return 'FAIL web-diag-keys';
+    const status = document.getElementById('diag-status')?.textContent || '';
+    if (!status.includes('诊断包已生成')) return 'FAIL web-diag-status; ' + status;
+    return 'step-web-diagnostics';
+  })()"
+  node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_diag_script" \
+    "step-web-diagnostics" \
+    "!!document.getElementById('diag-download')" \
+    >"$tmp/cdp-diag.out" 2>"$tmp/cdp-diag.err" || { echo "Web 诊断包失败"; tail -8 "$tmp/cdp-diag.err"; exit 1; }
+  grep -o "CDP-PASS.*" "$tmp/cdp-diag.out" | tail -1
+
+  wasm_diag_script="(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = async (fn, limit = 150) => {
+      for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+      return false;
+    };
+    const text = () => (window.s7_diagnostics_text ? window.s7_diagnostics_text() : '');
+    if (!(await wait(() => text().includes('\"doctor\"')))) return 'FAIL wasm-diag; ' + text().slice(0, 80);
+    if (!(await wait(() => text().includes('\"storage\"')))) return 'FAIL wasm-diag-storage';
+    return 'step-wasm-diagnostics';
+  })()"
+  node scripts/cdp-drive.mjs script \
+    "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+    "$wasm_diag_script" "step-wasm-diagnostics" "!!window.s7_diagnostics_text" \
+    >"$tmp/cdp-diag-wasm.out" 2>"$tmp/cdp-diag-wasm.err" || { echo "WASM 诊断包失败"; tail -8 "$tmp/cdp-diag-wasm.err"; exit 1; }
+  grep -o "CDP-PASS.*" "$tmp/cdp-diag-wasm.out" | tail -1
+fi
 
 # 会话日志健康：损坏帧应告警，移除后恢复 ok
 printf '%s\n' "$out" | grep -q "\[ok\] session_logs" || { echo "缺少 session_logs ok 检查: $out"; exit 1; }
@@ -129,4 +173,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、诊断包完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"

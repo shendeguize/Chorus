@@ -61,7 +61,11 @@
   <div id="storage-info" style="font-size:11px;color:#666;margin-top:4px"></div>
   <div id="endpoints-info" style="font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
-  <div class="row"><button id="doctor-refresh">运行 doctor</button></div>
+  <div class="row">
+    <button id="doctor-refresh">运行 doctor</button>
+    <button id="diag-download">下载诊断包</button>
+  </div>
+  <div id="diag-status" style="font-size:11px;color:#666"></div>
   <div id="doctor-list" style="font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">审批自动通过</h4>
   <div id="policy-list" style="font-size:12px;color:#444"></div>
@@ -225,6 +229,20 @@ function connect() {
       });
       $("endpoints-info").textContent = parts.length ? "监听: " + parts.join(" ") : "";
     }
+    if (msg.doctor && msg.storage && msg.session_summaries && msg.audit) {
+      const json = JSON.stringify(msg, null, 2);
+      window.diagnosticsJson = json;
+      const blob = new Blob([json], {type: "application/json"});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "chorus-diagnostics-" + Date.now() + ".json";
+      link.click();
+      URL.revokeObjectURL(url);
+      const status = $("diag-status");
+      status.textContent = "诊断包已生成（" + json.length + " bytes）";
+      status.dataset.rendered = "1";
+    }
     if (msg.checks && Array.isArray(msg.checks)) {
       const box = $("doctor-list");
       box.innerHTML = "";
@@ -377,6 +395,7 @@ window.auditWindowSinceMs = () => {
   return ago > 0 ? Date.now() - ago : 0;
 };
 $("doctor-refresh").onclick = () => send({cmd: "doctor"});
+$("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   const since = window.auditWindowSinceMs();

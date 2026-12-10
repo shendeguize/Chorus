@@ -18,6 +18,7 @@
 <div id="endpoints" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<pre id="diagnostics" style="font-size:10px;color:#555;max-height:140px;overflow:auto;background:#f7f7f7;padding:4px"></pre>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -264,6 +265,8 @@ window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
+window.s7_diagnostics_text = () => read(instance.exports.diagnostics_text_ptr(), instance.exports.diagnostics_text_len());
+window.s7_diagnostics_refresh = () => { instance.exports.diagnostics_refresh(); return true; };
 window.s7_info_refresh = () => { instance.exports.info_refresh(); return true; };
 window.s7_storage_text = () => read(instance.exports.storage_text_ptr(), instance.exports.storage_text_len());
 window.s7_storage_refresh = () => { instance.exports.storage_refresh(); return true; };
@@ -445,6 +448,7 @@ setInterval(() => {
   if (instance.exports.authenticated() === 1 && !opsRequested) {
     opsRequested = true;
     window.s7_info_refresh();
+    window.s7_diagnostics_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
   }
@@ -460,6 +464,12 @@ setInterval(() => {
     storageBox.dataset.rendered = storageText;
     storageBox.textContent = storageText || "存储: （未加载）";
   }
+  const diagnosticsText = window.s7_diagnostics_text ? window.s7_diagnostics_text() : "";
+  const diagnosticsBox = document.getElementById("diagnostics");
+  if (diagnosticsBox.dataset.rendered !== diagnosticsText) {
+    diagnosticsBox.dataset.rendered = diagnosticsText;
+    diagnosticsBox.textContent = diagnosticsText || "诊断包: （未加载）";
+  }
   const doctorText = window.s7_doctor_text ? window.s7_doctor_text() : "";
   const doctorBox = document.getElementById("doctor");
   if (doctorBox.dataset.rendered !== doctorText) {
@@ -473,7 +483,10 @@ setInterval(() => {
     const refresh = document.createElement("button");
     refresh.textContent = "重新自检";
     refresh.style.fontSize = "11px";
-    refresh.onclick = () => window.s7_doctor_refresh();
+    refresh.onclick = () => {
+      window.s7_doctor_refresh();
+      window.s7_diagnostics_refresh();
+    };
     doctorBox.appendChild(refresh);
     const storageRefresh = document.createElement("button");
     storageRefresh.textContent = "刷新存储";
