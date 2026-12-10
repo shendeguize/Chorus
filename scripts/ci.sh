@@ -142,6 +142,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cross-shell.sh
   echo "==> e2e: cross-shell interrupted resume"
   ./scripts/e2e-cross-shell-resume.sh
+  echo "==> e2e: cross-shell daemon reconnect"
+  ./scripts/e2e-cross-shell-reconnect.sh
   echo "==> e2e: cross-shell audit consistency"
   ./scripts/e2e-cross-shell-audit.sh
   echo "==> e2e: formal wasm client"
