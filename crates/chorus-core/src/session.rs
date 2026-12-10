@@ -45,6 +45,21 @@ struct SessionMeta {
     cols: u16,
 }
 
+/// 会话日志存储统计。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StorageStats {
+    /// 会话日志文件数。
+    pub sessions: usize,
+    /// 会话日志总字节数。
+    pub total_bytes: u64,
+    /// 运行中会话数。
+    pub live: usize,
+    /// 可恢复（中断）会话数。
+    pub interrupted: usize,
+    /// 已退出会话数。
+    pub exited: usize,
+}
+
 /// 会话摘要（供 `list` 与上层 API 使用）。
 #[derive(Debug, Clone)]
 pub struct SessionInfo {
@@ -346,6 +361,31 @@ impl SessionManager {
                 }
             }
         }
+    }
+
+    /// 会话日志存储统计（用于 `storage` 命令与容量告警）。
+    pub fn storage_stats(&self) -> Result<StorageStats, CoreError> {
+        let mut stats = StorageStats::default();
+        let interrupted = self.interrupted.lock().map_err(|_| CoreError::Poisoned)?;
+        for id in self.log.session_ids() {
+            stats.sessions += 1;
+            if let Ok(meta) = std::fs::metadata(self.log.dir().join(format!("{id}.log"))) {
+                stats.total_bytes += meta.len();
+            }
+            let running = self
+                .get(&id)
+                .ok()
+                .and_then(|session| session.exit.lock().ok().map(|exit| exit.is_none()))
+                .unwrap_or(false);
+            if running {
+                stats.live += 1;
+            } else if interrupted.contains_key(&id) {
+                stats.interrupted += 1;
+            } else {
+                stats.exited += 1;
+            }
+        }
+        Ok(stats)
     }
 
     /// 清理已退出会话的日志/元数据，保留最近 `keep` 个（不触碰运行中与可恢复会话）。

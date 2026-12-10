@@ -12,4 +12,4 @@ pub mod log;
 pub mod session;
 
 pub use log::{EventLog, LogError};
-pub use session::{CoreError, SessionInfo, SessionManager};
+pub use session::{CoreError, SessionInfo, SessionManager, StorageStats};

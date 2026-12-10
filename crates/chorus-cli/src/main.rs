@@ -203,6 +203,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let sealed = client.vault_export(&to)?;
             outln!("{sealed}");
         }
+        "storage" => {
+            let value = client.storage()?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                outln!("sessions={}", value["sessions"].as_u64().unwrap_or(0));
+                outln!(
+                    "session_bytes={}",
+                    value["session_bytes"].as_u64().unwrap_or(0)
+                );
+                outln!("live={}", value["live"].as_u64().unwrap_or(0));
+                outln!("interrupted={}", value["interrupted"].as_u64().unwrap_or(0));
+                outln!("exited={}", value["exited"].as_u64().unwrap_or(0));
+                outln!("data_bytes={}", value["data_bytes"].as_u64().unwrap_or(0));
+            }
+        }
         "prune" => {
             let keep = flag(cmd_args, "--keep")
                 .and_then(|value| value.parse::<usize>().ok())
@@ -616,6 +632,7 @@ fn print_help() {
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
+         storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
          policy-audit                 策略变更历史\n  \

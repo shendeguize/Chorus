@@ -393,6 +393,13 @@ impl DaemonClient {
             .collect())
     }
 
+    /// 存储统计（会话日志与数据目录）。
+    pub fn storage(&mut self) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"storage"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply)
+    }
+
     /// 清理已退出会话日志，保留最近 `keep` 个。
     pub fn prune_sessions(&mut self, keep: usize) -> std::io::Result<usize> {
         let reply = self.call(json!({"cmd":"prune","keep":keep}))?;

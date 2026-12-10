@@ -431,6 +431,42 @@ pub(crate) fn execute(
                 },
             })
         }
+        "storage" => {
+            let dir_size = |path: &std::path::Path| -> u64 {
+                let mut total = 0u64;
+                let mut stack = vec![path.to_path_buf()];
+                while let Some(current) = stack.pop() {
+                    let Ok(entries) = std::fs::read_dir(&current) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let meta = match entry.metadata() {
+                            Ok(meta) => meta,
+                            Err(_) => continue,
+                        };
+                        if meta.is_dir() {
+                            stack.push(entry.path());
+                        } else {
+                            total += meta.len();
+                        }
+                    }
+                }
+                total
+            };
+            let root = manager.log().dir().parent().unwrap_or(manager.log().dir());
+            Outcome::Reply(match manager.storage_stats() {
+                Ok(stats) => json!({
+                    "ok": true,
+                    "sessions": stats.sessions,
+                    "session_bytes": stats.total_bytes,
+                    "live": stats.live,
+                    "interrupted": stats.interrupted,
+                    "exited": stats.exited,
+                    "data_bytes": dir_size(root),
+                }),
+                Err(err) => error_json(&err),
+            })
+        }
         "prune" => {
             let keep = request.get("keep").and_then(Value::as_u64).unwrap_or(100) as usize;
             Outcome::Reply(match manager.prune_exited_sessions(keep) {
