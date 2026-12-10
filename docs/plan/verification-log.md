@@ -1119,6 +1119,16 @@
   ```
 - 结论：审计筛选在 CLI/TUI/Web 三处可用
 
+## V-2026-12-10-107 · WASM 审计来源筛选
+
+- wasm：新增 `AUDIT_SOURCE` 状态与 `audit_set_source(ptr,len)`（空串=全部），`audit_refresh` 按来源请求
+- 页面：审计区新增来源下拉框（全部/policy/vault/plugin），切换即刷新
+- 验证：`./scripts/e2e-wasm-audit.sh` 扩展为
+  `step-audit-visible,step-refresh,step-filter`——切 policy 后只显示 policy、切 vault 后只显示 vault、
+  切回全部两者都显示（CDP 真实选择）
+- wasm 产物 236,199 bytes（门禁 260 KB）
+- 结论：审计筛选在 CLI/TUI/Web/WASM 四处可用
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
