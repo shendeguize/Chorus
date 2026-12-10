@@ -1000,6 +1000,20 @@
   ```
 - 结论：审批策略管理在 TUI/Web/WASM 三壳齐备
 
+## V-2026-12-10-97 · wasm 体积优化（binaryen wasm-opt）
+
+- 背景：WASM 功能增长到 284,966 bytes，距 300 KB 门禁仅 ~15 KB
+- 尝试：profile 组合（`opt-level=z/s`、LTO fat/thin、codegen-units）——`z + fat LTO` 已是最优，无改进空间
+- 采用：本机安装 binaryen，`build.sh` 在存在 `wasm-opt` 时追加 `-Oz --enable-bulk-memory --strip-debug --strip-producers`
+  （不存在时自动跳过，保留原始产物，构建仍可复现）
+- 结果：**284,966 → 234,676 bytes（-17.6%）**，门禁 300 KB 下余量 65 KB
+- 验证优化后的 wasm 行为不变：5 个 WASM E2E 全过
+  ```
+  e2e-wasm-client OK: wasm_size=234676（会话/输入/切换/重连/新建/错误/配对/凭据/插件/同步均通过）
+  e2e-wasm-resume / e2e-wasm-policy / e2e-wasm-approval / e2e-wasm-resize 均 OK
+  ```
+- 另加：构建产物达到阈值 95% 时输出警告
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
