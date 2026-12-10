@@ -17,6 +17,23 @@ cargo build -p chorus-wasm --release --target wasm32-unknown-unknown --quiet \
   --config 'profile.release.strip="symbols"'
 
 cp target/wasm32-unknown-unknown/release/chorus_wasm.wasm "$OUT"
+raw=$(wc -c <"$OUT" | tr -d ' ')
+
+# 可选：binaryen wasm-opt 进一步压缩（-Oz 通常再省 15%~20%）
+if command -v wasm-opt >/dev/null 2>&1; then
+  if wasm-opt -Oz --enable-bulk-memory --strip-debug --strip-producers "$OUT" -o "$OUT.opt" 2>/dev/null; then
+    mv "$OUT.opt" "$OUT"
+  else
+    rm -f "$OUT.opt"
+    echo "build-wasm: wasm-opt 失败，保留未优化产物"
+  fi
+else
+  echo "build-wasm: 未安装 wasm-opt（binaryen），跳过二次优化"
+fi
+
 size=$(wc -c <"$OUT" | tr -d ' ')
+if [ "$size" -ge $((LIMIT * 95 / 100)) ]; then
+  echo "build-wasm: 警告 ${size} 已达阈值 ${LIMIT} 的 95%，请考虑体积优化"
+fi
 [ "$size" -lt "$LIMIT" ] || { echo "wasm 体积 ${size} 超过阈值 ${LIMIT}"; exit 1; }
-echo "build-wasm OK: $OUT (${size} bytes, limit ${LIMIT})"
+echo "build-wasm OK: $OUT (raw=${raw} final=${size} bytes, limit ${LIMIT})"
