@@ -31,6 +31,29 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 
 见 [验证日志](docs/plan/verification-log.md)。
 
+## 运维快速上手
+
+```bash
+# 1) 一条命令看健康（10 项检查；CLI 另含 IPC 延迟与协议匹配）
+./target/debug/chorus-cli --socket /tmp/chorus.sock doctor
+
+# 2) 收集诊断包（CLI/TUI 按 x/Web 下载按钮/WASM 运维区都能取）
+./target/debug/chorus-cli --socket /tmp/chorus.sock diagnostics --to chorus-diagnostics.json
+
+# 3) 查看实际生效配置（含默认值、合法性与「需重启生效」标注）
+./target/debug/chorus-cli --socket /tmp/chorus.sock config
+```
+
+常见现象对照：
+
+| 现象 | 先看 | 常见原因 |
+| --- | --- | --- |
+| 连不上 daemon | `doctor` 的 `server`/`data_dir_writable` | socket 路径过长、目录不可写、权限非 0600 |
+| 会话没起来/没退出 | `diagnostics.event_tails` | 卡在 `AgentSpawned`（spawn 失败）或长时间 `PtyChunk`（等待输入） |
+| 界面提示协议不兼容 | `doctor` 的 `proto_match` | daemon 与 CLI/页面/WASM 版本不一致，需升级一端 |
+| 磁盘将满 | `doctor` 的 `disk_space` + `storage` | 设 `CHORUS_DISK_MIN_FREE_MB` 或 `prune --keep` 清理旧退出会话 |
+| 改了配置不生效 | `config` 的 `restart_required` | 配置在启动时读取，改完需重启 daemon |
+
 ## 架构
 
 ```

@@ -2043,6 +2043,14 @@
 - 验证：`./scripts/check-docs.sh` → ADR 范围末位 0023、决策数 23 均与实际一致
 - 结论：测试策略本身成为可引用的决策，新增跨壳能力有既定做法
 
+## V-2026-12-10-186 · README 运维快速上手
+
+- README 新增「运维快速上手」：doctor / diagnostics / config 三条命令 + 常见现象对照表
+  （连不上、会话卡住、协议不兼容、磁盘将满、配置不生效）
+- ADR-0023 补「实现进展」：五类跨壳 E2E 与对应 V-编号
+- 验证：`./scripts/check-docs.sh` 通过（README 数字与事实一致）
+- 结论：新用户/排障者不需要先读方案全文即可完成首轮定位
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
