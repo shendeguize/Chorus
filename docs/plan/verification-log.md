@@ -2121,6 +2121,16 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：Web/WASM 两壳都有启动性能基线（V-191 + 本条）
 
+## V-2026-12-10-193 · 壳层加载指标趋势记录
+
+- `e2e-cross-shell-ops` 采集 Web（`webLoadMs/webConnectMs`）与 WASM（`wasmLoadMs/wasmInstantiateMs`），
+  当 `SHELL_LATENCY_HISTORY` 指向 JSONL 时追加一行并打印「上次→本次」对比；
+  `ci.sh` 默认写 `target/shell-latency-history.jsonl`
+- 实测：`web_load_ms=16→15 web_connect_ms=15→15 wasm_load_ms=203→203 wasm_instantiate_ms=1→1`
+  （WASM 首次认证 ~200ms 主要等 WS 握手+hello，实例化仅 1ms）
+- 验证：连续两次运行各写 1 行，趋势打印正常；全量 CI 通过
+- 结论：Web/WASM 启动性能可与 rtt/echo/stream/5MB 压缩并列做跨轮趋势对比（V-132 同机制）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

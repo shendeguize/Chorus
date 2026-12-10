@@ -174,7 +174,8 @@ if [ "$with_e2e" = 1 ]; then
   echo "==> e2e: cross-shell audit consistency"
   ./scripts/e2e-cross-shell-audit.sh
   echo "==> e2e: cross-shell ops consistency"
-  ./scripts/e2e-cross-shell-ops.sh
+  SHELL_LATENCY_HISTORY="${SHELL_LATENCY_HISTORY:-target/shell-latency-history.jsonl}" \
+    ./scripts/e2e-cross-shell-ops.sh
   echo "==> e2e: cross-shell sessions consistency"
   ./scripts/e2e-cross-shell-sessions.sh
   echo "==> e2e: cross-shell events consistency"

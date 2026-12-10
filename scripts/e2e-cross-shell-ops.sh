@@ -389,12 +389,66 @@ web_load_script="(async () => {
   const text = document.getElementById('web-load')?.textContent || '';
   if (!text.includes('网页加载:')) return 'FAIL no-text; ' + text;
   if (window.webLoadMs > 5000) return 'FAIL too-slow ' + window.webLoadMs;
-  return 'step-web-load-metrics';
+  return 'step-web-load-metrics|' + window.webLoadMs + '|' + window.webConnectMs;
 })()"
 node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_load_script" "" \
   "!!document.getElementById('web-load')" >"$tmp/web-load.out" 2>"$tmp/web-load.err" \
   || { echo "Web 加载指标失败"; tail -8 "$tmp/web-load.err"; exit 1; }
-grep -o "CDP-PASS.*" "$tmp/web-load.out" | tail -1
+web_load_result=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-load.out" | sed 's/.*result="//;s/"$//')
+web_load_ms=${web_load_result##*|}
+web_load_ms=${web_load_ms%%|*}
+web_load_ms=${web_load_result#*|}
+web_load_ms=${web_load_ms%%|*}
+web_connect_ms=${web_load_result##*|}
+case "$web_load_result" in
+  step-web-load-metrics*) ;;
+  *) echo "Web 加载指标异常: ${web_load_result}"; exit 1 ;;
+esac
+
+wasm_load_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => typeof window.wasmLoadMs === 'number' && window.wasmLoadMs > 0))) {
+    return 'FAIL no-wasm-load';
+  }
+  return 'step-wasm-load-metrics|' + window.wasmLoadMs + '|' + (window.wasmInstantiateMs ?? -1);
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_load_script" "" "!!window.s7_endpoints_text" >"$tmp/wasm-load.out" 2>"$tmp/wasm-load.err" \
+  || { echo "WASM 加载指标失败"; tail -8 "$tmp/wasm-load.err"; exit 1; }
+wasm_load_result=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-load.out" | sed 's/.*result="//;s/"$//')
+case "$wasm_load_result" in
+  step-wasm-load-metrics*) ;;
+  *) echo "WASM 加载指标异常: ${wasm_load_result}"; exit 1 ;;
+esac
+wasm_load_ms=${wasm_load_result#*|}
+wasm_load_ms=${wasm_load_ms%%|*}
+wasm_instantiate_ms=${wasm_load_result##*|}
+
+# 加载指标趋势（SHELL_LATENCY_HISTORY 指向 JSONL 时追加并对比）
+if [ -n "${SHELL_LATENCY_HISTORY:-}" ]; then
+  mkdir -p "$(dirname "$SHELL_LATENCY_HISTORY")"
+  entry=$(printf '{"ts_ms":%s,"web_load_ms":%s,"web_connect_ms":%s,"wasm_load_ms":%s,"wasm_instantiate_ms":%s}' \
+    "$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')" \
+    "$web_load_ms" "$web_connect_ms" "$wasm_load_ms" "$wasm_instantiate_ms")
+  if [ -s "$SHELL_LATENCY_HISTORY" ]; then
+    prev=$(tail -1 "$SHELL_LATENCY_HISTORY")
+    printf '%s\n' "$entry" >>"$SHELL_LATENCY_HISTORY"
+    python3 - "$prev" "$entry" <<'PY'
+import json, sys
+prev, cur = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+fields = ["web_load_ms", "web_connect_ms", "wasm_load_ms", "wasm_instantiate_ms"]
+print("shell 加载趋势（上次→本次）: " + " ".join(f"{f}={prev.get(f, 0)}→{cur.get(f, 0)}" for f in fields))
+PY
+  else
+    printf '%s\n' "$entry" >>"$SHELL_LATENCY_HISTORY"
+    echo "shell 加载趋势: 首次记录写入 $SHELL_LATENCY_HISTORY"
+  fi
+fi
 
 # TUI 配置明细：--sync-config 快照应含 value/default/valid 表格
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 --sync-config \
