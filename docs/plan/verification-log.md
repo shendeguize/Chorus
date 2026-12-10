@@ -1213,6 +1213,18 @@
   旧版脚本用 FIFO 作为 TUI stdin 会 `Failed to initialize input reader`，必须用 `script` 伪终端
 - 结论：TUI 在 daemon 重启后无需退出，自动重连并恢复会话
 
+## V-2026-12-10-115 · Web 断线重连 E2E
+
+- 新 `./scripts/e2e-web-reconnect.sh`：页面加载 → 外部杀 daemon（保持断开 2.5s）→ 重启 →
+  - 页面自动重连（同一端口，保证注入的 WS_URL 仍有效）
+  - 会话列表出现 `interrupted` 行
+  - 点击 interrupted 行 → resume → 出现 running 行 → 点击订阅 → 输入 `hi-web` 收到回显
+  ```
+  CDP-PASS script result="step-reconnected,step-resumed,step-echo"
+  ```
+- 关键点：daemon 重启必须复用原端口（`--http/--ws` 用首次解析出的地址），否则页面无法重连
+- 结论：Web 壳断线恢复路径经过真实验证（与 TUI 的自动 resume 不同，Web 采用「点击恢复」交互）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
