@@ -270,8 +270,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             outln!("ok");
         }
         "resume" => {
-            let session = cmd_args.first().ok_or("resume 需要 <session-id>")?;
-            let new_id = client.resume(session)?;
+            let arg = cmd_args
+                .first()
+                .ok_or("resume 需要 <session-id> 或 --last")?;
+            let session = if arg == "--last" {
+                client
+                    .list()?
+                    .into_iter()
+                    .rev()
+                    .find(|row| row.interrupted)
+                    .map(|row| row.id)
+                    .ok_or("没有可恢复的中断会话")?
+            } else {
+                arg.clone()
+            };
+            let new_id = client.resume(&session)?;
             outln!("{new_id}");
         }
         "create" => {
@@ -593,7 +606,7 @@ fn print_help() {
          list                         列出会话\n  \
          create --program p [--arg x] [--agent a] [--workspace w]\n  \
          send <session> <data>        写入输入（可含 \\n）\n  \
-         resume <id>                  恢复中断会话\n  \
+         resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
