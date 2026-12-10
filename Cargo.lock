@@ -973,6 +973,7 @@ name = "chorus-desktop"
 version = "0.1.0"
 dependencies = [
  "chorus-client",
+ "chorus-proto",
  "chorus-term",
  "gpui",
  "serde_json",
