@@ -2093,6 +2093,14 @@
   - 修复了 CJK 紧邻变量导致的 `round?: unbound variable`
 - 结论：稳定性体检从「手工跑三次再记录」变成一条命令，失败现场自动保留
 
+## V-2026-12-10-190 · 事件时延统计（p50/p95）与 ci-repeat 文档化
+
+- `event_delivery_latency_is_bounded` 增加 p50/p95 统计与断言（p95 <100ms），
+  实测 `avg=0ms p50=0ms p95=0ms worst=449µs`
+- README 运维快速上手补第 4 条：`./scripts/ci-repeat.sh 3 --strict-latency`（重复 CI 体检）
+- 验证：该用例通过；`check-docs` 通过
+- 结论：微秒级事件路径有分位数守护，稳定性体检入口在 README 可发现
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -42,6 +42,9 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 
 # 3) 查看实际生效配置（含默认值、合法性与「需重启生效」标注）
 ./target/debug/chorus-cli --socket /tmp/chorus.sock config
+
+# 4) 稳定性体检：重复跑 CI 并汇总每轮结果（失败自动保留日志）
+./scripts/ci-repeat.sh 3 --strict-latency
 ```
 
 常见现象对照：

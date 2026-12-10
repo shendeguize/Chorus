@@ -134,13 +134,21 @@ fn event_delivery_latency_is_bounded() {
         samples.push(started.elapsed());
     }
 
-    let avg = samples.iter().map(Duration::as_millis).sum::<u128>() / samples.len() as u128;
-    println!("event delivery avg={avg}ms samples={samples:?}");
+    let mut sorted: Vec<u128> = samples.iter().map(Duration::as_millis).collect();
+    sorted.sort_unstable();
+    let avg = sorted.iter().sum::<u128>() / sorted.len() as u128;
+    let p50 = sorted[sorted.len() / 2];
+    let p95_index = ((sorted.len() as f64) * 0.95).ceil() as usize;
+    let p95 = sorted[(p95_index.saturating_sub(1)).min(sorted.len() - 1)];
     let worst = samples.iter().max().copied().unwrap_or_default();
+    println!(
+        "event delivery avg={avg}ms p50={p50}ms p95={p95}ms worst={worst:?} samples={samples:?}"
+    );
     assert!(
         worst < Duration::from_millis(250),
-        "事件回显时延应 <250ms，最差 {worst:?}（avg={avg}ms）"
+        "事件回显时延应 <250ms，最差 {worst:?}（avg={avg}ms p95={p95}ms）"
     );
+    assert!(p95 < 100, "p95 应 <100ms，实际 {p95}ms");
 
     client.kill(&id).expect("kill");
     drop(daemon);
