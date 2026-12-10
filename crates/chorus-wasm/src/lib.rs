@@ -45,6 +45,7 @@ mod wasm_impl {
     static mut APPROVAL_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
     static mut POLICY_TEXT: String = String::new();
+    static mut AUDIT_TEXT: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -87,6 +88,7 @@ mod wasm_impl {
             SIZE_TEXT.clear();
             APPROVAL_TEXT.clear();
             POLICY_TEXT.clear();
+            AUDIT_TEXT.clear();
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -437,6 +439,23 @@ mod wasm_impl {
         unsafe { POLICY_TEXT.len() }
     }
 
+    /// 刷新统一安全审计。
+    #[no_mangle]
+    pub extern "C" fn audit_refresh() {
+        send("{\"cmd\":\"audit\",\"limit\":20}", CTRL);
+    }
+
+    /// 统一审计文本（每行 `source action detail`）。
+    #[no_mangle]
+    pub extern "C" fn audit_text_ptr() -> *const u8 {
+        unsafe { AUDIT_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn audit_text_len() -> usize {
+        unsafe { AUDIT_TEXT.len() }
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
@@ -685,6 +704,21 @@ mod wasm_impl {
             }
         }
         if channel == CTRL {
+            if let Some(unified) = value.get("unified").and_then(Value::as_array) {
+                let joined = unified
+                    .iter()
+                    .map(|entry| {
+                        format!(
+                            "{} {} {}",
+                            entry.get("source").and_then(Value::as_str).unwrap_or("?"),
+                            entry.get("action").and_then(Value::as_str).unwrap_or("?"),
+                            entry.get("detail").and_then(Value::as_str).unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { AUDIT_TEXT = joined };
+            }
             if let Some(policy) = value.get("policy").and_then(Value::as_array) {
                 let joined = policy
                     .iter()
@@ -818,6 +852,7 @@ mod wasm_impl {
             chorus_proto::Event::ApprovalResolved { .. } => unsafe {
                 APPROVAL_TEXT.clear();
                 POLICY_TEXT.clear();
+                AUDIT_TEXT.clear();
                 EVENT_COUNT += 1;
             },
             _ => {}
