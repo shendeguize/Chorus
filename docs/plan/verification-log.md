@@ -1097,6 +1097,15 @@
   - 回归：plugin-trust（轮转 .1）、credential/policy/unified audit 全部通过
 - 结论：审计文件大小有统一上限，查询接口不受裁剪影响
 
+## V-2026-12-10-105 · 审计来源筛选与导出
+
+- daemon `audit` 支持 `source` 过滤（policy/vault/plugin）；client 新增
+  `audit_unified_filtered(limit, source)`
+- CLI：`audit --unified --source <s>` 只看某来源；`--export <file>` 导出 JSONL（每行一个审计条目）
+- 验证 `./scripts/e2e-audit-filter.sh`：policy/vault 各自过滤精确无混入；
+  `--export` 生成文件非空且每行含 `source` 字段
+- 结论：审计可按来源排查，也可导出给外部归档/分析
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
