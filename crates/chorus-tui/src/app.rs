@@ -149,6 +149,10 @@ pub struct App {
     pub input_mode: bool,
     /// 是否需要用户注意（检测到 agent 的信任/登录提示）。
     pub needs_attention: bool,
+    /// 会话过滤串（空表示不过滤）。
+    pub session_filter: String,
+    /// 是否处于过滤输入模式（`/` 进入）。
+    pub filter_mode: bool,
     /// 待审批的会话 id（收到 ApprovalRequested 后设置，y/n 处理）。
     pub pending_approval: Option<String>,
     /// 输入缓冲。
@@ -184,6 +188,8 @@ impl App {
             status: "q 退出 · i 输入 · x 诊断包 · Ctrl+B 原始按键 · n 演示 · c Claude · o 审批策略"
                 .into(),
             input_mode: false,
+            session_filter: String::new(),
+            filter_mode: false,
             needs_attention: false,
             pending_approval: None,
             input: String::new(),
@@ -676,6 +682,60 @@ impl App {
     }
 
     /// 渲染一帧。
+    /// 按当前过滤串筛出可见会话（id / agent / 状态，大小写不敏感）。
+    pub fn visible_sessions(&self) -> Vec<&SessionRow> {
+        if self.session_filter.is_empty() {
+            return self.sessions.iter().collect();
+        }
+        let needle = self.session_filter.to_lowercase();
+        self.sessions
+            .iter()
+            .filter(|row| {
+                let state = match row.exit_code {
+                    Some(code) => format!("exit={code}"),
+                    None if row.interrupted => "interrupted".to_string(),
+                    None => "running".to_string(),
+                };
+                format!("{} {} {state}", row.id, row.agent)
+                    .to_lowercase()
+                    .contains(&needle)
+            })
+            .collect()
+    }
+
+    /// 进入过滤输入模式。
+    pub fn begin_filter(&mut self) {
+        self.filter_mode = true;
+        self.status = "过滤会话：输入关键字后回车（Esc 清除）".into();
+    }
+
+    /// 追加过滤字符。
+    pub fn push_filter_char(&mut self, ch: char) {
+        self.session_filter.push(ch);
+    }
+
+    /// 删除过滤字符。
+    pub fn pop_filter_char(&mut self) {
+        self.session_filter.pop();
+    }
+
+    /// 结束过滤输入（保留过滤串）。
+    pub fn commit_filter(&mut self) {
+        self.filter_mode = false;
+        self.status = if self.session_filter.is_empty() {
+            "已清除会话过滤".into()
+        } else {
+            format!("过滤: {}", self.session_filter)
+        };
+    }
+
+    /// 清除过滤并退出输入模式。
+    pub fn clear_filter(&mut self) {
+        self.session_filter.clear();
+        self.filter_mode = false;
+        self.status = "已清除会话过滤".into();
+    }
+
     pub fn render(&self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -689,7 +749,17 @@ impl App {
         let header = Line::from(vec![
             " Chorus ".bold(),
             format!("· {} ", self.socket).into(),
-            format!("· {} sessions ", self.sessions.len()).into(),
+            if self.session_filter.is_empty() {
+                format!("· {} sessions ", self.sessions.len()).into()
+            } else {
+                format!(
+                    "· {}/{} sessions · 过滤: {} ",
+                    self.visible_sessions().len(),
+                    self.sessions.len(),
+                    self.session_filter
+                )
+                .into()
+            },
         ]);
         frame.render_widget(
             Paragraph::new(header).style(Style::default().bg(Color::DarkGray)),
@@ -702,8 +772,8 @@ impl App {
             .split(chunks[1]);
 
         let items: Vec<ListItem> = self
-            .sessions
-            .iter()
+            .visible_sessions()
+            .into_iter()
             .map(|s| {
                 let state = match s.exit_code {
                     Some(code) => format!("exit={code}"),
@@ -1315,6 +1385,25 @@ mod tests {
         assert!(joined.contains("123456"), "应显示 SAS:\n{joined}");
         assert!(joined.contains("P1") || joined.contains("p1"));
         assert!(joined.replace(' ', "").contains("设备配对"));
+    }
+
+    #[test]
+    fn session_filter_narrows_visible_rows() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1"), row("s2")], 0);
+        assert_eq!(app.visible_sessions().len(), 2);
+        app.begin_filter();
+        for ch in "s1".chars() {
+            app.push_filter_char(ch);
+        }
+        assert_eq!(app.visible_sessions().len(), 1);
+        assert_eq!(app.visible_sessions()[0].id, "s1");
+        app.pop_filter_char();
+        app.commit_filter();
+        assert!(!app.filter_mode);
+        assert_eq!(app.session_filter, "s");
+        app.clear_filter();
+        assert!(app.session_filter.is_empty());
+        assert_eq!(app.visible_sessions().len(), 2);
     }
 
     #[test]

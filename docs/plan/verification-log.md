@@ -1697,6 +1697,21 @@
   ```
 - 结论：多会话场景下三壳都能快速定位会话（CLI 用 `list | grep`，TUI 用 j/k，Web/WASM 用过滤框）
 
+## V-2026-12-10-156 · TUI 会话过滤
+
+- App 增加 `session_filter/filter_mode` 与 `visible_sessions()`：按 id/agent/状态（大小写不敏感）过滤
+- 交互：`/` 进入过滤、回车保留、Esc 清除、Backspace 删除；表头显示 `1/2 sessions · 过滤: xxx`
+- 快照：新增 `--filter <text>`，便于脚本断言
+- 验证：
+  - 单测 `session_filter_narrows_visible_rows`（可见行、pop/commit/clear 行为）
+  - 新 `./scripts/e2e-tui-filter.sh`：快照只显示匹配会话且表头 `1/2`；无过滤显示全部；伪终端内
+    `/target` + 回车 + q 不崩溃
+  ```
+  e2e-tui-filter OK: 快照按 --filter 只显示匹配会话（1/2），交互式过滤可用
+  ```
+- 修正：过滤键位最初放在 `q/Esc` 之后导致 Esc 不可达（编译器 unreachable 警告），已前移到普通快捷键之前
+- 结论：三壳（TUI/Web/WASM）都支持会话过滤，CLI 用 grep 等价
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

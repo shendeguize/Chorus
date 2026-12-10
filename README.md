@@ -21,7 +21,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 > 真实 `claude` CLI 已验证到「信任提示 → 按键 → 进入 REPL」的交互闭环（不发模型 prompt）。
 > S1（GPUI）受本机 Metal 工具链阻塞（需完整 Xcode）。
 >
-> 验证规模：**113 个测试**、**69 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
+> 验证规模：**114 个测试**、**70 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
 > `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
 > --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
 

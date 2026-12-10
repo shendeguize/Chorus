@@ -31,6 +31,7 @@ fn main() {
     let mut sync_panel = false;
     let mut policy_panel = false;
     let mut audit_panel = false;
+    let mut filter_arg: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -48,6 +49,7 @@ fn main() {
             "--sync" => sync_panel = true,
             "--policy" => policy_panel = true,
             "--audit" => audit_panel = true,
+            "--filter" => filter_arg = args.next(),
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -71,6 +73,7 @@ fn main() {
         sync_panel,
         policy_panel,
         audit_panel,
+        filter_arg,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -90,6 +93,7 @@ struct RunOptions {
     sync_panel: bool,
     policy_panel: bool,
     audit_panel: bool,
+    filter_arg: Option<String>,
 }
 
 fn audit_lines(
@@ -228,6 +232,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         sync_panel,
         policy_panel,
         audit_panel,
+        filter_arg,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -337,6 +342,9 @@ fn run(options: RunOptions) -> std::io::Result<()> {
     let rx = subscribe_session(&mut client, &mut app, &session_id)?;
 
     if snapshot {
+        if let Some(filter) = filter_arg.as_ref() {
+            app.session_filter = filter.clone();
+        }
         // 给实时事件一点时间（demo 会话输出在创建后立即产生）
         let deadline = Instant::now() + Duration::from_millis(wait_ms);
         while Instant::now() < deadline {
@@ -807,6 +815,12 @@ fn run_interactive(
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),
                     KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
+                    // 过滤输入模式优先于普通快捷键
+                    KeyCode::Char('/') if !app.filter_mode => app.begin_filter(),
+                    KeyCode::Enter if app.filter_mode => app.commit_filter(),
+                    KeyCode::Esc if app.filter_mode => app.clear_filter(),
+                    KeyCode::Backspace if app.filter_mode => app.pop_filter_char(),
+                    KeyCode::Char(ch) if app.filter_mode => app.push_filter_char(ch),
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
                     // x：一键导出诊断包（doctor/storage/sessions/audit/事件尾部）
