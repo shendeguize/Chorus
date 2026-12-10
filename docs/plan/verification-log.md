@@ -1129,6 +1129,17 @@
 - wasm 产物 236,199 bytes（门禁 260 KB）
 - 结论：审计筛选在 CLI/TUI/Web/WASM 四处可用
 
+## V-2026-12-10-108 · 审计导出扩展到 Web/WASM
+
+- Web：审计区新增「导出审计」按钮（Blob 下载 `chorus-audit.jsonl`），并暴露 `window.auditJsonl()`
+- WASM：同样新增导出按钮，`s7_audit_jsonl()` 由审计文本构造 JSONL（source/action/detail）
+- 验证（扩展既有 E2E）：
+  - `e2e-audit-filter`：Web 筛选复位后导出 JSONL 行数非空且每行含 source/action
+    `step-tui-visible,step-web-filter,step-export`
+  - `e2e-wasm-audit`：WASM 导出 JSONL 含 policy 条目
+    `step-audit-visible,step-refresh,step-filter,step-export`
+- 结论：审计导出在 CLI/Web/WASM 均可用（TUI 以 CLI `--export` 代替）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
