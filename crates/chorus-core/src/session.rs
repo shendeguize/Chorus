@@ -111,6 +111,8 @@ pub struct SessionManager {
     keep_bytes: u64,
     /// daemon 重启后发现的中断会话（id → agent/workspace）。
     interrupted: Mutex<std::collections::BTreeMap<String, (String, String)>>,
+    /// 审批自动通过的工作区前缀（持久化到 `<data>/approval-policy.json`，读取线程共享）。
+    approval_allow: Arc<Mutex<Vec<String>>>,
 }
 
 impl SessionManager {
@@ -160,7 +162,9 @@ impl SessionManager {
             compact_at_bytes,
             keep_bytes,
             interrupted: Mutex::new(std::collections::BTreeMap::new()),
+            approval_allow: Arc::new(Mutex::new(Vec::new())),
         };
+        manager.load_approval_policy()?;
         manager.recover_interrupted()?;
         Ok(manager)
     }
@@ -333,6 +337,8 @@ impl SessionManager {
             .insert(id.clone(), Arc::clone(&session));
 
         // 读取 PTY 输出 → 事件
+        let reader_policy = Arc::clone(&self.approval_allow);
+        let reader_workspace = workspace.to_string();
         let reader_session = Arc::clone(&session);
         let reader_log = Arc::clone(&self.log);
         let compact_at = self.compact_at_bytes;
@@ -402,6 +408,29 @@ impl SessionManager {
                             .reader_done
                             .store(true, std::sync::atomic::Ordering::SeqCst);
                         return;
+                    }
+                    // 命中「自动通过」策略：request 之后立即 auto-approve，保留审计链路
+                    let auto_allowed = reader_policy
+                        .lock()
+                        .map(|patterns| {
+                            patterns.iter().any(|prefix| {
+                                prefix.is_empty() || reader_workspace.starts_with(prefix)
+                            })
+                        })
+                        .unwrap_or(false);
+                    if auto_allowed {
+                        reader_session
+                            .approval_pending
+                            .store(false, std::sync::atomic::Ordering::SeqCst);
+                        let _ = emit(
+                            &reader_log,
+                            &reader_session,
+                            Event::ApprovalResolved {
+                                session: reader_session.id.clone(),
+                                approved: true,
+                            },
+                            true,
+                        );
                     }
                 }
                 // 每 32 个分片检查一次日志体积，超阈值就压缩（保留尾部）
@@ -518,6 +547,87 @@ impl SessionManager {
             .map_err(|_| CoreError::Poisoned)?
             .write(data)?;
         Ok(())
+    }
+
+    fn policy_path(&self) -> std::path::PathBuf {
+        self.log.dir().join("approval-policy.json")
+    }
+
+    fn load_approval_policy(&self) -> Result<(), CoreError> {
+        let raw = match std::fs::read_to_string(self.policy_path()) {
+            Ok(raw) => raw,
+            Err(_) => return Ok(()),
+        };
+        if let Ok(patterns) = serde_json::from_str::<Vec<String>>(&raw) {
+            *self
+                .approval_allow
+                .lock()
+                .map_err(|_| CoreError::Poisoned)? = patterns;
+        }
+        Ok(())
+    }
+
+    fn save_approval_policy(&self) -> Result<(), CoreError> {
+        let patterns = self
+            .approval_allow
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .clone();
+        let raw = serde_json::to_string_pretty(&patterns)
+            .map_err(|_| CoreError::NotFound("serialize policy".into()))?;
+        std::fs::write(self.policy_path(), raw)
+            .map_err(|_| CoreError::NotFound("write policy".into()))
+    }
+
+    /// 允许自动通过某工作区前缀下的审批（空串表示所有工作区）。
+    pub fn allow_approvals_for(&self, workspace_prefix: &str) -> Result<(), CoreError> {
+        let mut patterns = self
+            .approval_allow
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?;
+        if !patterns.iter().any(|item| item == workspace_prefix) {
+            patterns.push(workspace_prefix.to_string());
+        }
+        drop(patterns);
+        self.save_approval_policy()
+    }
+
+    /// 移除自动通过规则。
+    pub fn deny_approvals_for(&self, workspace_prefix: &str) -> Result<bool, CoreError> {
+        let removed = {
+            let mut patterns = self
+                .approval_allow
+                .lock()
+                .map_err(|_| CoreError::Poisoned)?;
+            patterns
+                .iter()
+                .position(|item| item == workspace_prefix)
+                .map(|index| {
+                    patterns.remove(index);
+                })
+                .is_some()
+        };
+        self.save_approval_policy()?;
+        Ok(removed)
+    }
+
+    /// 某工作区是否命中自动通过规则（空规则串匹配任意工作区）。
+    pub fn approvals_auto_allowed(&self, workspace: &str) -> bool {
+        let Ok(patterns) = self.approval_allow.lock() else {
+            return false;
+        };
+        patterns
+            .iter()
+            .any(|prefix| prefix.is_empty() || workspace.starts_with(prefix))
+    }
+
+    /// 当前自动通过规则。
+    pub fn approval_policy(&self) -> Result<Vec<String>, CoreError> {
+        Ok(self
+            .approval_allow
+            .lock()
+            .map_err(|_| CoreError::Poisoned)?
+            .clone())
     }
 
     /// 记录一次 agent 工具调用（供适配器/上层注入）。

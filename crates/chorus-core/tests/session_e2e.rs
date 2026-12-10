@@ -520,3 +520,60 @@ fn trust_prompt_emits_single_approval_request() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn approval_policy_auto_approves_and_persists() {
+    let dir = tmp_dir("approval-policy");
+    {
+        let manager = SessionManager::new(&dir).expect("manager");
+        manager
+            .allow_approvals_for("/tmp/workspace")
+            .expect("allow");
+        assert_eq!(
+            manager.approval_policy().expect("policy"),
+            vec!["/tmp/workspace".to_string()]
+        );
+    }
+    // 重新打开：策略应持久化
+    let manager = SessionManager::new(&dir).expect("manager2");
+    assert!(manager.approvals_auto_allowed("/tmp/workspace/project"));
+    assert!(!manager.approvals_auto_allowed("/home/other"));
+
+    let id = manager
+        .create(
+            PtySpawn::new(
+                "sh",
+                [
+                    "-c",
+                    "printf 'Do you trust the files in this folder?\n'; sleep 30",
+                ],
+            ),
+            "claude-code",
+            "/tmp/workspace/project",
+        )
+        .expect("create");
+    let mut resolved = false;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        let records = manager.log().replay(&id, 0).expect("replay");
+        if records
+            .iter()
+            .any(|r| matches!(r.event, Event::ApprovalResolved { approved: true, .. }))
+        {
+            assert!(
+                records
+                    .iter()
+                    .any(|r| matches!(r.event, Event::ApprovalRequested { .. })),
+                "自动通过也应保留 request 审计记录"
+            );
+            resolved = true;
+            break;
+        }
+    }
+    assert!(resolved, "白名单工作区应自动通过审批");
+
+    let removed = manager.deny_approvals_for("/tmp/workspace").expect("deny");
+    assert!(removed);
+    assert!(!manager.approvals_auto_allowed("/tmp/workspace/project"));
+    std::fs::remove_dir_all(dir).ok();
+}
