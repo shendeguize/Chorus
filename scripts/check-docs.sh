@@ -16,7 +16,7 @@ report() {
 }
 
 tests_actual=$(cargo test --workspace -- --list 2>/dev/null | grep -c ": test$" || true)
-e2e_actual=$(grep -cE '^  \./scripts/e2e-.*\.sh' scripts/ci.sh || true)
+e2e_actual=$(grep -cE '^  .*\./scripts/e2e-.*\.sh' scripts/ci.sh || true)
 adr_last=$(ls docs/adr/ | grep -oE '^0[0-9]{3}' | grep -v '^0000$' | sort | tail -1)
 adr_count=$(ls docs/adr/ | grep -E '^0[0-9]{3}-' | grep -v '^0000' | wc -l | tr -d ' ')
 

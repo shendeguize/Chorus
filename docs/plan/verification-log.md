@@ -1405,6 +1405,19 @@
 - 连跑 3 次稳定
 - 结论：命令、回显、事件流、大批量压缩四条路径均有端到端延迟基线
 
+## V-2026-12-10-132 · 延迟趋势记录
+
+- `e2e-latency.sh` 支持 `LATENCY_HISTORY=<file>`：每次运行追加一行 JSON
+  （`ts_ms/rtt_avg_ms/echo_ms/stream_ms/bulk_compact_ms/session_bytes`），有历史时打印
+  **上次→本次** 对比；`ci.sh` 默认写入 `target/latency-history.jsonl`（git 忽略，不污染仓库）
+- 验证（连续两次）：
+  ```
+  latency 趋势: 首次记录写入 /tmp/lat-history.jsonl
+  latency 趋势（上次→本次）: rtt_avg_ms=29→23 echo_ms=16→13 stream_ms=10→12 bulk_compact_ms=1742→1922
+  ```
+  历史文件共 2 行 JSONL
+- 结论：性能数据可跨运行对比，退化趋势在 CI 输出里直接可见
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

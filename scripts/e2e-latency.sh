@@ -86,3 +86,24 @@ wait "$tail_pid" 2>/dev/null || true
 
 size=$(cli storage | sed -n 's/^session_bytes=//p')
 echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms stream=${stream_latency}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"
+
+# 5) 趋势记录：LATENCY_HISTORY 指向 JSONL 时追加本次结果，并对比上一次
+if [ -n "${LATENCY_HISTORY:-}" ]; then
+  mkdir -p "$(dirname "$LATENCY_HISTORY")"
+  entry=$(printf '{"ts_ms":%s,"rtt_avg_ms":%s,"echo_ms":%s,"stream_ms":%s,"bulk_compact_ms":%s,"session_bytes":%s}' \
+    "$(now_ms)" "$rtt_avg" "$echo_latency" "$stream_latency" "$bulk_ms" "${size:-0}")
+  if [ -s "$LATENCY_HISTORY" ]; then
+    prev=$(tail -1 "$LATENCY_HISTORY")
+    printf '%s\n' "$entry" >>"$LATENCY_HISTORY"
+    python3 - "$prev" "$entry" <<'PY'
+import json, sys
+prev, cur = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+fields = ["rtt_avg_ms", "echo_ms", "stream_ms", "bulk_compact_ms"]
+parts = [f"{f}={prev.get(f, 0)}→{cur.get(f, 0)}" for f in fields]
+print("latency 趋势（上次→本次）: " + " ".join(parts))
+PY
+  else
+    printf '%s\n' "$entry" >>"$LATENCY_HISTORY"
+    echo "latency 趋势: 首次记录写入 $LATENCY_HISTORY"
+  fi
+fi
