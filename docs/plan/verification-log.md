@@ -1305,6 +1305,16 @@
   → `--json` 含 data_bytes
 - 结论：可观测会话日志占用，便于容量告警与定期清理
 
+## V-2026-12-10-123 · 磁盘水位自动清理
+
+- daemon 后台线程：`CHORUS_STORAGE_MAX_BYTES`（>0 启用）触发，按 `CHORUS_STORAGE_INTERVAL_MS`（默认 60s）
+  检查会话日志总量，超限则 `prune_exited_sessions(CHORUS_STORAGE_KEEP)`（默认 20）
+- 清理动作写 daemon 日志：`storage: auto-prune removed=N (limit=… keep=…)`
+- `storage` 输出新增 `storage_max_bytes / storage_keep`，CLI 同步打印，便于确认策略生效
+- 验证 `./scripts/e2e-storage-autoprune.sh`：max=300/keep=1/interval=100ms，
+  1 个运行会话 + 4 个退出会话 → 自动清理到 exited≤1 且总量回落，运行中会话保留，daemon 日志有记录
+- 结论：长期运行时可自动维持在磁盘水位以下
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
