@@ -2187,6 +2187,25 @@
 - CI：`e2e-desktop` 进入常规 E2E 列表；GUI 段仅在 macOS+Metal 时执行，否则 SKIP
 - 结论：桌面壳不再是空壳，已具备 daemon 集成与真实开窗能力；交互（按键刷新/输入）留待后续
 
+## V-2026-12-10-199 · 桌面壳交互（选择/输入/刷新）
+
+- 桌面壳加入后台 IO 线程（唯一持有 client）：UI 通过请求通道发 `Refresh`/`Send`，
+  200ms 轮询取回快照并重绘，避免阻塞渲染线程
+- 交互：`j/k`（↑/↓）切换会话、直接键入进输入缓冲、Enter 发送、`r` 刷新、`q` 退出；
+  选中行高亮、状态行显示操作结果
+- `--demo`：窗口内自动「发送 desk-demo → 刷新 → 校验回显 → 退出码 0/3」，用于端到端冒烟
+- 修复的 3 个真实缺陷：
+  1. worker 初始未继承当前选中会话（发送到空 session）
+  2. UI 轮询用 `take()` 取走共享快照，导致 demo 读不到（改为 clone 读取）
+  3. 重写后漏掉 `--auto-quit-ms` 的实现，窗口不退出（补回并验证 code 0）
+- 验证（`e2e-desktop` 连跑 3 次）：
+  ```
+  probe-ok: sessions=1 last_line=desktop-marker
+  gui-ok: window opened in 105ms
+  demo-ok: 输入经桌面壳发送并刷新回显
+  ```
+- 结论：桌面壳从「只读快照」升级为可操作（选择/输入/刷新），且有真实回显验证
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

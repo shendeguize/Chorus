@@ -43,6 +43,7 @@ PY
 
 # 2) GUI：需要 macOS + Metal 工具链（否则 SKIP 这部分）
 if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
+  # 2a) 自动退出冒烟：窗口创建 + 存活
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 1500 >"$tmp/gui.log" 2>&1
   gui_status=$?
@@ -51,8 +52,18 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   grep -q "window opened" "$tmp/gui.log" || { echo "桌面窗口未创建"; tail -8 "$tmp/gui.log"; exit 1; }
   grep -q "auto-quit after 1500ms" "$tmp/gui.log" || { echo "桌面窗口未存活到自动退出"; exit 1; }
   echo "gui-ok: $(grep -o 'window opened in [^ ]*' "$tmp/gui.log" | head -1)"
+
+  # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
+  set +e
+  timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
+  demo_status=$?
+  set -e
+  [ "$demo_status" -eq 0 ] || { echo "桌面 demo 失败: $demo_status"; tail -10 "$tmp/demo.log"; exit 1; }
+  grep -q "demo output_contains_echo=true" "$tmp/demo.log" \
+    || { echo "桌面 demo 未确认回显"; tail -10 "$tmp/demo.log"; exit 1; }
+  echo "demo-ok: 输入经桌面壳发送并刷新回显"
 else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe 验证通过，窗口模式可开窗并干净退出"
+echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，输入/刷新交互回显验证通过"

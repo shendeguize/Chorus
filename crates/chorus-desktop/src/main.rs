@@ -1,12 +1,15 @@
 //! GPUI 桌面壳（MVP）：连接 daemon，展示会话列表与所选会话的终端输出。
 //!
 //! 用法：
-//! - `chorus-desktop --socket <path> [--probe]`：`--probe` 无窗口，打印会话快照 JSON（可进 CI）
-//! - `chorus-desktop --socket <path> [--tail-bytes N] [--auto-quit-ms N]`：打开窗口，自选首个会话
+//! - `--probe`：无窗口，打印会话快照 JSON（CI 用）
+//! - 窗口模式：`j/k` 或 ↑/↓ 切换会话，直接键入字符进入输入缓冲，Enter 发送，`r` 刷新，`q` 退出
+//! - `--demo`：窗口打开后自动演示「切换 + 发送 + 刷新」，用于端到端冒烟
 //!
-//! 说明：MVP 阶段窗口为一次性快照（启动时抓取），刷新将在后续迭代加入按键交互。
+//! 说明：窗口为「快照 + 手动刷新」模型；实时事件流（订阅）留待后续迭代。
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chorus_client::{DaemonClient, SessionRow};
@@ -20,6 +23,7 @@ struct Options {
     tcp: Option<String>,
     token: Option<String>,
     probe: bool,
+    demo: bool,
     tail_bytes: usize,
     auto_quit_ms: u64,
 }
@@ -30,6 +34,7 @@ fn parse_args() -> Options {
         tcp: None,
         token: None,
         probe: false,
+        demo: false,
         tail_bytes: DEFAULT_TAIL_BYTES,
         auto_quit_ms: 0,
     };
@@ -40,11 +45,10 @@ fn parse_args() -> Options {
                 options.socket = PathBuf::from(args.next().expect("--socket 需要参数"));
                 options.tcp = None;
             }
-            "--tcp" => {
-                options.tcp = Some(args.next().expect("--tcp 需要参数"));
-            }
+            "--tcp" => options.tcp = Some(args.next().expect("--tcp 需要参数")),
             "--token" => options.token = args.next(),
             "--probe" => options.probe = true,
+            "--demo" => options.demo = true,
             "--tail-bytes" => {
                 options.tail_bytes = args
                     .next()
@@ -85,21 +89,36 @@ fn state_of(row: &SessionRow) -> String {
     }
 }
 
-/// 用终端仿真器把原始 PTY 尾部转成可读屏幕文本（去除 ANSI 控制码）。
 fn render_tail(raw: &str) -> String {
     let mut emulator = Emulator::new(40, 160);
     let _ = emulator.feed(raw.as_bytes());
     emulator.screen_text()
 }
 
-fn fetch_snapshot(options: &Options) -> std::io::Result<(Vec<SessionRow>, String, Option<String>)> {
+#[derive(Clone)]
+struct Snapshot {
+    sessions: Vec<SessionRow>,
+    output: String,
+    active: Option<String>,
+}
+
+fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snapshot> {
     let mut client = connect(options)?;
     let sessions = client.list()?;
-    let active = sessions
-        .iter()
-        .find(|row| row.exit_code.is_none() && !row.interrupted)
-        .or_else(|| sessions.first())
-        .map(|row| row.id.clone());
+    let active = selected_hint
+        .and_then(|id| {
+            sessions
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| row.id.clone())
+        })
+        .or_else(|| {
+            sessions
+                .iter()
+                .find(|row| row.exit_code.is_none() && !row.interrupted)
+                .or_else(|| sessions.first())
+                .map(|row| row.id.clone())
+        });
     let output = match &active {
         Some(id) => {
             let snapshot = client.snapshot(id, options.tail_bytes)?;
@@ -107,7 +126,11 @@ fn fetch_snapshot(options: &Options) -> std::io::Result<(Vec<SessionRow>, String
         }
         None => String::new(),
     };
-    Ok((sessions, output, active))
+    Ok(Snapshot {
+        sessions,
+        output,
+        active,
+    })
 }
 
 fn probe(options: &Options) -> std::io::Result<()> {
@@ -139,41 +162,210 @@ fn probe(options: &Options) -> std::io::Result<()> {
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "ok": true,
-            "socket": if options.tcp.is_some() { serde_json::Value::Null } else { serde_json::json!(options.socket.display().to_string()) },
+            "socket": options.socket.display().to_string(),
             "sessions": rows,
         }))?
     );
     Ok(())
 }
 
-#[derive(Clone)]
-struct SessionLine {
-    title: String,
-    detail: String,
-    state: String,
+enum Request {
+    Refresh,
+    Send { session: String, text: String },
+}
+
+/// 后台 IO 线程：唯一持有 client 的地方，避免 UI 线程阻塞。
+fn spawn_worker(
+    options: Options,
+    shared: Arc<Mutex<Option<Snapshot>>>,
+    initial_session: Option<String>,
+) -> Sender<Request> {
+    let (tx, rx) = channel::<Request>();
+    std::thread::spawn(move || {
+        let mut selected: Option<String> = initial_session;
+        let mut client: Option<DaemonClient> = None;
+        loop {
+            let request = match rx.recv() {
+                Ok(request) => request,
+                Err(_) => return,
+            };
+            if client.is_none() {
+                match connect(&options) {
+                    Ok(value) => client = Some(value),
+                    Err(err) => {
+                        eprintln!("desktop worker connect failed: {err}");
+                        continue;
+                    }
+                }
+            }
+            let Some(active_client) = client.as_mut() else {
+                continue;
+            };
+            match request {
+                Request::Refresh => {}
+                Request::Send { session, text } => {
+                    let target = if session.is_empty() {
+                        selected.clone().unwrap_or_default()
+                    } else {
+                        session
+                    };
+                    if let Err(err) = active_client.input(&target, &text) {
+                        eprintln!("desktop worker input failed: {err}");
+                        client = None;
+                        continue;
+                    }
+                }
+            }
+            match active_client.list() {
+                Ok(sessions) => {
+                    let active = selected
+                        .clone()
+                        .filter(|id| sessions.iter().any(|row| &row.id == id))
+                        .or_else(|| {
+                            sessions
+                                .iter()
+                                .find(|row| row.exit_code.is_none() && !row.interrupted)
+                                .or_else(|| sessions.first())
+                                .map(|row| row.id.clone())
+                        });
+                    let output = active
+                        .as_ref()
+                        .and_then(|id| {
+                            active_client
+                                .snapshot(id, options.tail_bytes)
+                                .ok()
+                                .map(|snapshot| {
+                                    render_tail(snapshot["tail"].as_str().unwrap_or_default())
+                                })
+                        })
+                        .unwrap_or_default();
+                    selected = active.clone();
+                    if let Ok(mut slot) = shared.lock() {
+                        *slot = Some(Snapshot {
+                            sessions,
+                            output,
+                            active,
+                        });
+                    }
+                }
+                Err(err) => {
+                    eprintln!("desktop worker list failed: {err}");
+                    client = None;
+                }
+            }
+        }
+    });
+    tx
 }
 
 struct Desktop {
-    sessions: Vec<SessionLine>,
+    shared: Arc<Mutex<Option<Snapshot>>>,
+    requests: Sender<Request>,
+    sessions: Vec<SessionRow>,
+    selected: usize,
     output_lines: Vec<String>,
     active: Option<String>,
+    input: String,
+    status: String,
+}
+
+impl Desktop {
+    fn poll(&mut self) {
+        let fresh = self
+            .shared
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
+        if let Some(snapshot) = fresh {
+            self.sessions = snapshot.sessions;
+            self.active = snapshot.active;
+            self.output_lines = snapshot.output.lines().map(str::to_string).collect();
+            if self.sessions.is_empty() {
+                self.selected = 0;
+            } else if self.selected >= self.sessions.len() {
+                self.selected = self.sessions.len() - 1;
+            }
+        }
+    }
+
+    fn refresh(&mut self) {
+        let _ = self.requests.send(Request::Refresh);
+        self.status = "刷新中…".into();
+    }
+
+    fn select(&mut self, delta: isize) {
+        if self.sessions.is_empty() {
+            return;
+        }
+        let next = self.selected as isize + delta;
+        self.selected = next.clamp(0, self.sessions.len() as isize - 1) as usize;
+        if let Some(row) = self.sessions.get(self.selected) {
+            self.status = format!("已选择 {}", row.id);
+        }
+    }
+
+    fn send(&mut self) {
+        let Some(row) = self.sessions.get(self.selected) else {
+            self.status = "没有可发送的会话".into();
+            return;
+        };
+        let mut text = std::mem::take(&mut self.input);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let session = row.id.clone();
+        let _ = self.requests.send(Request::Send {
+            session,
+            text: text.clone(),
+        });
+        self.status = format!("已发送 {} 字节", text.len());
+    }
 }
 
 impl gpui::Render for Desktop {
     fn render(
         &mut self,
         _window: &mut gpui::Window,
-        _cx: &mut gpui::Context<Self>,
+        cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{div, prelude::*, px};
+
+        // 每 200ms 拉取一次后台结果（快照 + 刷新）
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                let alive = this
+                    .update(cx, |state, cx| {
+                        state.poll();
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
+
         let list = self
             .sessions
             .iter()
-            .map(|line| {
-                div().px_3().py_1().child(format!(
-                    "{}  ·  {}  ·  {}",
-                    line.title, line.detail, line.state
-                ))
+            .enumerate()
+            .map(|(index, row)| {
+                let selected = index == self.selected;
+                div()
+                    .id(index)
+                    .px_3()
+                    .py_1()
+                    .when(selected, |this| this.bg(gpui::rgb(0x103050)))
+                    .child(format!(
+                        "{}  ·  {}  ·  {}",
+                        row.id,
+                        row.agent,
+                        state_of(row)
+                    ))
             })
             .collect::<Vec<_>>();
         let output = self
@@ -181,59 +373,90 @@ impl gpui::Render for Desktop {
             .iter()
             .map(|line| div().px_3().child(line.clone()))
             .collect::<Vec<_>>();
+
+        let view = cx.weak_entity();
         div()
+            .id("desktop-root")
             .flex()
             .flex_row()
             .size_full()
             .bg(gpui::rgb(0x001018))
             .text_color(gpui::rgb(0xd0d0d0))
+            .on_key_down(move |event, window, cx| {
+                let key = event.keystroke.key.clone();
+                let ch = event.keystroke.key_char.clone();
+                view.update(cx, |state, cx| {
+                    match key.as_str() {
+                        "j" | "down" => state.select(1),
+                        "k" | "up" => state.select(-1),
+                        "r" => state.refresh(),
+                        "enter" => state.send(),
+                        "q" => cx.quit(),
+                        _ => {
+                            if let Some(text) = ch {
+                                if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                                    state.input.push_str(&text);
+                                }
+                            }
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+                window.refresh();
+            })
             .child(
                 div()
-                    .w(px(320.))
+                    .w(px(340.))
                     .h_full()
                     .border_r_1()
                     .border_color(gpui::rgb(0x203040))
+                    .flex()
+                    .flex_col()
                     .child(div().px_3().py_2().child(format!(
-                        "Chorus 桌面 · {} 个会话{}",
+                        "Chorus 桌面 · {} 会话 · {}",
                         self.sessions.len(),
-                        self.active
-                            .as_ref()
-                            .map(|id| format!(" · {id}"))
-                            .unwrap_or_default()
+                        self.active.clone().unwrap_or_default()
                     )))
                     .children(list),
             )
-            .child(div().flex_1().h_full().overflow_hidden().children(output))
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().px_3().py_2().child(self.status.clone()))
+                    .child(div().px_3().child(format!("> {}", self.input)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .children(output),
+                    ),
+            )
     }
 }
 
-fn run_gui(options: &Options) -> std::io::Result<()> {
-    let (sessions, output, active) = fetch_snapshot(options)?;
-    let session_lines = sessions
-        .iter()
-        .map(|row| SessionLine {
-            title: row.id.clone(),
-            detail: row.agent.clone(),
-            state: state_of(row),
-        })
-        .collect::<Vec<_>>();
-    let output_lines = output.lines().map(str::to_string).collect::<Vec<_>>();
-    let desktop = Desktop {
-        sessions: session_lines,
-        output_lines,
-        active,
-    };
-
+fn run_gui(options: Options) -> std::io::Result<()> {
     let auto_quit_ms = options.auto_quit_ms;
+    let initial = fetch(&options, None)?;
+    let shared = Arc::new(Mutex::new(None::<Snapshot>));
+    let demo = options.demo;
+    let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
+    let desktop = Desktop {
+        shared: Arc::clone(&shared),
+        requests: requests.clone(),
+        sessions: initial.sessions,
+        selected: 0,
+        output_lines: initial.output.lines().map(str::to_string).collect(),
+        active: initial.active,
+        input: String::new(),
+        status: "j/k 切换 · 输入后 Enter 发送 · r 刷新 · q 退出".into(),
+    };
     let started = std::time::Instant::now();
-    if auto_quit_ms > 0 {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(auto_quit_ms));
-            println!("desktop: auto-quit after {auto_quit_ms}ms");
-            std::process::exit(0);
-        });
-    }
-
     gpui::Application::new().run(move |cx: &mut gpui::App| {
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(700.)), cx);
         cx.open_window(
@@ -246,6 +469,38 @@ fn run_gui(options: &Options) -> std::io::Result<()> {
         .expect("open_window");
         println!("desktop: window opened in {:?}", started.elapsed());
         cx.activate(true);
+        if auto_quit_ms > 0 {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(auto_quit_ms));
+                println!("desktop: auto-quit after {auto_quit_ms}ms");
+                std::process::exit(0);
+            });
+        }
+
+        if demo {
+            let shared = Arc::clone(&shared);
+            let requests = requests.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(400));
+                let _ = requests.send(Request::Send {
+                    session: String::new(),
+                    text: "desk-demo\n".into(),
+                });
+                std::thread::sleep(Duration::from_millis(800));
+                let _ = requests.send(Request::Refresh);
+                std::thread::sleep(Duration::from_millis(600));
+                let contains = shared
+                    .lock()
+                    .ok()
+                    .and_then(|slot| {
+                        slot.as_ref()
+                            .map(|snapshot| snapshot.output.contains("desk-demo"))
+                    })
+                    .unwrap_or(false);
+                println!("desktop: demo output_contains_echo={contains}");
+                std::process::exit(if contains { 0 } else { 3 });
+            });
+        }
     });
     Ok(())
 }
@@ -255,7 +510,7 @@ fn main() {
     let result = if options.probe {
         probe(&options)
     } else {
-        run_gui(&options)
+        run_gui(options)
     };
     if let Err(err) = result {
         eprintln!("chorus-desktop failed: {err}");
