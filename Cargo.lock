@@ -960,6 +960,7 @@ dependencies = [
  "chorus-plugin-host",
  "chorus-proto",
  "chorus-secrets",
+ "chorus-term",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "rustix 1.1.6",
