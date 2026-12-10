@@ -1949,6 +1949,15 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：配置既能被校验，也能被完整导出（CLI/Web/WASM 诊断包同源）
 
+## V-2026-12-10-177 · `config` 命令（配置快照可查）
+
+- daemon 新命令 `config` 返回 `config_report()`；client `config()`；CLI `config`（文本/`--json`）
+- 文本输出：首行「配置: 全部使用默认值 / 已设置 … / 非法配置 …」，随后每行
+  `NAME raw=… value=… default=… valid=…`
+- 验证（扩展 `e2e-doctor`）：默认环境 `config` 输出「全部使用默认值」；`--json config` 结构含 7 个开关
+- 连跑 3 次 + 全量 CI 通过
+- 结论：无需翻环境变量即可查看 daemon 实际生效配置与默认值对比
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

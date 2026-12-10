@@ -203,6 +203,54 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let sealed = client.vault_export(&to)?;
             outln!("{sealed}");
         }
+        "config" => {
+            let config = client.config()?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&config)?);
+            } else {
+                let effective = config["effective"].as_array().cloned().unwrap_or_default();
+                let invalid = config["invalid"].as_array().cloned().unwrap_or_default();
+                if invalid.is_empty() {
+                    outln!(
+                        "配置: {}",
+                        if effective.is_empty() {
+                            "全部使用默认值".to_string()
+                        } else {
+                            effective
+                                .iter()
+                                .filter_map(|value| value.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        }
+                    );
+                } else {
+                    outln!(
+                        "非法配置: {}",
+                        invalid
+                            .iter()
+                            .filter_map(|value| value.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    );
+                }
+                for entry in config["entries"].as_array().cloned().unwrap_or_default() {
+                    outln!(
+                        "{}\traw={}\tvalue={}\tdefault={}\tvalid={}",
+                        entry["name"].as_str().unwrap_or("?"),
+                        entry["raw"].as_str().unwrap_or("-"),
+                        entry["value"]
+                            .as_u64()
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        entry["default"]
+                            .as_u64()
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        entry["valid"].as_bool().unwrap_or(false),
+                    );
+                }
+            }
+        }
         "diagnostics" => {
             let value = client.diagnostics()?;
             let text = serde_json::to_string_pretty(&value)?;
@@ -749,6 +797,7 @@ fn print_help() {
          events <id>                  回放事件类型\n  \
          doctor                      运行时自检（目录/存储/审计/插件/保险库）\n  \
          diagnostics [--to F]        诊断包（doctor/storage/sessions/audit 聚合）\n  \
+         config                      配置快照（生效值/默认值/合法性）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \

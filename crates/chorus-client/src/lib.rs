@@ -472,6 +472,13 @@ impl DaemonClient {
         Ok(records)
     }
 
+    /// 配置快照（含默认值与合法性）。
+    pub fn config(&mut self) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"config"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["config"].clone())
+    }
+
     /// 诊断包（doctor/info/storage/sessions/audit 聚合）。
     pub fn diagnostics(&mut self) -> std::io::Result<Value> {
         let reply = self.call(json!({"cmd":"diagnostics"}))?;

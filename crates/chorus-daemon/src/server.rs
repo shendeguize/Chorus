@@ -828,6 +828,7 @@ pub(crate) fn execute(
             })
         }
         "doctor" => Outcome::Reply(doctor_report(manager, plugins, secrets)),
+        "config" => Outcome::Reply(json!({"ok": true, "config": config_report()})),
         "diagnostics" => {
             // 诊断包：聚合 doctor/info/storage/sessions/audit，便于排障时一次性收集
             let mut authed_flag = true;

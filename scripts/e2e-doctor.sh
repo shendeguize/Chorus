@@ -173,6 +173,18 @@ printf '%s\n' "$bad_cfg" | grep -q "\[warn\] config.*非法配置" \
 kill "$daemon3" 2>/dev/null || true
 wait "$daemon3" 2>/dev/null || true
 
+# config 命令：文本与 JSON 都能取到配置快照
+cfg_text=$(cli config)
+printf '%s\n' "$cfg_text" | grep -q "配置: 全部使用默认值" || { echo "config 命令默认值输出异常: $cfg_text"; exit 1; }
+cfg_json=$(cli --json config)
+printf '%s' "$cfg_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert len(d["entries"]) == 7, d["entries"]
+assert any(entry["name"] == "CHORUS_DISK_MIN_FREE_MB" for entry in d["entries"])
+assert all("default" in entry for entry in d["entries"])
+' || { echo "config JSON 结构异常: $cfg_json"; exit 1; }
+
 # 合法配置透出（含新增的磁盘水位阈值）
 CHORUS_DISK_MIN_FREE_MB=512 \
   ./target/debug/chorus-daemon --socket "$tmp/d4.sock" --data-dir "$tmp/data4" >"$tmp/daemon4.log" 2>&1 &
