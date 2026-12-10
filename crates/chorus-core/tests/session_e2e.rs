@@ -575,5 +575,15 @@ fn approval_policy_auto_approves_and_persists() {
     let removed = manager.deny_approvals_for("/tmp/workspace").expect("deny");
     assert!(removed);
     assert!(!manager.approvals_auto_allowed("/tmp/workspace/project"));
+
+    // 策略变更留审计（allow + deny 各一条）
+    let history = manager.approval_policy_history();
+    assert_eq!(history.len(), 2, "history={history:?}");
+    assert!(history[0].contains("\"allow\""), "history={history:?}");
+    assert!(history[1].contains("\"deny\""), "history={history:?}");
+    assert!(history[0].contains("/tmp/workspace"));
+    // 撤回不存在的规则不写审计
+    assert!(!manager.deny_approvals_for("/nope").expect("deny2"));
+    assert_eq!(manager.approval_policy_history().len(), 2);
     std::fs::remove_dir_all(dir).ok();
 }

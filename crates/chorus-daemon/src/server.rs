@@ -431,6 +431,10 @@ pub(crate) fn execute(
                 },
             })
         }
+        "policy-history" => Outcome::Reply(json!({
+            "ok": true,
+            "history": manager.approval_policy_history(),
+        })),
         "events" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);

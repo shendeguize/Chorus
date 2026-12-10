@@ -567,6 +567,37 @@ impl SessionManager {
         Ok(())
     }
 
+    fn policy_audit_path(&self) -> std::path::PathBuf {
+        self.log.dir().join("approval-policy.log")
+    }
+
+    fn append_policy_audit(&self, action: &str, workspace: &str) -> Result<(), CoreError> {
+        use std::io::Write;
+        let ts_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let line = serde_json::json!({
+            "ts_ms": ts_ms,
+            "action": action,
+            "workspace": workspace,
+        })
+        .to_string();
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.policy_audit_path())
+            .map_err(|_| CoreError::NotFound("open policy audit".into()))?;
+        writeln!(file, "{line}").map_err(|_| CoreError::NotFound("write policy audit".into()))
+    }
+
+    /// 审批策略变更历史（JSONL 原文行）。
+    pub fn approval_policy_history(&self) -> Vec<String> {
+        std::fs::read_to_string(self.policy_audit_path())
+            .map(|raw| raw.lines().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
     fn save_approval_policy(&self) -> Result<(), CoreError> {
         let patterns = self
             .approval_allow
@@ -589,7 +620,8 @@ impl SessionManager {
             patterns.push(workspace_prefix.to_string());
         }
         drop(patterns);
-        self.save_approval_policy()
+        self.save_approval_policy()?;
+        self.append_policy_audit("allow", workspace_prefix)
     }
 
     /// 移除自动通过规则。
@@ -608,6 +640,9 @@ impl SessionManager {
                 .is_some()
         };
         self.save_approval_policy()?;
+        if removed {
+            self.append_policy_audit("deny", workspace_prefix)?;
+        }
         Ok(removed)
     }
 

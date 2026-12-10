@@ -222,6 +222,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 outln!("{item}");
             }
         }
+        "policy-audit" => {
+            for line in client.approval_policy_history()? {
+                outln!("{line}");
+            }
+        }
         "events" => {
             let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
             for record in client.replay(session, 0)? {
@@ -529,6 +534,7 @@ fn print_help() {
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
+         policy-audit                 策略变更历史\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \

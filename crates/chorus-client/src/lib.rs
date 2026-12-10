@@ -356,6 +356,19 @@ impl DaemonClient {
             .collect())
     }
 
+    /// 审批策略变更历史（JSONL 行）。
+    pub fn approval_policy_history(&mut self) -> std::io::Result<Vec<String>> {
+        let reply = self.call(json!({"cmd":"policy-history"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["history"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_string))
+            .collect())
+    }
+
     /// 回放会话事件（调试/审计用）。
     pub fn replay(
         &mut self,
