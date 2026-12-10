@@ -5,7 +5,9 @@ set -euo pipefail
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/../.."
 OUT=crates/chorus-wasm/www/chorus_wasm.wasm
-LIMIT=${WASM_SIZE_LIMIT:-300000}
+# 使用要求：建议安装 binaryen（wasm-opt），产物可压到 ~235 KB；
+# 无 binaryen 时原始产物约 285 KB，可用 WASM_SIZE_LIMIT=300000 覆盖。
+LIMIT=${WASM_SIZE_LIMIT:-260000}
 
 rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
 
@@ -35,5 +37,5 @@ size=$(wc -c <"$OUT" | tr -d ' ')
 if [ "$size" -ge $((LIMIT * 95 / 100)) ]; then
   echo "build-wasm: 警告 ${size} 已达阈值 ${LIMIT} 的 95%，请考虑体积优化"
 fi
-[ "$size" -lt "$LIMIT" ] || { echo "wasm 体积 ${size} 超过阈值 ${LIMIT}"; exit 1; }
+[ "$size" -lt "$LIMIT" ] || { echo "wasm 体积 ${size} 超过阈值 ${LIMIT}（可安装 binaryen 或设 WASM_SIZE_LIMIT 覆盖）"; exit 1; }
 echo "build-wasm OK: $OUT (raw=${raw} final=${size} bytes, limit ${LIMIT})"
