@@ -809,6 +809,25 @@ fn run_interactive(
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
+                    // x：一键导出诊断包（doctor/storage/sessions/audit/事件尾部）
+                    KeyCode::Char('x') => match client.diagnostics() {
+                        Ok(value) => {
+                            let text = serde_json::to_string_pretty(&value)
+                                .unwrap_or_else(|_| "{}".into());
+                            let name = format!(
+                                "chorus-diagnostics-{}.json",
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis())
+                                    .unwrap_or(0)
+                            );
+                            match std::fs::write(&name, format!("{text}\n")) {
+                                Ok(()) => app.status = format!("诊断包已写入 {name}"),
+                                Err(err) => app.status = format!("诊断包写入失败: {err}"),
+                            }
+                        }
+                        Err(err) => app.status = format!("诊断包获取失败: {err}"),
+                    },
                     KeyCode::Char('i') => app.begin_input(),
                     KeyCode::Char('y') | KeyCode::Char('n') if app.pending_approval.is_some() => {
                         if let Some(session) = app.pending_approval.clone() {

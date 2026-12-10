@@ -76,6 +76,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-storage-autoprune.sh
   echo "==> e2e: doctor self-check"
   ./scripts/e2e-doctor.sh
+  echo "==> e2e: tui diagnostics export"
+  ./scripts/e2e-tui-diagnostics.sh
   echo "==> e2e: concurrent session stress"
   ./scripts/stress-sessions.sh 4
   echo "==> e2e: exit latency"

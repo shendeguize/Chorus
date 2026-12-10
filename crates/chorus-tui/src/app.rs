@@ -181,7 +181,7 @@ impl App {
             output: Vec::new(),
             emulator: Emulator::new(40, 120),
             raw_mode: false,
-            status: "q 退出 · i 输入 · x 原始按键 · n 演示 · c Claude · j/k 切换 · o 审批策略"
+            status: "q 退出 · i 输入 · x 诊断包 · Ctrl+B 原始按键 · n 演示 · c Claude · o 审批策略"
                 .into(),
             input_mode: false,
             needs_attention: false,

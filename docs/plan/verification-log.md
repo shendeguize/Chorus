@@ -1647,6 +1647,19 @@
   ```
 - 结论：诊断包信息量足够定位「会话没起来/没退出/卡审批」类问题
 
+## V-2026-12-10-152 · TUI 一键导出诊断包
+
+- TUI 普通模式新增 `x`：拉取 `diagnostics` 并写入当前目录 `chorus-diagnostics-<ms>.json`，
+  状态行显示「诊断包已写入 …」/失败原因；首行提示改为「x 诊断包 · Ctrl+B 原始按键」（原提示过时）
+- 新 `./scripts/e2e-tui-diagnostics.sh`：伪终端内启动 TUI，发送 `x` 后 `q` 退出，
+  校验生成的 JSON 含 doctor/session_summaries/event_tails/audit/endpoints、socket 路径一致、
+  事件尾部含 `SessionCreated`
+  ```
+  tui-diag-ok: 8 checks, 1 tails
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：三壳（CLI/TUI/Web/WASM）均可在本地一键拿到诊断包
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
