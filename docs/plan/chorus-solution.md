@@ -146,7 +146,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - Web 多会话 UI（输出缓存/退出状态/2s 刷新/localStorage token）+ daemon `info`（版本/协议/计数）
 - WASM 协议层验证（S6）：同一份 `chorus-proto` 在 wasm32 + 浏览器中完成帧往返（Node/Chrome 双验证）
 - WASM 浏览器客户端（正式 crate `crates/chorus-wasm`）：经 WS（控制 JSON + 事件 **chorus-proto 二进制帧**），双通道实现
-  （产物 ~235 KB（`wasm-opt -Oz` 二次优化后；无 binaryen 时为 ~285 KB），CI 有 300 KB 体积阈值）
+  （产物 ~235 KB（`wasm-opt -Oz` 二次优化后；无 binaryen 时为 ~285 KB），CI 有 260 KB 体积阈值）
   **列会话 + 订阅输出 + 写入输入 + 新建会话 + 多会话切换 + 断线重连 + 错误提示 +
   配对/凭据面板 + 插件面板 + 同步状态面板**（CDP 验证）
 - Web 插件面板：列出插件状态，可触发 `plugin-run`（浏览器 DOM 已验证）
@@ -172,7 +172,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - WASM 中断会话：会话列表 interrupted 行带「恢复」按钮，恢复后自动订阅新会话
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
 - 审批策略：工作区白名单自动通过（落盘 `approval-policy.json`，保留 request 审计）；
-  CLI `policy allow/deny`、TUI `o` 面板、Web/WASM 列表管理
+  CLI `policy allow/deny`、TUI `o` 面板、Web/WASM 列表管理；变更留审计（`approval-policy.log`）
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 三壳 resize：TUI（终端尺寸）、Web（输出区域）、WASM（窗口）自动同步远端 PTY，并展示 SessionResized 尺寸

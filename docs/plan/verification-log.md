@@ -1014,6 +1014,19 @@
   ```
 - 另加：构建产物达到阈值 95% 时输出警告
 
+## V-2026-12-10-98 · 策略变更审计 + wasm 门禁收紧
+
+- 审批策略变更落审计：`<data>/approval-policy.log`（JSONL：ts_ms/action/workspace），
+  allow 与 deny 均记录；撤回不存在的规则不写
+- 新增 daemon `policy-history`、client 方法、CLI `policy-audit`
+- wasm 体积门禁 **300 KB → 260 KB**（当前产物 234,676 bytes，余量 ~25 KB）；
+  build.sh 提示无 binaryen 时可用 `WASM_SIZE_LIMIT` 覆盖
+- 验证：
+  - core 单测扩展：审计条数/动作/工作区，撤回不存在规则不记录
+  - `./scripts/e2e-policy-audit.sh`：allow alpha/beta → deny alpha → deny 不存在的规则，
+    审计恰 3 条且不含 nonexistent
+- 结论：策略变更有可审计轨迹；wasm 体积约束更严格
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
