@@ -62,6 +62,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-resize.sh
   echo "==> e2e: event sequence continuity"
   ./scripts/e2e-event-seq.sh
+  echo "==> e2e: truncated log sequence semantics"
+  ./scripts/e2e-truncated-seq.sh
   echo "==> e2e: cli resume --last"
   ./scripts/e2e-cli-resume-last.sh
   echo "==> e2e: resume idempotent"

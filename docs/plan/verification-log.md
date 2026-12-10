@@ -1525,6 +1525,22 @@
 - 验证连跑 3 次：`seq-ok: 共 9 条事件，1..9 连续`
 - 结论：断点续传依赖的序号约定有端到端守护（压缩场景由 truncation E2E 覆盖）
 
+## V-2026-12-10-143 · 压缩后序号语义 E2E + 压缩与追加的竞态修复
+
+- **写测试时发现的真实缺陷**：退出收尾压缩与读取线程并发。压缩 `rename` 新文件后，
+  旧 `BufWriter` 仍指向已删除 inode，后续 append 写进旧 inode → **尾部事件丢失**
+  （表现为 `snapshot.last_seq` > 日志最大序号，且日志大小异常）
+- 修复：`EventLog` 增加 `swap: Mutex<()>`，`append` 与 `compact` 互斥；`compact` 在临界区内
+  先 flush 并**丢弃旧 writer**（关闭旧 inode 的 fd），再 replay/写临时文件/rename
+- 新增 core 回归测试 `exit_compaction_keeps_all_events_after_stabilization`：
+  高吞吐会话退出后轮询到稳定，断言 `snapshot.last_seq == 日志最大序号`（防丢数据）
+- 新 `./scripts/e2e-truncated-seq.sh`：5MB 触发压缩后校验
+  - 头部保留 `SessionCreated` / `AgentSpawned`
+  - 整体序号严格递增；每个 `LogTruncated` 序号 = 被丢弃的最后一条且其后仍有事件
+  - `snapshot.last_seq` == 最后事件序号；日志有界（<4.3MiB）
+- 验证连跑 4 次通过：`tseq-ok: … last_seq=227567，日志 2,563,763 bytes`
+- 结论：压缩语义与「不丢尾部事件」都有测试守护（此前只有间接的 `truncated` 断言）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
