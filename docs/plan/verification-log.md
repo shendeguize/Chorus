@@ -1200,6 +1200,19 @@
   ```
 - 结论：WASM 壳断线恢复后不再使用陈旧状态（Web 壳原本每次 connect 都会重新拉取）
 
+## V-2026-12-10-114 · TUI 断线重连与自动恢复
+
+- TUI 每 2s 用**独立探测连接**判断 daemon 存活（不复用可能已失效的主连接）
+- 观察到断开后标记状态；daemon 恢复时重建主连接、刷新会话列表并重新订阅
+- 旧会话已被标记 `interrupted` 时**自动 `resume`** 并切换到新会话，继续可用
+- 调试开关：`CHORUS_TUI_DEBUG=1` 输出健康检查/按键事件（仅调试用）
+- 验证 `./scripts/e2e-tui-reconnect.sh`（PTY 真实按键）：
+  启动 → 杀 daemon（保持断开 2.5s）→ 重启 → 状态显示「已重新连接，会话已恢复（旧 → 新）」→
+  输入 `hello-reconnect` 在恢复后的会话中回显
+- 测试踩坑：crossterm 原始模式下回车必须是 `\r`（`\n` 会被当普通字符，导致卡在输入模式）；
+  旧版脚本用 FIFO 作为 TUI stdin 会 `Failed to initialize input reader`，必须用 `script` 伪终端
+- 结论：TUI 在 daemon 重启后无需退出，自动重连并恢复会话
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

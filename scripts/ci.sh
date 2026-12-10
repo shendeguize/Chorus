@@ -120,6 +120,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-tui-pair-complete.sh
   echo "==> e2e: tui interrupted resume"
   ./scripts/e2e-tui-resume.sh
+  echo "==> e2e: tui daemon reconnect"
+  ./scripts/e2e-tui-reconnect.sh
   echo "==> e2e: browser-driven pairing"
   ./scripts/e2e-web-pairing-browser.sh
   echo "==> e2e: browser-driven session"

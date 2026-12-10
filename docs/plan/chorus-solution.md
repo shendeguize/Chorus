@@ -168,6 +168,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - TUI 插件面板：`l` 列出插件、↑/↓ 选择、`r` 运行并显示结果
 - TUI 同步面板：`v` 显示版本/条数/冲突/epoch 与已配对设备，`r` 轮换密钥
 - TUI 中断会话：列表标记 `interrupted`，`r` 一键恢复并切换到新会话
+- TUI 断线重连：daemon 重启后自动重连、刷新并**自动 resolve 恢复 interrupted 会话**（`CHORUS_TUI_DEBUG=1` 可看健康检查日志）
 - Web 中断会话：会话行显示「interrupted（点击恢复）」，点击恢复并订阅新会话
 - WASM 中断会话：会话列表 interrupted 行带「恢复」按钮，恢复后自动订阅新会话
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
