@@ -2302,6 +2302,20 @@
   - `e2e-desktop` probe 断言含 `result` 块且 `ok=true`、标题含「测试通过」
 - 结论：主视图现在能稳定展示「对话 + 成果」，且长会话可滚动、自动跟随
 
+## V-2026-12-10-206 · 成果面板（右侧汇总 + 点击定位）
+
+- 右侧新增「成果」面板：汇总当前会话所有成果卡（✓/✗ + 标题），点击可滚动定位到对应对话块
+- 实现：`collect_results()` 从对话块提取 `(block_index, title, ok)`；面板项点击调用
+  `ScrollHandle::scroll_to_top_of_item(block_index + 1)`
+- 实测暴露并修复的布局缺陷：成果面板最初被插到根容器（`h_full` 在纵向 flex 里挤占整窗高度），
+  对话区被压成 0 高、界面显示为空白；改为 body 行的第三个子列后恢复正常
+  —— 这个问题只有截图/像素统计才能发现（日志里 blocks=7、output=231 都正常）
+- 验证：
+  - 7 个桌面单测（新增 `collects_results_from_blocks`）
+  - 截图像素：右侧面板底色 89k、成果卡底色 17.6k、对话区文字 1.35%（修复前为 0）
+  - `e2e-desktop` 全通过
+- 结论：成果从「内联卡片」升级为「可汇总、可定位」的阶段成果清单
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

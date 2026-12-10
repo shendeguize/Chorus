@@ -313,6 +313,18 @@ mod block_tests {
     }
 
     #[test]
+    fn collects_results_from_blocks() {
+        let blocks = parse_blocks(
+            "test result: ok. 124 passed; 0 failed\n\n普通说明\n\ntest result: FAILED. 1 failed\n",
+        );
+        let results = super::collect_results(&blocks);
+        assert_eq!(results.len(), 2, "{results:?}");
+        assert!(results[0].2);
+        assert!(!results[1].2);
+        assert!(results[0].1.contains("测试通过"));
+    }
+
+    #[test]
     fn empty_text_has_no_blocks() {
         assert!(parse_blocks("").is_empty());
         assert!(parse_blocks("   \n\n").is_empty());
@@ -850,6 +862,18 @@ fn state_style(row: &SessionRow) -> (&'static str, u32) {
     }
 }
 
+/// 从对话块中汇总「成果」清单（用于右侧成果面板）。
+fn collect_results(blocks: &[Block]) -> Vec<(usize, String, bool)> {
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| match block {
+            Block::Result { title, ok, .. } => Some((index, title.clone(), *ok)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn workspace_name(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     trimmed
@@ -1275,6 +1299,9 @@ impl gpui::Render for Desktop {
                 })
                 .collect::<Vec<_>>();
 
+        let results = collect_results(&self.blocks);
+        let results_view = cx.weak_entity();
+
         let active_workspace = self
             .sessions
             .get(self.selected)
@@ -1584,7 +1611,105 @@ impl gpui::Render for Desktop {
                                         ),
                                 ),
                             ),
+                    )
+            .child(
+                div()
+                    .w(px(272.))
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .bg(c(theme::PANEL))
+                    .border_l_1()
+                    .border_color(c(theme::BORDER))
+                    .child(
+                        div()
+                            .px_4()
+                            .pt_3()
+                            .pb_2()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c(theme::FAINT))
+                                    .child(format!("成果 · {}", results.len())),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c(theme::FAINT))
+                                    .child("点击定位"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .px_2()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(if results.is_empty() {
+                                div()
+                                    .px_2()
+                                    .py_2()
+                                    .text_xs()
+                                    .text_color(c(theme::FAINT))
+                                    .child("暂无成果 · 测试/构建/文档检查完成后会汇总到这里")
+                                    .into_any_element()
+                            } else {
+                                div().hidden().into_any_element()
+                            })
+                            .children(results.iter().map(|(block_index, title, ok)| {
+                                let (bg, accent, icon) = if *ok {
+                                    (theme::RESULT_OK_BG, theme::SUCCESS, "✓")
+                                } else {
+                                    (theme::RESULT_ERR_BG, theme::DANGER, "✗")
+                                };
+                                let target = *block_index + 1;
+                                let handle = self.scroll.clone();
+                                let view = results_view.clone();
+                                div()
+                                    .id(("result-jump", *block_index))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(c(bg))
+                                    .border_l_2()
+                                    .border_color(c(accent))
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(c(theme::ELEVATED)))
+                                    .on_click(move |_event, _window, cx| {
+                                        handle.scroll_to_top_of_item(target);
+                                        view.update(cx, |state, cx| {
+                                            state.status = "已定位到成果".into();
+                                            cx.notify();
+                                        })
+                                        .ok();
+                                    })
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c(accent))
+                                                    .child(icon),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c(theme::TEXT))
+                                                    .child(title.clone()),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            })),
                     ),
+            )
             )
             .child(
                 div()
