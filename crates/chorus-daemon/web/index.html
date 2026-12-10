@@ -62,7 +62,15 @@
   <div id="policy-list" style="font-size:12px;color:#444"></div>
   <div id="policy-history" style="font-size:11px;color:#888"></div>
   <h4 style="margin:14px 0 6px">安全审计</h4>
-  <div class="row"><button id="audit-refresh">刷新审计</button></div>
+  <div class="row">
+    <select id="audit-source">
+      <option value="">全部来源</option>
+      <option value="policy">policy</option>
+      <option value="vault">vault</option>
+      <option value="plugin">plugin</option>
+    </select>
+    <button id="audit-refresh">刷新审计</button>
+  </div>
   <div id="audit-list" style="font-size:11px;color:#666"></div>
   <div class="row"><input id="policy-input" placeholder="工作区前缀，如 /tmp/workspace" style="flex:1"><button id="policy-add">添加</button></div>
 </aside>
@@ -314,7 +322,10 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
-$("audit-refresh").onclick = () => send({cmd: "audit", limit: 20});
+$("audit-refresh").onclick = () => {
+  const source = $("audit-source").value;
+  send(source ? {cmd: "audit", limit: 20, source} : {cmd: "audit", limit: 20});
+};
 $("policy-add").onclick = () => {
   const workspace = ($("policy-input").value || "").trim();
   send({cmd: "approval-policy", action: "allow", workspace});
