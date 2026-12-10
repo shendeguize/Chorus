@@ -1296,6 +1296,15 @@
   清理后必须同时从会话表移除，否则 `snapshot` 仍能命中已删除日志
 - 结论：会话日志目录可配置上限，长期运行不会无限增长
 
+## V-2026-12-10-122 · 存储统计（storage）
+
+- core `storage_stats()`：会话数、日志总字节、live/interrupted/exited 分类
+- daemon `storage` 命令额外统计数据目录总大小（递归）；client `storage()`；CLI `storage`（支持全局 `--json`）
+- 验证 `./scripts/e2e-storage.sh`：空目录 sessions=0 → 2 退出 + 1 运行中后
+  sessions≥3 / live=1 / exited≥2 / bytes>0 → `prune --keep 0` 后 exited=0 且字节下降（880 → 202 bytes）
+  → `--json` 含 data_bytes
+- 结论：可观测会话日志占用，便于容量告警与定期清理
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
