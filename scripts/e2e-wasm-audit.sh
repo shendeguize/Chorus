@@ -43,13 +43,25 @@ script="(async () => {
   }
   window.s7_policy_add('/tmp/wasm-audit');
   if (!(await wait(() => audit().includes('/tmp/wasm-audit')))) return 'FAIL no-refresh; ' + audit();
-  return 'step-audit-visible,step-refresh';
+  window.s7_audit_set_source('policy');
+  if (!(await wait(() => audit().includes('policy') && !audit().includes('vault')))) {
+    return 'FAIL filter-policy; ' + audit();
+  }
+  window.s7_audit_set_source('vault');
+  if (!(await wait(() => audit().includes('vault') && !audit().includes('policy')))) {
+    return 'FAIL filter-vault; ' + audit();
+  }
+  window.s7_audit_set_source('');
+  if (!(await wait(() => audit().includes('policy') && audit().includes('vault')))) {
+    return 'FAIL filter-all; ' + audit();
+  }
+  return 'step-audit-visible,step-refresh,step-filter';
 })()"
 node scripts/cdp-drive.mjs script \
   "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-audit-visible|step-refresh" \
+  "$script" "step-audit-visible|step-refresh|step-filter" \
   "(window.s7_audit_text ? window.s7_audit_text() : '').includes('policy')" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "WASM 审计场景失败"; tail -8 "$tmp/cdp.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 
-echo "e2e-wasm-audit OK: WASM 展示统一审计并在策略变更后刷新"
+echo "e2e-wasm-audit OK: WASM 展示统一审计、策略变更后刷新，并可按来源过滤"

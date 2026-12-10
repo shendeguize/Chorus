@@ -46,6 +46,7 @@ mod wasm_impl {
     static mut PENDING_SELECT: String = String::new();
     static mut POLICY_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
+    static mut AUDIT_SOURCE: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -89,6 +90,7 @@ mod wasm_impl {
             APPROVAL_TEXT.clear();
             POLICY_TEXT.clear();
             AUDIT_TEXT.clear();
+            AUDIT_SOURCE.clear();
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -442,7 +444,23 @@ mod wasm_impl {
     /// 刷新统一安全审计。
     #[no_mangle]
     pub extern "C" fn audit_refresh() {
-        send("{\"cmd\":\"audit\",\"limit\":20}", CTRL);
+        let source = unsafe { AUDIT_SOURCE.clone() };
+        let request = if source.is_empty() {
+            json!({"cmd":"audit","limit":20})
+        } else {
+            json!({"cmd":"audit","limit":20,"source":source})
+        }
+        .to_string();
+        send(&request, CTRL);
+    }
+
+    /// 设置审计来源筛选（空串 = 全部），并立即刷新。
+    #[no_mangle]
+    pub extern "C" fn audit_set_source(ptr: *const u8, len: usize) {
+        let source = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let source = String::from_utf8_lossy(source).into_owned();
+        unsafe { AUDIT_SOURCE = source };
+        audit_refresh();
     }
 
     /// 统一审计文本（每行 `source action detail`）。
@@ -853,6 +871,7 @@ mod wasm_impl {
                 APPROVAL_TEXT.clear();
                 POLICY_TEXT.clear();
                 AUDIT_TEXT.clear();
+                AUDIT_SOURCE.clear();
                 EVENT_COUNT += 1;
             },
             _ => {}

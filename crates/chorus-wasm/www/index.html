@@ -259,6 +259,13 @@ window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(a
 window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
+window.s7_audit_set_source = (source) => {
+  const bytes = encoder.encode(source || "");
+  const ptr = writeInto(bytes);
+  instance.exports.audit_set_source(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
 window.s7_policy_refresh = () => { instance.exports.policy_refresh(); return true; };
 window.s7_policy_add = (workspace) => {
   policyRefreshDue = Date.now() + 300;
@@ -411,10 +418,23 @@ setInterval(() => {
   if (auditBox.dataset.rendered !== auditHtml) {
     auditBox.dataset.rendered = auditHtml;
     auditBox.innerHTML = auditHtml;
+    const select = document.createElement("select");
+    select.id = "audit-source";
+    select.style.fontSize = "11px";
+    [["", "全部来源"], ["policy", "policy"], ["vault", "vault"], ["plugin", "plugin"]].forEach(
+      ([value, label]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        select.appendChild(option);
+      },
+    );
+    select.onchange = () => window.s7_audit_set_source(select.value);
     const refresh = document.createElement("button");
     refresh.textContent = "刷新审计";
     refresh.style.fontSize = "11px";
     refresh.onclick = () => window.s7_audit_refresh();
+    auditBox.appendChild(select);
     auditBox.appendChild(refresh);
   }
   const policyText = window.s7_policy_text ? window.s7_policy_text() : "";
