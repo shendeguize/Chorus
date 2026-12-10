@@ -167,4 +167,49 @@ wasm_shape=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-diag.out" | sed
 [ "$web_shape" = "$cli_shape" ] || { echo "Web 诊断包口径不一致: ${web_shape} vs ${cli_shape}"; exit 1; }
 [ "$wasm_shape" = "$cli_shape" ] || { echo "WASM 诊断包口径不一致: ${wasm_shape} vs ${cli_shape}"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+# 运行时长一致性：CLI uptime 递增；TUI/Web/WASM 都显示「运行:」，且秒级数值接近 CLI
+uptime1=$(cli --json info | python3 -c 'import json,sys; print(json.load(sys.stdin)["uptime_ms"])')
+sleep 1.2
+uptime2=$(cli --json info | python3 -c 'import json,sys; print(json.load(sys.stdin)["uptime_ms"])')
+[ "$uptime2" -gt "$uptime1" ] || { echo "uptime 未递增: ${uptime1} -> ${uptime2}"; exit 1; }
+cli_secs=$(( uptime2 / 1000 ))
+
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 >"$tmp/tui-uptime.txt" 2>&1 || true
+tui_secs=$(tr -d ' ' <"$tmp/tui-uptime.txt" | sed -n 's/.*运行:\([0-9]*\)s.*/\1/p' | head -1)
+[ -n "$tui_secs" ] || { echo "TUI 未显示运行时长"; head -8 "$tmp/tui-uptime.txt"; exit 1; }
+
+web_uptime_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (document.getElementById('endpoints-info')?.textContent || '');
+  for (let i = 0; i < 100 && !text().includes('运行:'); i++) await sleep(200);
+  const match = text().match(/运行:\s*(?:([0-9]+)h)?\s*(?:([0-9]+)m)?\s*([0-9]+)s/);
+  if (!match) return 'FAIL no-uptime; ' + text();
+  return String((Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0));
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_uptime_script" "" \
+  "!!document.getElementById('endpoints-info')" >"$tmp/web-uptime.out" 2>"$tmp/web-uptime.err" \
+  || { echo "Web 运行时长读取失败"; tail -8 "$tmp/web-uptime.err"; exit 1; }
+web_secs=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-uptime.out" | sed 's/.*result="//;s/"$//')
+
+wasm_uptime_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (window.s7_endpoints_text ? window.s7_endpoints_text() : '');
+  for (let i = 0; i < 100 && !text().includes('运行:'); i++) await sleep(200);
+  const match = text().match(/运行:\s*(?:([0-9]+)h)?\s*(?:([0-9]+)m)?\s*([0-9]+)s/);
+  if (!match) return 'FAIL no-uptime; ' + text();
+  return String((Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0));
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_uptime_script" "" "!!window.s7_endpoints_text" >"$tmp/wasm-uptime.out" 2>"$tmp/wasm-uptime.err" \
+  || { echo "WASM 运行时长读取失败"; tail -8 "$tmp/wasm-uptime.err"; exit 1; }
+wasm_secs=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-uptime.out" | sed 's/.*result="//;s/"$//')
+
+for pair in "TUI:${tui_secs}" "Web:${web_secs}" "WASM:${wasm_secs}"; do
+  label=${pair%%:*}; secs=${pair##*:}
+  if [ "$secs" -lt "$((cli_secs - 5))" ] || [ "$secs" -gt "$((cli_secs + 30))" ]; then
+    echo "${label} 运行时长与 CLI 差距过大: ${secs}s vs CLI ${cli_secs}s"; exit 1
+  fi
+done
+
+echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

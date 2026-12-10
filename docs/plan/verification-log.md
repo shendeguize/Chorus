@@ -1812,6 +1812,16 @@
   ```
 - 结论：运维视图可直观看出 daemon 是否刚重启过、已运行多久
 
+## V-2026-12-10-165 · 运行时长跨壳一致性 E2E
+
+- 扩展 `e2e-cross-shell-ops`：
+  1. CLI `info.uptime_ms` 两次采样必须**递增**
+  2. TUI 同步面板、Web `endpoints-info`、WASM `endpoints_text()` 都必须出现「运行: Ns」
+  3. 三端解析出的秒数与 CLI 相差在 5s（下限）/30s（上限）内
+- 调试：正则需容忍「运行: 6s」中的空格（`运行:\s*(?:Nh)?\s*(?:Nm)?\s*Ns`）
+- 连跑 3 次通过：`uptime=5s … 在 CLI/TUI/Web/WASM 一致`
+- 结论：运行时长三壳同源且随 daemon 运行递增
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
