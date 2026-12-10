@@ -198,6 +198,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "policy" => {
+            let action = cmd_args.first().map(String::as_str).unwrap_or("list");
+            let policy = match action {
+                "allow" => {
+                    let workspace = cmd_args
+                        .get(1)
+                        .ok_or("policy allow 需要 <workspace-prefix>")?;
+                    client.approval_policy_allow(workspace)?
+                }
+                "deny" => {
+                    let workspace = cmd_args
+                        .get(1)
+                        .ok_or("policy deny 需要 <workspace-prefix>")?;
+                    client.approval_policy_deny(workspace)?
+                }
+                _ => client.approval_policy()?,
+            };
+            if policy.is_empty() {
+                outln!("(no auto-approve rules)");
+            }
+            for item in policy {
+                outln!("{item}");
+            }
+        }
         "events" => {
             let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
             for record in client.replay(session, 0)? {
@@ -504,6 +528,7 @@ fn print_help() {
          resume <id>                  恢复中断会话\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
+         policy [allow|deny <prefix>] 审批自动通过策略\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \

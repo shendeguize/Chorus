@@ -403,6 +403,34 @@ pub(crate) fn execute(
                 Err(err) => error_json(&err),
             })
         }
+        "approval-policy" => {
+            let action = request
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("list");
+            let workspace = request
+                .get("workspace")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Outcome::Reply(match action {
+                "allow" => match manager.allow_approvals_for(workspace) {
+                    Ok(()) => {
+                        json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
+                    }
+                    Err(err) => error_json(&err),
+                },
+                "deny" => match manager.deny_approvals_for(workspace) {
+                    Ok(_) => {
+                        json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
+                    }
+                    Err(err) => error_json(&err),
+                },
+                _ => match manager.approval_policy() {
+                    Ok(policy) => json!({"ok": true, "policy": policy}),
+                    Err(err) => error_json(&err),
+                },
+            })
+        }
         "events" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);

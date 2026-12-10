@@ -315,6 +315,47 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing result"))
     }
 
+    /// 审批自动通过策略：列出。
+    pub fn approval_policy(&mut self) -> std::io::Result<Vec<String>> {
+        let reply = self.call(json!({"cmd":"approval-policy","action":"list"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["policy"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_string))
+            .collect())
+    }
+
+    /// 审批自动通过策略：允许某工作区前缀。
+    pub fn approval_policy_allow(&mut self, workspace: &str) -> std::io::Result<Vec<String>> {
+        let reply =
+            self.call(json!({"cmd":"approval-policy","action":"allow","workspace":workspace}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["policy"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_string))
+            .collect())
+    }
+
+    /// 审批自动通过策略：移除某工作区前缀。
+    pub fn approval_policy_deny(&mut self, workspace: &str) -> std::io::Result<Vec<String>> {
+        let reply =
+            self.call(json!({"cmd":"approval-policy","action":"deny","workspace":workspace}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["policy"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_string))
+            .collect())
+    }
+
     /// 回放会话事件（调试/审计用）。
     pub fn replay(
         &mut self,
