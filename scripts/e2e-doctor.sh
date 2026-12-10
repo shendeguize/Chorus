@@ -69,6 +69,15 @@ perm_out=$(cli doctor)
 printf '%s\n' "$perm_out" | grep -q "\[warn\] server" || { echo "socket 权限非 0600 应 warn: $perm_out"; exit 1; }
 chmod 600 "$tmp/d.sock"
 
+# 会话日志健康：损坏帧应告警，移除后恢复 ok
+printf '%s\n' "$out" | grep -q "\[ok\] session_logs" || { echo "缺少 session_logs ok 检查: $out"; exit 1; }
+printf 'garbage-not-a-frame' > "$tmp/data/s0000000000000000a.log"
+corrupt_out=$(cli doctor)
+printf '%s\n' "$corrupt_out" | grep -q "\[warn\] session_logs.*corrupt=1" \
+  || { echo "损坏日志未告警: $corrupt_out"; exit 1; }
+rm -f "$tmp/data/s0000000000000000a.log"
+cli doctor | grep -q "\[ok\] session_logs" || { echo "移除损坏日志后未恢复 ok"; exit 1; }
+
 # 信任根检查项
 printf '%s\n' "$out" | grep -q "plugin_trust" || { echo "缺少 plugin_trust 检查: $out"; exit 1; }
 
@@ -103,4 +112,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"

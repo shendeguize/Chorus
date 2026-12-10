@@ -605,6 +605,35 @@ pub(crate) fn execute(
                 format!("监听端点: {}", endpoints.join(" ")),
             );
 
+            // 会话日志健康：逐个回放，检测损坏帧（尾部残帧可容忍）
+            let log_ids = manager.log().session_ids();
+            let mut corrupt: Vec<String> = Vec::new();
+            let mut decoded = 0usize;
+            for id in log_ids.iter().take(200) {
+                match manager.log().replay(id, 0) {
+                    Ok(_) => decoded += 1,
+                    Err(_) => corrupt.push(id.clone()),
+                }
+            }
+            if corrupt.is_empty() {
+                push(
+                    "session_logs",
+                    "ok",
+                    format!("logs={} decoded={decoded}", log_ids.len()),
+                );
+            } else {
+                push(
+                    "session_logs",
+                    "warn",
+                    format!(
+                        "logs={} decoded={decoded} corrupt={} ({})",
+                        log_ids.len(),
+                        corrupt.len(),
+                        corrupt.join(",")
+                    ),
+                );
+            }
+
             // 插件：信任根数量与审计条目
             let plugin_count = plugins.audit(usize::MAX).len();
             let trust_roots = plugins.trust_roots();

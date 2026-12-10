@@ -1564,6 +1564,17 @@
 - 连跑 3 次通过：`退出可见 838/951/860ms`
 - 结论：退出延迟与事件顺序都有端到端守护，防止「收尾压缩拖慢退出/破坏顺序」回归
 
+## V-2026-12-10-146 · doctor 会话日志健康检查
+
+- doctor 新增 `session_logs`：逐个回放会话日志（最多 200 个），
+  `ok: logs=N decoded=N`；存在损坏帧时 `warn: … corrupt=K (ids)`（尾部残帧仍可容忍）
+- 验证（扩展 `e2e-doctor`）：
+  - 正常：`[ok] session_logs: logs=0 decoded=0`
+  - 写入合法 id 的垃圾日志：`[warn] session_logs: logs=1 decoded=0 corrupt=1 (s000…)`
+  - 移除后恢复 `[ok] session_logs`
+  - 全部断言通过：`e2e-doctor OK: … 日志损坏告警 …`
+- 结论：部署检查可发现日志损坏（崩溃残留之外的帧级损坏），便于及早导出/清理
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
