@@ -84,6 +84,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-audit-retention.sh
   echo "==> e2e: audit filter and export"
   ./scripts/e2e-audit-filter.sh
+  echo "==> e2e: audit time window"
+  ./scripts/e2e-audit-window.sh
   echo "==> e2e: tui snapshot recovery"
   ./scripts/e2e-tui-recovery.sh
   echo "==> e2e: web shell"

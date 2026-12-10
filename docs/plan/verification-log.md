@@ -1152,6 +1152,15 @@
   `!!` 门禁 + 内部轮询、失败重试 3 次提升稳定性
 - 结论：审计数据在各壳一致，可作为跨壳回归基线
 
+## V-2026-12-10-110 · 审计时间窗口过滤
+
+- daemon `audit` 支持 `since_ms` / `until_ms`（合并后先过滤再 limit 截断）
+- client：`audit_unified_window(limit, source, since_ms, until_ms)`（原 filtered 方法委托）
+- CLI：`audit --unified --since/--until`，支持 **epoch 毫秒**与相对时间（`30s/5m/2h/7d`）；非法表达式报错
+- 验证 `./scripts/e2e-audit-window.sh`：最近 1h 命中 policy/vault；未来起点为空；过期 until 为空；
+  epoch ms 生效；`--since 5x` 报错
+- 结论：审计可按时间窗口检索（配合来源过滤/导出使用）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
