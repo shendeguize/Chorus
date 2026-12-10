@@ -61,6 +61,9 @@
   <h4 style="margin:14px 0 6px">审批自动通过</h4>
   <div id="policy-list" style="font-size:12px;color:#444"></div>
   <div id="policy-history" style="font-size:11px;color:#888"></div>
+  <h4 style="margin:14px 0 6px">安全审计</h4>
+  <div class="row"><button id="audit-refresh">刷新审计</button></div>
+  <div id="audit-list" style="font-size:11px;color:#666"></div>
   <div class="row"><input id="policy-input" placeholder="工作区前缀，如 /tmp/workspace" style="flex:1"><button id="policy-add">添加</button></div>
 </aside>
 <main>
@@ -180,6 +183,7 @@ function connect() {
       send({cmd: "peers"});
       send({cmd: "approval-policy", action: "list"});
       send({cmd: "policy-history"});
+      send({cmd: "audit", limit: 20});
     }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
     if (msg.result !== undefined && msg.ok) {
@@ -203,9 +207,19 @@ function connect() {
         remove.textContent = "移除";
         remove.onclick = () => {
           send({cmd: "approval-policy", action: "deny", workspace: rule});
-          setTimeout(() => send({cmd: "policy-history"}), 300);
+          setTimeout(() => { send({cmd: "policy-history"}); send({cmd: "audit", limit: 20}); }, 300);
         };
         row.appendChild(remove);
+        box.appendChild(row);
+      });
+    }
+    if (msg.unified && msg.ok) {
+      const box = $("audit-list");
+      box.innerHTML = "";
+      if (!msg.unified.length) box.textContent = "（暂无记录）";
+      msg.unified.slice(0, 15).forEach((entry) => {
+        const row = document.createElement("div");
+        row.textContent = "· " + (entry.source || "?") + " " + (entry.action || "?") + " " + (entry.detail || "");
         box.appendChild(row);
       });
     }
@@ -300,10 +314,11 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+$("audit-refresh").onclick = () => send({cmd: "audit", limit: 20});
 $("policy-add").onclick = () => {
   const workspace = ($("policy-input").value || "").trim();
   send({cmd: "approval-policy", action: "allow", workspace});
-  setTimeout(() => send({cmd: "policy-history"}), 300);
+  setTimeout(() => { send({cmd: "policy-history"}); send({cmd: "audit", limit: 20}); }, 300);
 };
 $("vault-rotate").onclick = () => {
   send({cmd: "vault-rotate"});
