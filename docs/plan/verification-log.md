@@ -1958,6 +1958,19 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：无需翻环境变量即可查看 daemon 实际生效配置与默认值对比
 
+## V-2026-12-10-178 · 配置摘要三壳可见
+
+- TUI 同步面板：监听行追加 `配置: <effective 或 全部默认>`
+- Web：`endpoints-info` 追加 `配置: …`（统一 `renderEndpointsInfo()` 渲染，避免 info/config 回复顺序覆盖）
+- WASM：新增 `config_refresh/config_text_*`，运维区显示配置摘要；连接后自动拉取
+- 验证（扩展 `e2e-cross-shell-ops`）：CLI `config.effective` 与 TUI/Web/WASM 显示一致
+  ```
+  e2e-cross-shell-ops OK: config=全部默认 … 在 CLI/TUI/Web/WASM 一致
+  ```
+- 调试：Web 曾因「config 回复先于 info 回复」导致摘要被覆盖，改为共享渲染函数后修复
+- 连跑 3 次 + 全量 CI 通过
+- 结论：三壳无需 CLI 即可看到是否改过默认配置
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

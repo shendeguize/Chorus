@@ -25,6 +25,7 @@
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="endpoints" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="proto-warning" style="display:none;font-size:12px;color:#b00;margin-bottom:6px"></div>
@@ -306,6 +307,8 @@ window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.ex
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
 window.s7_proto_major = () => instance.exports.proto_major();
+window.s7_config_text = () => read(instance.exports.config_text_ptr(), instance.exports.config_text_len());
+window.s7_config_refresh = () => { instance.exports.config_refresh(); return true; };
 window.opsRefreshes = 0;
 let lastOpsRefreshMs = 0;
 window.refreshOps = (force) => {
@@ -314,6 +317,7 @@ window.refreshOps = (force) => {
   if (!force && now - lastOpsRefreshMs < 2000) return false;
   lastOpsRefreshMs = now;
   window.s7_info_refresh();
+  window.s7_config_refresh();
   window.s7_storage_refresh();
   window.s7_doctor_refresh();
   window.s7_diagnostics_refresh();
@@ -516,6 +520,7 @@ setInterval(() => {
     window.s7_info_refresh();
     window.s7_diagnostics_refresh();
     window.s7_plugins_refresh();
+    window.s7_config_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
   }
@@ -534,6 +539,12 @@ setInterval(() => {
   if (endpointsBox.dataset.rendered !== endpointsText) {
     endpointsBox.dataset.rendered = endpointsText;
     endpointsBox.textContent = endpointsText;
+  }
+  const configText = window.s7_config_text ? window.s7_config_text() : "";
+  const configBox = document.getElementById("config-summary");
+  if (configBox.dataset.rendered !== configText) {
+    configBox.dataset.rendered = configText;
+    configBox.textContent = configText;
   }
   const storageText = window.s7_storage_text ? window.s7_storage_text() : "";
   const storageBox = document.getElementById("storage");

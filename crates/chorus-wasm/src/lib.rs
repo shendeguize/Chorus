@@ -49,6 +49,7 @@ mod wasm_impl {
     static mut STORAGE_TEXT: String = String::new();
     static mut DOCTOR_TEXT: String = String::new();
     static mut ENDPOINTS_TEXT: String = String::new();
+    static mut CONFIG_TEXT: String = String::new();
     static mut DIAGNOSTICS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
@@ -99,6 +100,7 @@ mod wasm_impl {
             STORAGE_TEXT.clear();
             DOCTOR_TEXT.clear();
             ENDPOINTS_TEXT.clear();
+            CONFIG_TEXT.clear();
             DIAGNOSTICS_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
@@ -577,6 +579,23 @@ mod wasm_impl {
         unsafe { ENDPOINTS_TEXT.len() }
     }
 
+    /// 拉取配置快照。
+    #[no_mangle]
+    pub extern "C" fn config_refresh() {
+        send("{\"cmd\":\"config\"}", CTRL);
+    }
+
+    /// 配置摘要文本。
+    #[no_mangle]
+    pub extern "C" fn config_text_ptr() -> *const u8 {
+        unsafe { CONFIG_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn config_text_len() -> usize {
+        unsafe { CONFIG_TEXT.len() }
+    }
+
     /// 本 wasm 客户端编译时使用的协议主版本。
     #[no_mangle]
     pub extern "C" fn proto_major() -> u32 {
@@ -839,6 +858,31 @@ mod wasm_impl {
                     .unwrap_or_else(|_| "diagnostics: (序列化失败)".to_string());
                 unsafe { DIAGNOSTICS_TEXT = text };
             }
+            if let Some(config) = value
+                .get("config")
+                .and_then(|c| c.get("entries"))
+                .and_then(Value::as_array)
+            {
+                let effective: Vec<String> = value
+                    .get("config")
+                    .and_then(|c| c.get("effective"))
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let summary = if effective.is_empty() {
+                    "全部默认".to_string()
+                } else {
+                    effective.join(" ")
+                };
+                let _ = config;
+                unsafe { CONFIG_TEXT = format!("配置: {summary}") };
+            }
             if let Some(endpoints) = value.get("endpoints") {
                 let mut parts = Vec::new();
                 for key in ["socket", "tcp", "http", "ws"] {
@@ -1065,6 +1109,7 @@ mod wasm_impl {
                 STORAGE_TEXT.clear();
                 DOCTOR_TEXT.clear();
                 ENDPOINTS_TEXT.clear();
+                CONFIG_TEXT.clear();
                 DIAGNOSTICS_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();

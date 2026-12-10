@@ -195,7 +195,33 @@ fn endpoints_text(client: &mut DaemonClient) -> String {
         let proto = info["proto"].as_u64().unwrap_or(0);
         text.push_str(&format!(" · daemon {version} (proto {proto})"));
     }
+    if let Ok(config) = client.config() {
+        text.push_str(&format!(" · 配置: {}", config_summary(&config)));
+    }
     text
+}
+
+fn config_summary(config: &serde_json::Value) -> String {
+    let effective = config["effective"].as_array().cloned().unwrap_or_default();
+    if !effective.is_empty() {
+        return effective
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    let invalid = config["invalid"].as_array().cloned().unwrap_or_default();
+    if !invalid.is_empty() {
+        return format!(
+            "非法: {}",
+            invalid
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
+    "全部默认".to_string()
 }
 
 fn human_uptime(ms: u64) -> String {

@@ -344,4 +344,35 @@ node scripts/cdp-drive.mjs script \
 wasm_proto=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-proto.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_proto" = "ok" ] || { echo "WASM 协议横幅异常: ${wasm_proto}"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: visibility-refresh+throttle 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+# 配置摘要：CLI config 的 effective 与 TUI/Web/WASM 显示一致
+config_effective=$(cli --json config | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["effective"]))')
+config_expected=${config_effective:-全部默认}
+tr -d ' ' <"$tmp/tui-uptime.txt" | grep -q "配置:${config_expected}" || {
+  echo "TUI 配置摘要不一致: $(tr -d ' ' <"$tmp/tui-uptime.txt" | grep -o '配置:[^│]*' | head -1)"; exit 1;
+}
+web_config_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (document.getElementById('endpoints-info')?.textContent || '');
+  for (let i = 0; i < 100 && !text().includes('配置:'); i++) await sleep(200);
+  return text().includes('配置: ${config_expected}') ? 'ok' : 'FAIL ' + text();
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_config_script" "" \
+  "!!document.getElementById('endpoints-info')" >"$tmp/web-config.out" 2>"$tmp/web-config.err" \
+  || { echo "Web 配置摘要失败"; tail -8 "$tmp/web-config.err"; exit 1; }
+web_config=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-config.out" | sed 's/.*result="//;s/"$//')
+[ "$web_config" = "ok" ] || { echo "Web 配置摘要不一致: ${web_config}"; exit 1; }
+
+wasm_config_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (window.s7_config_text ? window.s7_config_text() : '');
+  for (let i = 0; i < 100 && !text().includes('配置:'); i++) await sleep(200);
+  return text().includes('配置: ${config_expected}') ? 'ok' : 'FAIL ' + text();
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_config_script" "" "!!window.s7_config_text" >"$tmp/wasm-config.out" 2>"$tmp/wasm-config.err" \
+  || { echo "WASM 配置摘要失败"; tail -8 "$tmp/wasm-config.err"; exit 1; }
+wasm_config=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-config.out" | sed 's/.*result="//;s/"$//')
+[ "$wasm_config" = "ok" ] || { echo "WASM 配置摘要不一致: ${wasm_config}"; exit 1; }
+
+echo "e2e-cross-shell-ops OK: config=${config_expected} 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

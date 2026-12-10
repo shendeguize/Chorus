@@ -282,6 +282,7 @@ function connect() {
       send({cmd: "policy-history"});
       send({cmd: "audit", limit: 20});
       send({cmd: "storage"});
+      send({cmd: "config"});
     }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
     if (msg.result !== undefined && msg.ok) {
@@ -313,7 +314,8 @@ function connect() {
       if (msg.version) {
         text += (text ? " · " : "") + "daemon " + msg.version + " (proto " + (msg.proto ?? "?") + ")";
       }
-      $("endpoints-info").textContent = text;
+      window.endpointsBaseText = text;
+      window.renderEndpointsInfo();
       if (typeof msg.proto === "number" && msg.proto !== EXPECTED_PROTO) {
         const warning = $("proto-warning");
         warning.style.display = "block";
@@ -336,6 +338,15 @@ function connect() {
       const status = $("diag-status");
       status.textContent = "诊断包已生成（" + json.length + " bytes）";
       status.dataset.rendered = "1";
+    }
+    if (msg.config && Array.isArray(msg.config.entries)) {
+      const effective = msg.config.effective || [];
+      const invalid = msg.config.invalid || [];
+      const summary = invalid.length
+        ? "非法: " + invalid.join(" ")
+        : (effective.length ? effective.join(" ") : "全部默认");
+      window.configSummary = summary;
+      if (window.renderEndpointsInfo) window.renderEndpointsInfo();
     }
     if (msg.checks && Array.isArray(msg.checks)) {
       const box = $("doctor-list");
@@ -456,6 +467,14 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+window.endpointsBaseText = "";
+window.renderEndpointsInfo = () => {
+  const box = $("endpoints-info");
+  if (!box) return;
+  let text = window.endpointsBaseText || "";
+  if (window.configSummary) text += (text ? " · " : "") + "配置: " + window.configSummary;
+  box.textContent = text;
+};
 // 运维数据刷新（窗口重新可见时）：避免标签页长时间后台后看到过期信息
 window.opsRefreshes = 0;
 let lastOpsRefreshMs = 0;
@@ -468,6 +487,7 @@ window.refreshOps = (force) => {
   send({cmd: "storage"});
   send({cmd: "doctor"});
   send({cmd: "diagnostics"});
+  send({cmd: "config"});
   window.opsRefreshes += 1;
   window.lastOpsRefreshMs = now;
   const updated = document.getElementById("ops-updated");
