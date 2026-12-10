@@ -295,7 +295,8 @@ function applyEvent(record) {
   } else if (e.ToolCall) {
     log("工具调用: " + e.ToolCall.tool);
   } else if (e.ApprovalRequested) {
-    log("需审批: " + e.ApprovalRequested.reason);
+    log("需审批: " + e.ApprovalRequested.reason +
+      (e.ApprovalRequested.detail ? " · " + e.ApprovalRequested.detail : ""));
     $("approval-row").style.display = "flex";
   } else if (e.ApprovalResolved) {
     log(e.ApprovalResolved.approved ? "审批已通过" : "审批已拒绝");

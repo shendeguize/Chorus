@@ -271,8 +271,16 @@ impl App {
             Event::ToolCall { tool, .. } => {
                 self.status = format!("工具调用: {tool}");
             }
-            Event::ApprovalRequested { session, reason } => {
-                self.status = format!("需审批: {reason}（y 批准 / n 拒绝）");
+            Event::ApprovalRequested {
+                session,
+                reason,
+                detail,
+            } => {
+                self.status = if detail.is_empty() {
+                    format!("需审批: {reason}（y 批准 / n 拒绝）")
+                } else {
+                    format!("需审批: {reason} · {detail}（y 批准 / n 拒绝）")
+                };
                 self.needs_attention = true;
                 self.pending_approval = Some(session.clone());
             }
@@ -1843,6 +1851,7 @@ mod tests {
             event: Event::ApprovalRequested {
                 session: "s1".into(),
                 reason: "write outside workspace".into(),
+                detail: "rm -rf /tmp/x".into(),
             },
         };
         app.apply(&request);

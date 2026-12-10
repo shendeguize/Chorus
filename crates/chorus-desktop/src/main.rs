@@ -695,9 +695,16 @@ fn spawn_worker(
                                 changed = true;
                             }
                             chorus_proto::Event::ApprovalRequested {
-                                session, reason, ..
+                                session,
+                                reason,
+                                detail,
+                                ..
                             } => {
-                                last_snapshot.approval = Some(format!("{session}: {reason}"));
+                                last_snapshot.approval = Some(if detail.is_empty() {
+                                    format!("{session}: {reason}")
+                                } else {
+                                    format!("{session}: {reason} · {detail}")
+                                });
                                 changed = true;
                             }
                             chorus_proto::Event::ApprovalResolved { .. } => {

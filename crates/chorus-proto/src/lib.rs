@@ -69,6 +69,9 @@ pub enum Event {
         session: String,
         /// 原因摘要。
         reason: String,
+        /// 触发审批的上下文（命令/输出片段），旧日志缺省为空。
+        #[serde(default)]
+        detail: String,
     },
     /// 审批已有结论。
     ApprovalResolved {
@@ -320,6 +323,7 @@ mod tests {
             Event::ApprovalRequested {
                 session: "01JTEST".into(),
                 reason: "write outside workspace".into(),
+                detail: "rm -rf /tmp/x".into(),
             },
             Event::ApprovalResolved {
                 session: "01JTEST".into(),

@@ -1199,8 +1199,14 @@ mod wasm_impl {
             chorus_proto::Event::SessionResized { rows, cols, .. } => {
                 unsafe { SIZE_TEXT = format!("{rows}×{cols}") };
             }
-            chorus_proto::Event::ApprovalRequested { reason, .. } => {
-                unsafe { APPROVAL_TEXT = format!("需审批: {reason}") };
+            chorus_proto::Event::ApprovalRequested { reason, detail, .. } => {
+                unsafe {
+                    APPROVAL_TEXT = if detail.is_empty() {
+                        format!("需审批: {reason}")
+                    } else {
+                        format!("需审批: {reason} · {detail}")
+                    }
+                };
             }
             chorus_proto::Event::ApprovalResolved { .. } => unsafe {
                 APPROVAL_TEXT.clear();
@@ -1257,7 +1263,17 @@ mod wasm_impl {
                 .get("reason")
                 .and_then(Value::as_str)
                 .unwrap_or("审批请求");
-            unsafe { APPROVAL_TEXT = format!("需审批: {reason}") };
+            let detail = requested
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            unsafe {
+                APPROVAL_TEXT = if detail.is_empty() {
+                    format!("需审批: {reason}")
+                } else {
+                    format!("需审批: {reason} · {detail}")
+                }
+            };
             return;
         }
         if record.pointer("/event/ApprovalResolved").is_some() {

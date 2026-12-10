@@ -43,4 +43,20 @@ $CLI --socket "$tmp/d.sock" approve "$session" | grep -q "seq=" || { echo "appro
 sleep 0.2
 $CLI --socket "$tmp/d.sock" events "$session" | grep -q "ApprovalResolved" || { echo "未记录 ApprovalResolved"; exit 1; }
 
-echo "e2e-approval-watch OK: 信任提示自动触发单次 ApprovalRequested，TUI 可见，审批写回 ApprovalResolved"
+# 审批负载携带触发上下文（detail）
+$CLI --socket "$tmp/d.sock" events --json "$session" >"$tmp/events.jsonl"
+python3 - "$tmp/events.jsonl" <<'PY'
+import json, sys
+records = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+requests = [
+    r["event"]["ApprovalRequested"]
+    for r in records
+    if "ApprovalRequested" in r.get("event", {})
+]
+assert requests, "缺少 ApprovalRequested"
+detail = requests[0].get("detail", "")
+assert "trust" in detail.lower(), detail
+print(f"approval-detail-ok: {detail!r}")
+PY
+
+echo "e2e-approval-watch OK: 信任提示自动触发单次 ApprovalRequested（含 detail 上下文），TUI 可见，审批写回 ApprovalResolved"

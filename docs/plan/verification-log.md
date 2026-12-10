@@ -2684,6 +2684,22 @@
   - `e2e-shell-results` 增加长输出 + 上滚后位置保持断言
 - 结论：长会话阅读时不再被新输出打断
 
+## V-2026-12-10-232 · 审批请求携带触发上下文（detail）
+
+- 问题：审批卡片/状态栏只有原因摘要（如「agent 询问是否信任目录」），用户看不到**到底是什么**触发了审批
+- 协议：`ApprovalRequested` 增加 `detail: String`（`#[serde(default)]`，旧日志/旧客户端兼容，
+  PROTO_MAJOR 保持 1 的加法扩展）
+- core：自动探测命中时取尾部最后一条非空输出行（去 ANSI、压平空白、截断 200 字符）作为 detail
+- 四端展示：
+  - 桌面审批卡片：`reason · detail`
+  - TUI 状态栏：`需审批: reason · detail（y/n）`
+  - Web 日志：`需审批: reason · detail`
+  - WASM 提示：`需审批: reason · detail`
+- 验证：
+  - 实测自动探测：`"detail":"Do you trust the files in this folder?"`
+  - `e2e-approval-watch` 新增断言：detail 必须包含 trust 关键词
+- 结论：审批时用户能看到具体命令/提示文本，而不是抽象原因
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

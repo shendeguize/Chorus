@@ -863,6 +863,7 @@ impl SessionManager {
             Event::ApprovalRequested {
                 session: id.to_string(),
                 reason: reason.to_string(),
+                detail: String::new(),
             },
             true,
         )
@@ -1144,6 +1145,7 @@ fn detect_and_emit_approval(
     let Some(reason) = detect_approval_hint(tail) else {
         return Ok(());
     };
+    let detail = approval_detail(tail);
     session
         .approval_pending
         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1153,6 +1155,7 @@ fn detect_and_emit_approval(
         Event::ApprovalRequested {
             session: session.id.clone(),
             reason,
+            detail,
         },
         true,
     )?;
@@ -1213,6 +1216,26 @@ fn detect_approval_hint(text: &str) -> Option<String> {
         .iter()
         .find(|(needle, _)| lowered.contains(needle))
         .map(|(_, reason)| (*reason).to_string())
+}
+
+/// 提取触发审批的上下文片段（最后一条非空输出行，最多 200 字符）。
+fn approval_detail(text: &str) -> String {
+    let plain = strip_ansi(text);
+    let line = plain
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let mut detail: String = line.chars().take(200).collect();
+    if detail.is_empty() {
+        return detail;
+    }
+    // 压平多余空白，便于状态栏/卡片单行展示
+    while let Some(position) = detail.find("  ") {
+        detail.replace_range(position..position + 2, " ");
+    }
+    detail
 }
 
 fn emit(
