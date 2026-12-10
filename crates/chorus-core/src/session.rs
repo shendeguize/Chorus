@@ -612,6 +612,8 @@ impl SessionManager {
                     let _ = reader_log.compact(&reader_session.id, keep_bytes);
                 }
             }
+            // 读取线程结束时输出已全部写盘：在这里做收尾压缩最准确（不会与追加并发）
+            let _ = reader_log.compact(&reader_session.id, keep_bytes);
             reader_session
                 .reader_done
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -638,8 +640,9 @@ impl SessionManager {
                     }
                 };
                 if let Some(code) = exited {
-                    // 等读取线程排空剩余输出，否则收尾压缩会漏掉最后一批分片
-                    let drain_deadline = Instant::now() + Duration::from_secs(3);
+                    // 等读取线程排空剩余输出（正常会在 EOF 后自行完成收尾压缩）；
+                    // 若 PTY 被子进程占用导致迟迟不结束，则短暂等待后由监控侧兜底压缩
+                    let drain_deadline = Instant::now() + Duration::from_millis(500);
                     while !monitor_session
                         .reader_done
                         .load(std::sync::atomic::Ordering::SeqCst)

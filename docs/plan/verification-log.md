@@ -1541,6 +1541,20 @@
 - 验证连跑 4 次通过：`tseq-ok: … last_seq=227567，日志 2,563,763 bytes`
 - 结论：压缩语义与「不丢尾部事件」都有测试守护（此前只有间接的 `truncated` 断言）
 
+## V-2026-12-10-144 · 收尾压缩移到读取线程结束处（缩短退出延迟）
+
+- 观察：`reader_done` 只有在读取线程把 PTY 队列排空并收到 EOF（Disconnected）后才为真；
+  退出监控却只等 3s，随后由监控线程压缩 → 压缩后仍有追加，最终日志 ~2–3MB，且**退出事件延迟 3s**
+- 修复：
+  1. 读取线程在 `Disconnected` 结束时**自行做收尾压缩**（此时输出已全部落盘，最准确）
+  2. 监控的排空等待 3s → **500ms**（仅作 PTY 被子进程占用时的兜底，压缩仍受 `swap` 锁保护）
+- 验证：
+  - core 集成测试 17 个全过，耗时 7.8s → **3.2s**（退出收尾不再空等）
+  - `e2e-truncated-seq`：最终日志 **1,048,845 bytes**（正好落在 1MiB 保留窗口），保留 12,115 条事件、标记语义正确
+  - `e2e-tui-recovery`（truncated=true，1.4MB）、`e2e-prune-sessions`、`e2e-event-seq` 全过
+  - 全量 `ci.sh --cross --spikes --e2e` 通过
+- 结论：退出延迟降低、收尾日志更小且不再与压缩竞态；单测/端到端双重覆盖
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
