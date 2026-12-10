@@ -48,6 +48,7 @@ assert "command" in kinds, f"缺少命令块: {kinds}"
 command_block = next(block for block in row["blocks"] if block["kind"] == "command")
 assert command_block["cmd"] == "echo demo-command", command_block
 assert command_block["ok"] is None, command_block
+assert row["results_count"] >= 1, f"健康信息缺少成果数: {row}"
 agent_block = next(block for block in row["blocks"] if block["kind"] == "agent")
 assert "desktop-marker" in agent_block["preview"], agent_block
 result_block = next(block for block in row["blocks"] if block["kind"] == "result")
@@ -137,4 +138,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/搜索/成果导出/开窗/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/实时回显/审批/断线重连均验证通过"

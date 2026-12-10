@@ -2557,6 +2557,19 @@
   断言终端含中文「测试通过」、搜索后 mark 数 ≥1 且提示命中数
 - 结论：WASM 壳现在也有可读终端输出与搜索，与桌面/TUI/Web 对齐
 
+## V-2026-12-10-222 · 会话健康指示（成果数 / 待审批）
+
+- core：`SessionManager::approval_pending(id)` 暴露读线程写入的审批状态
+- daemon：`list` 支持 `health: true`，逐会话返回 `results_count`（8KB 尾部经共享 report 解析）
+  与 `approval_pending`；client 新增 `list_health()`
+- 桌面：侧栏会话卡片新增徽章 —— 「✓ N」（绿色成果数）与「需审批」（红色，自动检测触发时）
+- `--probe` 输出 `results_count` / `approval_pending`，E2E 断言成果数 ≥1
+- 验证：
+  - 实测 probe：`[('claude', 2, False), ('codex', 0, False)]`
+  - 截图像素：侧栏成果徽章底色 266 采样、成功色 20 采样 → 徽章真实渲染
+  - `e2e-desktop` 全通过（含新增健康断言）
+- 结论：会话列表不再只有运行状态，能一眼看出「哪个会话已产出成果/等待审批」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

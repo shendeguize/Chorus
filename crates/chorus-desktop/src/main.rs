@@ -169,9 +169,17 @@ fn render_tail(raw: &str) -> String {
     emulator.screen_text()
 }
 
+/// 会话健康信息（成果数 / 待审批），来自 daemon `list health=1`。
+#[derive(Clone, Debug, Default)]
+struct SessionHealth {
+    results: usize,
+    pending: bool,
+}
+
 #[derive(Clone)]
 struct Snapshot {
     sessions: Vec<SessionRow>,
+    health: std::collections::HashMap<String, SessionHealth>,
     output: String,
     active: Option<String>,
     approval: Option<String>,
@@ -213,6 +221,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
     let daemon = daemon_label(&mut client);
     Ok(Snapshot {
         sessions,
+        health: std::collections::HashMap::new(),
         output,
         active,
         approval: None,
@@ -277,6 +286,7 @@ fn human_timestamp() -> String {
 
 fn probe(options: &Options) -> std::io::Result<()> {
     let mut client = connect(options)?;
+    let health_rows = client.list_health().unwrap_or_default();
     let sessions = client.list()?;
     let mut rows = Vec::new();
     for row in &sessions {
@@ -324,9 +334,16 @@ fn probe(options: &Options) -> std::io::Result<()> {
                 .count(),
             None => blocks_struct.len(),
         };
+        let health_row = health_rows
+            .iter()
+            .find(|item| item["id"].as_str() == Some(row.id.as_str()))
+            .cloned()
+            .unwrap_or_default();
         rows.push(serde_json::json!({
             "id": row.id,
             "agent": row.agent,
+            "results_count": health_row["results_count"].as_u64().unwrap_or(0),
+            "approval_pending": health_row["approval_pending"].as_bool().unwrap_or(false),
             "state": state_of(row),
             "interrupted": row.interrupted,
             "output_lines": tail.lines().count(),
@@ -388,6 +405,7 @@ fn spawn_worker(
         let mut needs_refresh = true;
         let mut last_snapshot: Snapshot = Snapshot {
             sessions: Vec::new(),
+            health: std::collections::HashMap::new(),
             output: String::new(),
             active: None,
             approval: None,
@@ -492,8 +510,38 @@ fn spawn_worker(
             if needs_refresh {
                 needs_refresh = false;
                 if let Some(active_client) = client.as_mut() {
-                    match active_client.list() {
-                        Ok(sessions) => {
+                    match active_client.list_health() {
+                        Ok(rows) => {
+                            let mut sessions: Vec<SessionRow> = rows
+                                .iter()
+                                .map(|row| SessionRow {
+                                    id: row["id"].as_str().unwrap_or_default().to_string(),
+                                    agent: row["agent"].as_str().unwrap_or_default().to_string(),
+                                    workspace: row["workspace"]
+                                        .as_str()
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    pid: row["pid"].as_u64().unwrap_or(0) as u32,
+                                    exit_code: row["exit_code"].as_i64().map(|v| v as i32),
+                                    interrupted: row["interrupted"].as_bool().unwrap_or(false),
+                                })
+                                .collect();
+                            let mut health = std::collections::HashMap::new();
+                            for row in &rows {
+                                let id = row["id"].as_str().unwrap_or_default().to_string();
+                                if id.is_empty() {
+                                    continue;
+                                }
+                                health.insert(
+                                    id,
+                                    SessionHealth {
+                                        results: row["results_count"].as_u64().unwrap_or(0)
+                                            as usize,
+                                        pending: row["approval_pending"].as_bool().unwrap_or(false),
+                                    },
+                                );
+                            }
+                            sessions.sort_by(|a, b| a.id.cmp(&b.id));
                             // 重连后 daemon 会把原会话标记为 interrupted：只对「当前选中」的会话
                             // 自动 resume（避免每次刷新都重复恢复其它历史会话）。
                             let interrupted = sessions
@@ -675,6 +723,7 @@ struct Desktop {
     shared: Arc<Mutex<Option<Snapshot>>>,
     requests: Sender<Request>,
     sessions: Vec<SessionRow>,
+    health: std::collections::HashMap<String, SessionHealth>,
     selected: usize,
     blocks: Vec<Block>,
     scroll: gpui::ScrollHandle,
@@ -815,6 +864,7 @@ impl Desktop {
             .and_then(|slot| slot.as_ref().cloned());
         if let Some(snapshot) = fresh {
             self.sessions = snapshot.sessions;
+            self.health = snapshot.health;
             self.active = snapshot.active;
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
@@ -1143,6 +1193,36 @@ impl gpui::Render for Desktop {
                             .text_color(c(theme::MUTED))
                             .child(workspace_name(&row.workspace)),
                     )
+                    .child({
+                        let health = self.health.get(&row.id).cloned().unwrap_or_default();
+                        div()
+                            .mt_1()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(health.pending, |this| {
+                                this.child(
+                                    div()
+                                        .px_2()
+                                        .rounded_full()
+                                        .bg(c(theme::DANGER))
+                                        .text_color(c(theme::BG))
+                                        .text_xs()
+                                        .child("需审批"),
+                                )
+                            })
+                            .when(health.results > 0, |this| {
+                                this.child(
+                                    div()
+                                        .px_2()
+                                        .rounded_full()
+                                        .bg(c(theme::RESULT_OK_BG))
+                                        .text_color(c(theme::SUCCESS))
+                                        .text_xs()
+                                        .child(format!("✓ {}", health.results)),
+                                )
+                            })
+                    })
             })
             .collect::<Vec<_>>();
 
@@ -1859,6 +1939,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         Err(err) => (
             Snapshot {
                 sessions: Vec::new(),
+                health: std::collections::HashMap::new(),
                 output: String::new(),
                 active: None,
                 approval: None,
@@ -1889,6 +1970,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         shared: Arc::clone(&shared),
         requests: requests.clone(),
         sessions: initial.sessions,
+        health: initial.health,
         selected: 0,
         blocks: Vec::new(),
         scroll: gpui::ScrollHandle::new(),

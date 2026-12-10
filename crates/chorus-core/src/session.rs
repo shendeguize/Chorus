@@ -1007,6 +1007,17 @@ impl SessionManager {
     }
 
     /// 列出全部会话。
+    /// 该会话是否有待处理审批（读线程写入的原子标记）。
+    pub fn approval_pending(&self, id: &str) -> Result<bool, CoreError> {
+        let sessions = self.sessions.lock().map_err(|_| CoreError::Poisoned)?;
+        let Some(session) = sessions.get(id) else {
+            return Err(CoreError::NotFound(id.to_string()));
+        };
+        Ok(session
+            .approval_pending
+            .load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     pub fn list(&self) -> Result<Vec<SessionInfo>, CoreError> {
         let sessions = self.sessions.lock().map_err(|_| CoreError::Poisoned)?;
         let mut out = Vec::new();

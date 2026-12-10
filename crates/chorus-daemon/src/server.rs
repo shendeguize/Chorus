@@ -1368,20 +1368,35 @@ pub(crate) fn execute(
         }
         "list" => Outcome::Reply(match manager.list() {
             Ok(sessions) => {
-                let mut list: Vec<Value> = sessions
-                    .into_iter()
-                    .map(|s| {
-                        json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
+                let health = request
+                    .get("health")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut describe = |s: chorus_core::SessionInfo| {
+                    let mut row = json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
                                "pid": s.pid, "exit_code": s.exit_code,
-                               "interrupted": s.interrupted})
-                    })
-                    .collect();
+                               "interrupted": s.interrupted});
+                    if health {
+                        let pending = manager.approval_pending(&s.id).unwrap_or(false);
+                        let results_count = manager
+                            .snapshot(&s.id, 8 * 1024)
+                            .ok()
+                            .map(|snapshot| {
+                                let mut emulator = chorus_term::Emulator::new(40, 160);
+                                let _ = emulator.feed(snapshot.tail.as_bytes());
+                                let blocks =
+                                    chorus_core::report::parse_blocks(&emulator.screen_text());
+                                chorus_core::report::collect_results(&blocks).len()
+                            })
+                            .unwrap_or(0);
+                        row["approval_pending"] = json!(pending);
+                        row["results_count"] = json!(results_count);
+                    }
+                    row
+                };
+                let mut list: Vec<Value> = sessions.into_iter().map(&mut describe).collect();
                 if let Ok(interrupted) = manager.interrupted() {
-                    list.extend(interrupted.into_iter().map(|s| {
-                        json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
-                               "pid": s.pid, "exit_code": s.exit_code,
-                               "interrupted": s.interrupted})
-                    }));
+                    list.extend(interrupted.into_iter().map(&mut describe));
                 }
                 json!({"ok": true, "sessions": list})
             }
