@@ -1273,6 +1273,15 @@
 - 关键修正：各壳必须**按 agent 定位自己的会话**（多会话列表下不能取首个/最后一个）；并发 resume 依赖幂等语义
 - 结论：三壳在真实 daemon 重启下可同时恢复并继续工作
 
+## V-2026-12-10-120 · resume 映射生命周期清理
+
+- 恢复会话**退出**时删除指向它的 `<old>.resumed` 映射（监控线程收尾调用）
+- daemon 启动时清理失效映射：目标会话不存在或已正常退出（日志为空/含 SessionExited）
+- 验证：core 新增 `resume_mapping_is_cleaned_when_resumed_session_exits`
+  （resume 后映射存在 → terminate 恢复会话 → 映射被删除；伪造失效映射 → 重启后被清理）
+- 回归：`e2e-resume-idempotent` 连跑通过（清理不影响幂等判定）
+- 结论：`.resumed` 映射不会随会话增长无限堆积，幂等语义保持
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
