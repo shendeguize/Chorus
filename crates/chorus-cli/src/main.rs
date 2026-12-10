@@ -225,6 +225,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         check["detail"].as_str().unwrap_or("")
                     );
                 }
+                // IPC 往返延迟（复用同一连接，纯本地开销）
+                let samples = 5u32;
+                let mut total_us = 0u128;
+                let mut rtt_failed = false;
+                for _ in 0..samples {
+                    let started = std::time::Instant::now();
+                    match client.call(serde_json::json!({"cmd":"info"})) {
+                        Ok(_) => total_us += started.elapsed().as_micros(),
+                        Err(err) => {
+                            outln!("[fail] ipc_rtt: {err}");
+                            rtt_failed = true;
+                            break;
+                        }
+                    }
+                }
+                if !rtt_failed {
+                    let avg_ms = total_us / u128::from(samples) / 1000;
+                    let status = if avg_ms < 100 { "ok" } else { "warn" };
+                    outln!("[{status}] ipc_rtt: avg={avg_ms}ms samples={samples}");
+                } else {
+                    failed = true;
+                }
                 if failed {
                     return Err("doctor 检测到失败项".into());
                 }

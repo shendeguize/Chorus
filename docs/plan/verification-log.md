@@ -1428,6 +1428,18 @@
   - 正常历史：无告警，首次记录正常写入
 - 结论：性能退化在 CI 中既可见（默认）也可强制阻断（strict 模式）
 
+## V-2026-12-10-134 · doctor 增加 IPC 延迟检查 + 本地链接环境修复
+
+- CLI `doctor` 追加 `ipc_rtt`：复用同一连接测 5 次 `info` 往返，平均 <100ms 为 ok、否则 warn，失败为 fail
+- **环境问题**：本机 `xcode-select` 指向 Xcode.app 但许可未同意，链接报
+  「You have not agreed to the Xcode license agreements」，CLI/各 E2E 突然无法构建
+  → 新增 `.cargo/config.toml`：未显式设置时 `DEVELOPER_DIR=/Library/Developer/CommandLineTools`
+    （`force = false`，其他平台忽略），本地恢复可构建且不改变他人显式配置
+- 验证：
+  - `e2e-doctor OK: …、IPC 延迟 0ms`（新增断言 `ipc_rtt` 存在且 <100ms）
+  - 强制重新链接 `cargo build -p chorus-cli` 成功
+- 结论：doctor 覆盖 IPC 健康度；本地构建环境不再被 Xcode 许可阻塞
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
