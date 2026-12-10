@@ -174,6 +174,9 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - WASM 断线重连：自动重连 + 状态刷新 + 自动 resume；三壳重连路径均有 E2E；运维视图（端点/存储/自检/诊断包）、会话状态、事件内容均有跨壳一致性 E2E，
   且有一个「单次重启后三壳同时恢复」的跨壳 E2E
 - WASM 中断会话：会话列表 interrupted 行带「恢复」按钮，恢复后自动订阅新会话
+- 桌面壳（GPUI）：深色工作台布局（头部品牌/daemon 状态、会话卡片+状态胶囊、终端输出+输入条、
+  审批横幅+按钮、底部快捷键与操作状态），支持点击切换会话/刷新/新建 shell/退出；截图见
+  `docs/assets/desktop-shell.png`
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
 - 审批策略：工作区白名单自动通过（落盘 `approval-policy.json`，保留 request 审计）；
   CLI `policy allow/deny`、TUI `o` 面板、Web/WASM 列表管理；变更留审计（`approval-policy.log`），

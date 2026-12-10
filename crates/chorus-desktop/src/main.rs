@@ -18,6 +18,38 @@ use gpui::AppContext as _;
 
 const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 
+/// 统一深色主题（与 Web/TUI 的暗色基调一致，强调色用于选中与操作）。
+mod theme {
+    /// 主背景。
+    pub const BG: u32 = 0x0b0f14;
+    /// 面板背景（侧栏/头部/底部）。
+    pub const PANEL: u32 = 0x11161d;
+    /// 主文本。
+    pub const TEXT: u32 = 0xdfe6ee;
+    /// 次要文本。
+    pub const MUTED: u32 = 0x8a97a6;
+    /// 边框。
+    pub const BORDER: u32 = 0x223040;
+    /// 强调色（选中/品牌）。
+    pub const ACCENT: u32 = 0x4da3ff;
+    /// 选中行背景。
+    pub const SELECTED: u32 = 0x17273a;
+    /// 运行中状态色。
+    pub const RUNNING: u32 = 0x3ddc84;
+    /// 已退出状态色。
+    pub const EXITED: u32 = 0x6b7785;
+    /// 中断（可恢复）状态色。
+    pub const INTERRUPTED: u32 = 0xf0b429;
+    /// 危险操作色。
+    pub const DANGER: u32 = 0xff6b6b;
+    /// 审批横幅背景。
+    pub const APPROVAL_BG: u32 = 0x3a2320;
+}
+
+fn c(value: u32) -> gpui::Hsla {
+    gpui::rgb(value).into()
+}
+
 #[derive(Clone)]
 struct Options {
     socket: PathBuf,
@@ -105,6 +137,15 @@ struct Snapshot {
     output: String,
     active: Option<String>,
     approval: Option<String>,
+    daemon: Option<String>,
+}
+
+/// 读取 daemon 版本/运行时长，用于头部状态显示。
+fn daemon_label(client: &mut DaemonClient) -> Option<String> {
+    let info = client.call(serde_json::json!({"cmd":"info"})).ok()?;
+    let version = info["version"].as_str().unwrap_or("?");
+    let uptime = info["uptime_ms"].as_u64().unwrap_or(0) / 1000;
+    Some(format!("daemon {version} · up {uptime}s"))
 }
 
 fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snapshot> {
@@ -131,11 +172,13 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         }
         None => String::new(),
     };
+    let daemon = daemon_label(&mut client);
     Ok(Snapshot {
         sessions,
         output,
         active,
         approval: None,
+        daemon,
     })
 }
 
@@ -177,8 +220,19 @@ fn probe(options: &Options) -> std::io::Result<()> {
 
 enum Request {
     Refresh,
-    Send { session: String, text: String },
-    ResolveApproval { session: String, approved: bool },
+    Send {
+        session: String,
+        text: String,
+    },
+    ResolveApproval {
+        session: String,
+        approved: bool,
+    },
+    CreateSession {
+        program: String,
+        agent: String,
+        workspace: String,
+    },
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -206,6 +260,7 @@ fn spawn_worker(
             output: String::new(),
             active: None,
             approval: None,
+            daemon: None,
         };
 
         let publish = |snapshot: &Snapshot| {
@@ -238,6 +293,22 @@ fn spawn_worker(
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
+                Ok(Request::CreateSession {
+                    program,
+                    agent,
+                    workspace,
+                }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.create(&program, &[], &agent, &workspace) {
+                            Ok(id) => {
+                                eprintln!("desktop: created session {id}");
+                                selected = Some(id);
+                                needs_refresh = true;
+                            }
+                            Err(err) => eprintln!("desktop worker create failed: {err}"),
+                        }
+                    }
+                }
                 Ok(Request::ResolveApproval { session, approved }) => {
                     if let Some(active_client) = client.as_mut() {
                         match active_client.emit_approval_resolved(&session, approved) {
@@ -435,8 +506,25 @@ struct Desktop {
     output_lines: Vec<String>,
     active: Option<String>,
     approval: Option<String>,
+    daemon: Option<String>,
     input: String,
     status: String,
+}
+
+fn short_id(id: &str) -> String {
+    if id.len() > 12 {
+        format!("…{}", &id[id.len() - 10..])
+    } else {
+        id.to_string()
+    }
+}
+
+fn state_style(row: &SessionRow) -> (&'static str, u32) {
+    match row.exit_code {
+        Some(_) => ("exited", theme::EXITED),
+        None if row.interrupted => ("interrupted", theme::INTERRUPTED),
+        None => ("running", theme::RUNNING),
+    }
 }
 
 impl Desktop {
@@ -450,6 +538,7 @@ impl Desktop {
             self.sessions = snapshot.sessions;
             self.active = snapshot.active;
             self.approval = snapshot.approval;
+            self.daemon = snapshot.daemon;
             self.output_lines = snapshot.output.lines().map(str::to_string).collect();
             if self.sessions.is_empty() {
                 self.selected = 0;
@@ -464,6 +553,18 @@ impl Desktop {
         self.status = "刷新中…".into();
     }
 
+    fn create_session(&mut self) {
+        let workspace = std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| "/tmp".into());
+        let _ = self.requests.send(Request::CreateSession {
+            program: "sh".into(),
+            agent: "shell".into(),
+            workspace,
+        });
+        self.status = "正在新建 shell 会话…".into();
+    }
+
     fn select(&mut self, delta: isize) {
         if self.sessions.is_empty() {
             return;
@@ -471,7 +572,16 @@ impl Desktop {
         let next = self.selected as isize + delta;
         self.selected = next.clamp(0, self.sessions.len() as isize - 1) as usize;
         if let Some(row) = self.sessions.get(self.selected) {
-            self.status = format!("已选择 {}", row.id);
+            self.status = format!("已选择 {}", short_id(&row.id));
+        }
+    }
+
+    fn select_index(&mut self, index: usize) {
+        if index < self.sessions.len() {
+            self.selected = index;
+            if let Some(row) = self.sessions.get(index) {
+                self.status = format!("已选择 {}", short_id(&row.id));
+            }
         }
     }
 
@@ -514,6 +624,28 @@ impl Desktop {
         });
         self.status = format!("已发送 {} 字节", text.len());
     }
+
+    fn handle_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut gpui::Context<Self>) {
+        let key = event.keystroke.key.clone();
+        let ch = event.keystroke.key_char.clone();
+        match key.as_str() {
+            "j" | "down" => self.select(1),
+            "k" | "up" => self.select(-1),
+            "r" => self.refresh(),
+            "enter" => self.send(),
+            "y" => self.resolve_approval(true),
+            "n" => self.resolve_approval(false),
+            "q" => cx.quit(),
+            _ => {
+                if let Some(text) = ch {
+                    if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                        self.input.push_str(&text);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
 }
 
 impl gpui::Render for Desktop {
@@ -524,7 +656,7 @@ impl gpui::Render for Desktop {
     ) -> impl gpui::IntoElement {
         use gpui::{div, prelude::*, px};
 
-        // 每 200ms 拉取一次后台结果（快照 + 刷新）
+        // 每 200ms 拉取后台结果（快照 + 实时事件）
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -543,103 +675,420 @@ impl gpui::Render for Desktop {
         })
         .detach();
 
-        let list = self
+        let rows = self
             .sessions
             .iter()
             .enumerate()
             .map(|(index, row)| {
                 let selected = index == self.selected;
+                let (state_label, state_color) = state_style(row);
                 div()
-                    .id(index)
+                    .id(("session", index))
+                    .mb_1()
                     .px_3()
-                    .py_1()
-                    .when(selected, |this| this.bg(gpui::rgb(0x103050)))
-                    .child(format!(
-                        "{}  ·  {}  ·  {}",
-                        row.id,
-                        row.agent,
-                        state_of(row)
+                    .py_2()
+                    .rounded_md()
+                    .when(selected, |this| {
+                        this.bg(c(theme::SELECTED))
+                            .border_1()
+                            .border_color(c(theme::ACCENT))
+                    })
+                    .when(!selected, |this| this.border_1().border_color(c(0x11161d)))
+                    .when(!selected, |this| this.hover(|style| style.bg(c(0x151f2b))))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.select_index(index);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_family("Menlo")
+                                    .child(short_id(&row.id)),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .rounded_full()
+                                    .bg(c(state_color))
+                                    .text_color(c(theme::BG))
+                                    .text_xs()
+                                    .child(state_label),
+                            ),
+                    )
+                    .child(div().mt_1().text_xs().text_color(c(theme::MUTED)).child(
+                        if row.agent.is_empty() {
+                            "未命名 agent".to_string()
+                        } else {
+                            row.agent.clone()
+                        },
                     ))
             })
             .collect::<Vec<_>>();
+
         let output = self
             .output_lines
             .iter()
-            .map(|line| div().px_3().child(line.clone()))
+            .map(|line| {
+                div()
+                    .font_family("Menlo")
+                    .text_sm()
+                    .line_height(px(18.))
+                    .child(if line.is_empty() {
+                        " ".to_string()
+                    } else {
+                        line.clone()
+                    })
+            })
             .collect::<Vec<_>>();
 
+        let active_title = self
+            .active
+            .as_ref()
+            .map(|id| short_id(id))
+            .unwrap_or_else(|| "未选择会话".into());
+        let active_state = self
+            .sessions
+            .get(self.selected)
+            .map(|row| state_style(row).0)
+            .unwrap_or("idle");
+        let header_status = self
+            .daemon
+            .clone()
+            .unwrap_or_else(|| "daemon 未连接".into());
+
         let view = cx.weak_entity();
+        let handle_key = {
+            let view = view.clone();
+            move |event: &gpui::KeyDownEvent, _window: &mut gpui::Window, cx: &mut gpui::App| {
+                view.update(cx, |state, cx| state.handle_key(event, cx))
+                    .ok();
+            }
+        };
+        let refresh_view = view.clone();
+        let create_view = view.clone();
+        let quit_view = view.clone();
+        let approve_view = view.clone();
+        let deny_view = view.clone();
+
         div()
             .id("desktop-root")
             .flex()
-            .flex_row()
+            .flex_col()
             .size_full()
-            .bg(gpui::rgb(0x001018))
-            .text_color(gpui::rgb(0xd0d0d0))
-            .on_key_down(move |event, window, cx| {
-                let key = event.keystroke.key.clone();
-                let ch = event.keystroke.key_char.clone();
-                view.update(cx, |state, cx| {
-                    match key.as_str() {
-                        "j" | "down" => state.select(1),
-                        "k" | "up" => state.select(-1),
-                        "r" => state.refresh(),
-                        "enter" => state.send(),
-                        "y" => state.resolve_approval(true),
-                        "n" => state.resolve_approval(false),
-                        "q" => cx.quit(),
-                        _ => {
-                            if let Some(text) = ch {
-                                if !text.is_empty() && !event.keystroke.modifiers.modified() {
-                                    state.input.push_str(&text);
-                                }
-                            }
-                        }
-                    }
-                    cx.notify();
-                })
-                .ok();
-                window.refresh();
-            })
+            .bg(c(theme::BG))
+            .text_color(c(theme::TEXT))
+            .on_key_down(handle_key)
+            // 头部
             .child(
                 div()
-                    .w(px(340.))
-                    .h_full()
-                    .border_r_1()
-                    .border_color(gpui::rgb(0x203040))
+                    .h(px(52.))
+                    .px_4()
                     .flex()
-                    .flex_col()
-                    .child(div().px_3().py_2().child(format!(
-                        "Chorus 桌面 · {} 会话 · {}",
-                        self.sessions.len(),
-                        self.active.clone().unwrap_or_default()
-                    )))
-                    .children(list),
+                    .items_center()
+                    .justify_between()
+                    .bg(c(theme::PANEL))
+                    .border_b_1()
+                    .border_color(c(theme::BORDER))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(c(theme::ACCENT))
+                                    .text_color(c(theme::BG))
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child("Chorus"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c(theme::MUTED))
+                                    .child(header_status),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .id("refresh-button")
+                                    .bg(c(theme::SELECTED))
+                                    .hover(|style| style.bg(c(theme::BORDER)))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(move |_event, _window, cx| {
+                                        refresh_view
+                                            .update(cx, |state, cx| {
+                                                state.refresh();
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                    })
+                                    .child("刷新 r"),
+                            )
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .id("create-button")
+                                    .bg(c(theme::SELECTED))
+                                    .hover(|style| style.bg(c(theme::BORDER)))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(move |_event, _window, cx| {
+                                        create_view
+                                            .update(cx, |state, cx| {
+                                                state.create_session();
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                    })
+                                    .child("新建 +"),
+                            )
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .id("quit-button")
+                                    .bg(c(theme::SELECTED))
+                                    .hover(|style| style.bg(c(theme::BORDER)))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(move |_event, _window, cx| {
+                                        quit_view.update(cx, |_state, cx| cx.quit()).ok();
+                                    })
+                                    .child("退出 q"),
+                            ),
+                    ),
             )
+            // 主体：侧栏 + 终端
             .child(
                 div()
                     .flex_1()
-                    .h_full()
                     .flex()
-                    .flex_col()
-                    .child(div().px_3().py_2().child(self.status.clone()))
-                    .child(div().px_3().child(format!("> {}", self.input)))
-                    .child(if let Some(approval) = &self.approval {
+                    .flex_row()
+                    .overflow_hidden()
+                    .child(
                         div()
-                            .px_3()
-                            .py_1()
-                            .bg(gpui::rgb(0x402020))
-                            .child(format!("审批请求: {approval}  （y 批准 / n 拒绝）"))
-                    } else {
-                        div()
-                    })
+                            .w(px(300.))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .bg(c(theme::PANEL))
+                            .border_r_1()
+                            .border_color(c(theme::BORDER))
+                            .child(
+                                div()
+                                    .px_4()
+                                    .py_3()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child(format!("会话 · {}", self.sessions.len())),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child("j/k 选择"),
+                                    ),
+                            )
+                            .child(div().flex_1().overflow_hidden().px_2().children(rows)),
+                    )
                     .child(
                         div()
                             .flex_1()
-                            .overflow_hidden()
+                            .h_full()
                             .flex()
                             .flex_col()
-                            .children(output),
+                            .child(
+                                div()
+                                    .px_4()
+                                    .py_2()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .bg(c(theme::PANEL))
+                                    .border_b_1()
+                                    .border_color(c(theme::BORDER))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_family("Menlo")
+                                                    .child(active_title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c(theme::MUTED))
+                                                    .child(active_state),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child("实时输出 · Enter 发送"),
+                                    ),
+                            )
+                            .child(if let Some(approval) = &self.approval {
+                                div()
+                                    .mx_4()
+                                    .mt_3()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(c(theme::APPROVAL_BG))
+                                    .border_1()
+                                    .border_color(c(theme::DANGER))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(div().text_xs().child(format!("审批请求 · {approval}")))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .id("approve-button")
+                                                    .bg(c(theme::RUNNING))
+                                                    .text_color(c(theme::BG))
+                                                    .text_xs()
+                                                    .cursor_pointer()
+                                                    .on_click(move |_event, _window, cx| {
+                                                        approve_view
+                                                            .update(cx, |state, cx| {
+                                                                state.resolve_approval(true);
+                                                                cx.notify();
+                                                            })
+                                                            .ok();
+                                                    })
+                                                    .child("批准 y"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .id("deny-button")
+                                                    .bg(c(theme::DANGER))
+                                                    .text_color(c(theme::BG))
+                                                    .text_xs()
+                                                    .cursor_pointer()
+                                                    .on_click(move |_event, _window, cx| {
+                                                        deny_view
+                                                            .update(cx, |state, cx| {
+                                                                state.resolve_approval(false);
+                                                                cx.notify();
+                                                            })
+                                                            .ok();
+                                                    })
+                                                    .child("拒绝 n"),
+                                            ),
+                                    )
+                            } else {
+                                div()
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .px_4()
+                                    .py_3()
+                                    .flex()
+                                    .flex_col()
+                                    .child(if self.output_lines.is_empty() {
+                                        div().text_sm().text_color(c(theme::MUTED)).child(
+                                            if self.sessions.is_empty() {
+                                                "还没有会话 · 点右上角「新建 +」或按 q 退出"
+                                            } else {
+                                                "该会话暂无输出 · 键入内容后 Enter 发送"
+                                            },
+                                        )
+                                    } else {
+                                        div()
+                                    })
+                                    .children(output),
+                            )
+                            .child(
+                                div()
+                                    .px_4()
+                                    .py_3()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .bg(c(theme::PANEL))
+                                    .border_t_1()
+                                    .border_color(c(theme::BORDER))
+                                    .child(div().text_sm().text_color(c(theme::ACCENT)).child("›"))
+                                    .child(div().flex_1().text_sm().font_family("Menlo").child(
+                                        if self.input.is_empty() {
+                                            "输入内容后按 Enter 发送".to_string()
+                                        } else {
+                                            format!("{}▌", self.input)
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child("Enter 发送"),
+                                    ),
+                            ),
+                    ),
+            )
+            // 底部状态栏
+            .child(
+                div()
+                    .h(px(30.))
+                    .px_4()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .bg(c(theme::PANEL))
+                    .border_t_1()
+                    .border_color(c(theme::BORDER))
+                    .child(div().text_xs().text_color(c(theme::MUTED)).child(
+                        "j/k 或 ↑/↓ 选择 · 键入输入 · Enter 发送 · y/n 审批 · r 刷新 · q 退出",
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c(theme::ACCENT))
+                            .child(self.status.clone()),
                     ),
             )
     }
@@ -670,15 +1119,20 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         output_lines: initial.output.lines().map(str::to_string).collect(),
         active: initial.active,
         approval: initial.approval,
+        daemon: initial.daemon,
         input: String::new(),
         status: "j/k 切换 · 输入后 Enter 发送 · r 刷新 · q 退出".into(),
     };
     let started = std::time::Instant::now();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
-        let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1100.), gpui::px(700.)), cx);
+        let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1200.), gpui::px(760.)), cx);
         cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("Chorus".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             |_, cx| cx.new(|_| desktop),
