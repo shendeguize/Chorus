@@ -919,9 +919,11 @@ name = "chorus-cli"
 version = "0.1.0"
 dependencies = [
  "chorus-client",
+ "chorus-core",
  "chorus-proto",
  "chorus-secrets",
  "chorus-sign",
+ "chorus-term",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "serde_json",
@@ -973,6 +975,7 @@ name = "chorus-desktop"
 version = "0.1.0"
 dependencies = [
  "chorus-client",
+ "chorus-core",
  "chorus-proto",
  "chorus-term",
  "gpui",
@@ -1055,6 +1058,7 @@ name = "chorus-tui"
 version = "0.1.0"
 dependencies = [
  "chorus-client",
+ "chorus-core",
  "chorus-plugins-official",
  "chorus-proto",
  "chorus-term",
