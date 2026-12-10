@@ -1337,6 +1337,18 @@
   `[fail] data_dir_writable` 且退出非 0 → `CHORUS_AUDIT_MAX_BYTES=abc` 时 `[warn] audit_limit`
 - 结论：部署后可一条命令确认 daemon 关键依赖与配置是否正常
 
+## V-2026-12-10-126 · doctor 扩展与 UI 展示
+
+- 新增检查 `plugin_trust`：未配置插件签名信任根时 warn（并统计 `trust_roots` 数量）
+- TUI 同步面板存储行追加「自检: fail=N warn=N」（复用 doctor 数据）
+- Web 同步区新增「运行时自检」区 + `运行 doctor` 按钮，按 `[status] name detail` 渲染
+- 验证 `./scripts/e2e-doctor.sh` 扩展：TUI 快照含 `自检:fail=0`；Web 点击后显示
+  `data_dir_writable` / `plugin_trust`
+  ```
+  CDP-PASS script result="step-web-doctor"
+  ```
+- 结论：自检结果在 CLI / TUI / Web 都可见
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
