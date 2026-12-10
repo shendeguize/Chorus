@@ -468,6 +468,91 @@ pub(crate) fn execute(
                 },
             })
         }
+        "doctor" => {
+            let data_dir = manager.log().dir().to_path_buf();
+            let mut checks: Vec<Value> = Vec::new();
+            let mut push = |name: &str, status: &str, detail: String| {
+                checks.push(json!({"name": name, "status": status, "detail": detail}));
+            };
+
+            // 数据目录可写
+            let probe = data_dir.join(".doctor-write-test");
+            match std::fs::write(&probe, b"ok") {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&probe);
+                    push("data_dir_writable", "ok", data_dir.display().to_string());
+                }
+                Err(err) => push("data_dir_writable", "fail", err.to_string()),
+            }
+
+            // 存储水位
+            match manager.storage_stats() {
+                Ok(stats) => {
+                    let limit = std::env::var("CHORUS_STORAGE_MAX_BYTES")
+                        .ok()
+                        .and_then(|value| value.parse::<u64>().ok())
+                        .unwrap_or(0);
+                    let detail = format!(
+                        "sessions={} bytes={} live={} exited={}",
+                        stats.sessions, stats.total_bytes, stats.live, stats.exited
+                    );
+                    if limit > 0 && stats.total_bytes > limit {
+                        push("storage", "warn", format!("{detail} 超过上限 {limit}"));
+                    } else {
+                        push("storage", "ok", detail);
+                    }
+                }
+                Err(err) => push("storage", "fail", err.to_string()),
+            }
+
+            // 审计上限配置
+            let audit_limit = std::env::var("CHORUS_AUDIT_MAX_BYTES")
+                .ok()
+                .map(|value| value.parse::<u64>())
+                .transpose();
+            match audit_limit {
+                Ok(value) => push(
+                    "audit_limit",
+                    "ok",
+                    format!("{}", value.unwrap_or(chorus_core::audit::DEFAULT_MAX_BYTES)),
+                ),
+                Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
+            }
+
+            // 插件
+            let plugin_count = plugins.audit(usize::MAX).len();
+            push(
+                "plugins",
+                if plugin_count == 0 { "warn" } else { "ok" },
+                format!("audit_entries={plugin_count}"),
+            );
+
+            // 保险库
+            match secrets.status() {
+                Ok((version, count)) => {
+                    let conflicts = secrets.conflicts();
+                    push(
+                        "vault",
+                        if conflicts > 0 { "warn" } else { "ok" },
+                        format!(
+                            "version={version} count={count} conflicts={conflicts} epoch={}",
+                            secrets.key_epoch()
+                        ),
+                    );
+                }
+                Err(err) => push("vault", "fail", err.to_string()),
+            }
+
+            let failed = checks
+                .iter()
+                .any(|check| check.get("status").and_then(Value::as_str) == Some("fail"));
+            Outcome::Reply(json!({
+                "ok": !failed,
+                "version": env!("CARGO_PKG_VERSION"),
+                "proto": chorus_proto::PROTO_MAJOR,
+                "checks": checks,
+            }))
+        }
         "storage" => {
             let dir_size = |path: &std::path::Path| -> u64 {
                 let mut total = 0u64;

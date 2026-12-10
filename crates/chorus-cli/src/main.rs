@@ -203,6 +203,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let sealed = client.vault_export(&to)?;
             outln!("{sealed}");
         }
+        "doctor" => {
+            let value = client.doctor()?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                outln!(
+                    "chorus {} · proto {}",
+                    value["version"].as_str().unwrap_or("?"),
+                    value["proto"].as_u64().unwrap_or(0)
+                );
+                let mut failed = false;
+                for check in value["checks"].as_array().cloned().unwrap_or_default() {
+                    let status = check["status"].as_str().unwrap_or("?");
+                    if status == "fail" {
+                        failed = true;
+                    }
+                    outln!(
+                        "[{status}] {}: {}",
+                        check["name"].as_str().unwrap_or("?"),
+                        check["detail"].as_str().unwrap_or("")
+                    );
+                }
+                if failed {
+                    return Err("doctor 检测到失败项".into());
+                }
+            }
+        }
         "storage" => {
             let value = client.storage()?;
             if json_out {
@@ -640,6 +667,7 @@ fn print_help() {
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
+         doctor                      运行时自检（目录/存储/审计/插件/保险库）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \

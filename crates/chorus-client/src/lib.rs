@@ -393,6 +393,12 @@ impl DaemonClient {
             .collect())
     }
 
+    /// 运行时自检（doctor）。
+    pub fn doctor(&mut self) -> std::io::Result<Value> {
+        // 自检失败时 daemon 会返回 ok=false，但检查明细仍需展示给用户
+        self.call(json!({"cmd":"doctor"}))
+    }
+
     /// 存储统计（会话日志与数据目录）。
     pub fn storage(&mut self) -> std::io::Result<Value> {
         let reply = self.call(json!({"cmd":"storage"}))?;
