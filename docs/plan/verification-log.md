@@ -2142,6 +2142,17 @@
 - 全量 CI（含 strict）通过
 - 结论：Web/WASM 启动变慢会被门禁捕获，不会被「看起来还能用」掩盖
 
+## V-2026-12-10-195 · TUI 冷启动耗时基线
+
+- TUI 快照模式新增 `CHORUS_TUI_TIMING=1`：向 stderr 输出 `tui_ready_ms=N`（进程启动→快照输出，
+  不污染快照 stdout），覆盖有会话与 no sessions 两条路径
+- `e2e-latency` 新增第 5 段：校验 `tui_ready < 3000ms`、整体 wall < 4000ms，并把 `tui_ready_ms`
+  写入延迟趋势 JSONL（与 rtt/echo/stream/5MB 同表）
+- 实测：`tui_ready=112ms → 106ms`（趋势对比正常），趋势行
+  `rtt=38→39 echo=14→15 stream=186→12 bulk=1202→1238 tui_ready=112→106`
+- 全量 CI 通过
+- 结论：TUI 冷启动有可量化基线，启动回归可被趋势对比发现
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

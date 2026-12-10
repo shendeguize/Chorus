@@ -85,13 +85,22 @@ wait "$tail_pid" 2>/dev/null || true
 [ "$stream_latency" -lt 800 ] || { echo "事件流延迟过高: ${stream_latency}ms (阈值 800ms)"; exit 1; }
 
 size=$(cli storage | sed -n 's/^session_bytes=//p')
-echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms stream=${stream_latency}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"
 
-# 5) 趋势记录：LATENCY_HISTORY 指向 JSONL 时追加本次结果，并对比上一次
+# 5) TUI 冷启动快照耗时（内部计时：进程启动→快照输出）
+tui_start=$(now_ms)
+tui_timing=$(CHORUS_TUI_TIMING=1 ./target/debug/chorus-tui --socket "$tmp/d.sock" \
+  --snapshot --wait-ms 100 2>&1 >/dev/null | sed -n 's/^tui_ready_ms=//p' | head -1)
+tui_end=$(now_ms)
+tui_wall=$(( tui_end - tui_start ))
+[ -n "$tui_timing" ] || { echo "TUI 未输出启动耗时（CHORUS_TUI_TIMING=1）"; exit 1; }
+[ "$tui_timing" -lt 3000 ] || { echo "TUI 快照内部耗时过高: ${tui_timing}ms"; exit 1; }
+[ "$tui_wall" -lt 4000 ] || { echo "TUI 快照总耗时过高: ${tui_wall}ms"; exit 1; }
+
+# 6) 趋势记录：LATENCY_HISTORY 指向 JSONL 时追加本次结果，并对比上一次
 if [ -n "${LATENCY_HISTORY:-}" ]; then
   mkdir -p "$(dirname "$LATENCY_HISTORY")"
-  entry=$(printf '{"ts_ms":%s,"rtt_avg_ms":%s,"echo_ms":%s,"stream_ms":%s,"bulk_compact_ms":%s,"session_bytes":%s}' \
-    "$(now_ms)" "$rtt_avg" "$echo_latency" "$stream_latency" "$bulk_ms" "${size:-0}")
+  entry=$(printf '{"ts_ms":%s,"rtt_avg_ms":%s,"echo_ms":%s,"stream_ms":%s,"bulk_compact_ms":%s,"tui_ready_ms":%s,"session_bytes":%s}' \
+    "$(now_ms)" "$rtt_avg" "$echo_latency" "$stream_latency" "$bulk_ms" "$tui_timing" "${size:-0}")
   if [ -s "$LATENCY_HISTORY" ]; then
     prev=$(tail -1 "$LATENCY_HISTORY")
     printf '%s\n' "$entry" >>"$LATENCY_HISTORY"
@@ -100,7 +109,7 @@ if [ -n "${LATENCY_HISTORY:-}" ]; then
 
 import json, os, sys
 prev, cur = json.loads(sys.argv[1]), json.loads(sys.argv[2])
-fields = ["rtt_avg_ms", "echo_ms", "stream_ms", "bulk_compact_ms"]
+fields = ["rtt_avg_ms", "echo_ms", "stream_ms", "bulk_compact_ms", "tui_ready_ms"]
 parts = [f"{f}={prev.get(f, 0)}→{cur.get(f, 0)}" for f in fields]
 print("latency 趋势（上次→本次）: " + " ".join(parts))
 limit = float(os.environ.get("LATENCY_MAX_REGRESSION", "3.0"))
@@ -128,3 +137,5 @@ PY
     echo "latency 趋势: 首次记录写入 $LATENCY_HISTORY"
   fi
 fi
+
+echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms stream=${stream_latency}ms tui_ready=${tui_timing}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"

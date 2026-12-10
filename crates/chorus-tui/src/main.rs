@@ -18,7 +18,11 @@ use chorus_proto::EventRecord;
 use app::{App, InputTarget, PluginRow, encode_key, format_audit_entry, format_policy_history};
 use std::sync::mpsc::Receiver;
 
+static TUI_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 fn main() {
+    let tui_start = std::time::Instant::now();
+    TUI_START.get_or_init(|| tui_start);
     let mut socket: Option<PathBuf> = Some(PathBuf::from("/tmp/chorus.sock"));
     let mut tcp: Option<String> = None;
     let mut token: Option<String> = None;
@@ -106,6 +110,15 @@ struct RunOptions {
     audit_filter_arg: Option<String>,
     plugin_filter_arg: Option<String>,
     sync_config_detail: bool,
+}
+
+/// 快照模式下可选输出启动耗时（`CHORUS_TUI_TIMING=1` 写到 stderr，不污染快照）。
+fn report_snapshot_timing() {
+    if std::env::var("CHORUS_TUI_TIMING").ok().as_deref() == Some("1") {
+        if let Some(started) = TUI_START.get() {
+            eprintln!("tui_ready_ms={}", started.elapsed().as_millis());
+        }
+    }
 }
 
 fn audit_lines(
@@ -438,9 +451,11 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 for line in app.snapshot_lines(100, 30)? {
                     println!("{line}");
                 }
+                report_snapshot_timing();
                 return Ok(());
             }
             println!("no sessions");
+            report_snapshot_timing();
             return Ok(());
         }
         return Err(std::io::Error::other(
@@ -519,6 +534,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         for line in lines {
             writeln!(stdout, "{}", line)?;
         }
+        report_snapshot_timing();
         return Ok(());
     }
 
