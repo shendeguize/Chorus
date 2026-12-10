@@ -1493,6 +1493,19 @@
   `e2e-cross-shell-ops OK: 端点=… sessions=1 fails=0 在 CLI/TUI/Web/WASM 一致`
 - 结论：运维视图在三壳与 CLI 之间没有口径漂移
 
+## V-2026-12-10-140 · 跨壳会话状态一致性 E2E
+
+- 新 `./scripts/e2e-cross-shell-sessions.sh`：同一 daemon 下创建 1 个运行中 + 1 个已退出会话，
+  核对 CLI / TUI / Web / WASM 的**会话集合与状态**：
+  - CLI `list` → `id:state`（`running` / `exit=0`）
+  - TUI 快照：两个 id 与 agent 名均在
+  - Web：按 `.session` 行解析 id 与状态
+  - WASM：`sessions_text` 行格式 `id|agent|state` 精确匹配
+- 调试：Web 的 `textContent` 会把多行会话拼在一起（无分隔），正则匹配 id 会粘连到上一行状态
+  → 改为**逐行读取 DOM 元素**（`.session`）再解析
+- 验证连跑 3 次通过：`e2e-cross-shell-sessions OK: … 状态在 CLI/TUI/Web/WASM 一致`
+- 结论：会话列表口径在三壳与 CLI 一致（审计/运维/重连/会话四类跨壳 E2E 齐备）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

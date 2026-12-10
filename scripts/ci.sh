@@ -163,6 +163,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cross-shell-audit.sh
   echo "==> e2e: cross-shell ops consistency"
   ./scripts/e2e-cross-shell-ops.sh
+  echo "==> e2e: cross-shell sessions consistency"
+  ./scripts/e2e-cross-shell-sessions.sh
   echo "==> e2e: formal wasm client"
   ./scripts/e2e-wasm-client.sh
   echo "==> e2e: wasm interrupted resume"
