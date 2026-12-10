@@ -94,6 +94,8 @@ pub struct EventLog {
     dir: PathBuf,
     policy: FlushPolicy,
     writers: Mutex<HashMap<String, WriterState>>,
+    /// 压缩与追加互斥：避免压缩 rename 期间仍有 writer 指向旧 inode 导致丢数据。
+    swap: Mutex<()>,
     stats: LogStats,
 }
 
@@ -111,6 +113,7 @@ impl EventLog {
             dir,
             policy,
             writers: Mutex::new(HashMap::new()),
+            swap: Mutex::new(()),
             stats: LogStats::default(),
         })
     }
@@ -131,6 +134,11 @@ impl EventLog {
         let mut frame = Vec::new();
         encode_record(record, &mut frame)?;
 
+        // 压缩进行时先等待：保证不会向已被 rename 覆盖的旧 inode 追加
+        let _swap = self
+            .swap
+            .lock()
+            .map_err(|_| std::io::Error::other("log swap poisoned"))?;
         let mut writers = self
             .writers
             .lock()
@@ -241,6 +249,20 @@ impl EventLog {
     /// 与 append 的并发假设：同一会话的压缩应由该会话的写入线程调用。
     pub fn compact(&self, session: &str, keep_bytes: u64) -> Result<Option<u64>, LogError> {
         validate_session(session)?;
+        // 持锁期间禁止 append，并先 flush + 丢弃旧 writer（关闭旧 inode 的 fd）
+        let _swap = self
+            .swap
+            .lock()
+            .map_err(|_| std::io::Error::other("log swap poisoned"))?;
+        {
+            let mut writers = self
+                .writers
+                .lock()
+                .map_err(|_| std::io::Error::other("log writers poisoned"))?;
+            if let Some(mut state) = writers.remove(session) {
+                let _ = state.writer.flush();
+            }
+        }
         let records = self.replay(session, 0)?;
         if records.is_empty() {
             return Ok(None);
@@ -308,11 +330,6 @@ impl EventLog {
             file.sync_all()?;
         }
         std::fs::rename(&tmp, &path)?;
-        // 丢弃旧 writer，下次 append 重新打开新文件
-        self.writers
-            .lock()
-            .map_err(|_| std::io::Error::other("log writers poisoned"))?
-            .remove(session);
         Ok(Some(dropped_through))
     }
 

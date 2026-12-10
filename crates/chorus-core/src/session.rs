@@ -569,6 +569,8 @@ impl SessionManager {
                     )
                     .is_err()
                     {
+                        // 写日志失败时读取线程退出：记录错误，便于定位（否则只表现为事件缺失）
+                        eprintln!("reader: emit PtyChunk failed for {}", reader_session.id);
                         reader_session
                             .reader_done
                             .store(true, std::sync::atomic::Ordering::SeqCst);

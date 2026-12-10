@@ -268,6 +268,32 @@ fn snapshot_recovers_metadata_and_recent_output_after_compaction() {
 }
 
 #[test]
+fn exit_compaction_keeps_all_events_after_stabilization() {
+    // 回归：退出压缩曾与读取线程并发，rename 后仍有 append 指向旧 inode → 丢失尾部事件。
+    // 稳定后日志最大序号必须等于内存 last_seq。
+    let dir = tmp_dir("no-loss");
+    let mgr = SessionManager::new(&dir).expect("manager");
+    let spec = PtySpawn::new("sh", ["-c", "yes keep-all | head -c 5000000"]);
+    let id = mgr.create(spec, "shell", "/tmp").expect("create");
+    mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
+    let mut stable = None;
+    for _ in 0..150 {
+        std::thread::sleep(Duration::from_millis(100));
+        let snapshot = mgr.snapshot(&id, 0).expect("snapshot");
+        let records = mgr.log().replay(&id, 0).expect("replay");
+        let log_max = records.last().map(|r| r.seq).unwrap_or(0);
+        if snapshot.last_seq == log_max && snapshot.truncated {
+            stable = Some((snapshot.last_seq, records.len()));
+            break;
+        }
+    }
+    let (last_seq, kept) = stable.expect("等待日志稳定后 last_seq 应与日志最大序号一致（无丢失）");
+    assert!(last_seq > 10_000, "高吞吐会话事件数异常: {last_seq}");
+    assert!(kept < last_seq as usize, "压缩后应只保留部分事件");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn default_limits_bound_log_size_for_high_throughput_session() {
     // 回归：默认阈值（4 MiB 触发 / 1 MiB 保留）下，5 MB 输出的会话日志应有界。
     let dir = tmp_dir("bound");
