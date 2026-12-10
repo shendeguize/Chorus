@@ -104,10 +104,13 @@ fields = ["rtt_avg_ms", "echo_ms", "stream_ms", "bulk_compact_ms"]
 parts = [f"{f}={prev.get(f, 0)}→{cur.get(f, 0)}" for f in fields]
 print("latency 趋势（上次→本次）: " + " ".join(parts))
 limit = float(os.environ.get("LATENCY_MAX_REGRESSION", "3.0"))
+# 小数值抖动大（几毫秒的测量噪声），额外要求基线达到下限且绝对增量足够
+floor_ms = float(os.environ.get("LATENCY_REGRESSION_FLOOR_MS", "25"))
+min_delta_ms = float(os.environ.get("LATENCY_REGRESSION_MIN_DELTA_MS", "10"))
 regressions = []
 for field in fields:
     before, after = prev.get(field, 0), cur.get(field, 0)
-    if before > 0 and after > before * limit:
+    if before >= floor_ms and (after - before) >= min_delta_ms and after > before * limit:
         regressions.append(f"{field} {before}→{after} (x{after / before:.1f})")
 if regressions:
     print("WARN latency 明显退化（阈值 x" + str(limit) + "）: " + "; ".join(regressions))

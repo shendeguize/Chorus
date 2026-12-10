@@ -1440,6 +1440,18 @@
   - 强制重新链接 `cargo build -p chorus-cli` 成功
 - 结论：doctor 覆盖 IPC 健康度；本地构建环境不再被 Xcode 许可阻塞
 
+## V-2026-12-10-135 · CI 延迟 strict 开关与抗抖动门限
+
+- `scripts/ci.sh` 新增 `--strict-latency`：把 `LATENCY_STRICT=1` 传给 latency E2E，退化即失败
+- 抗抖动：仅当 **基线 ≥25ms** 且 **绝对增量 ≥10ms** 时才按 x3 判定（毫秒级指标天然噪声大），
+  可用 `LATENCY_REGRESSION_FLOOR_MS` / `LATENCY_REGRESSION_MIN_DELTA_MS` 覆盖
+- 验证：
+  - 抖动场景（echo 13→~20ms、stream 9→~12ms）：**不告警**，strict 退出 0
+  - 真实退化（bulk 500→1823ms，x3.6）：`WARN` + `FAIL`，strict 退出 1
+  - 全量 `./scripts/ci.sh --cross --spikes --e2e --strict-latency` → 通过
+    （趋势 rtt 28→35、echo 24→18、stream 11→22、bulk 1806→2612）
+- 结论：CI 可选用严格性能门禁且不会被毫秒级抖动误杀
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

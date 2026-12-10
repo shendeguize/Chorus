@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本地等价 CI：格式、lint、测试与 M0 spike。
 #
-# 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent]
+# 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent] [--strict-latency]
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
@@ -11,12 +11,14 @@ with_cross=0
 with_spikes=0
 with_e2e=0
 with_real_agent=0
+with_strict_latency=0
 for arg in "$@"; do
   case "$arg" in
     --cross) with_cross=1 ;;
     --spikes) with_spikes=1 ;;
     --e2e) with_e2e=1 ;;
     --real-agent) with_real_agent=1 ;;
+    --strict-latency) with_strict_latency=1 ;;
     *)
       echo "未知参数: $arg" >&2
       exit 2
@@ -71,7 +73,8 @@ if [ "$with_e2e" = 1 ]; then
   echo "==> e2e: doctor self-check"
   ./scripts/e2e-doctor.sh
   echo "==> e2e: latency baseline"
-  LATENCY_HISTORY="${LATENCY_HISTORY:-target/latency-history.jsonl}" ./scripts/e2e-latency.sh
+  LATENCY_HISTORY="${LATENCY_HISTORY:-target/latency-history.jsonl}" \
+    LATENCY_STRICT="${with_strict_latency}" ./scripts/e2e-latency.sh
   echo "==> e2e: tool-call and approval events"
   ./scripts/e2e-events.sh
   echo "==> e2e: automatic approval detection"
