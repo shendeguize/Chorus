@@ -1799,6 +1799,19 @@
 - 回归：`e2e-wasm-client` 通过（插件步骤不受影响）；连跑 3 次稳定
 - 结论：插件过滤在 TUI/Web/WASM 三壳一致
 
+## V-2026-12-10-164 · 运行时长（uptime）可见
+
+- daemon `info` 与 `diagnostics` 新增 `uptime_ms` / `started_ms`（启动时初始化，避免首次为 0）
+- TUI 同步面板、Web 端点行、WASM 端点文本追加「运行: 12s/2m05s/1h03m」
+- 验证：
+  - `info` 含 uptime/started；TUI `--sync` 含「运行:」
+  - Web `endpoints-info` 与 WASM `s7_endpoints_text()` 均含「运行:」（诊断包回复也带 uptime，
+    否则会被不含 uptime 的 diagnostics 回复覆盖——这是调试中发现的真实覆盖问题）
+  ```
+  CDP-PASS script result="监听: socket=… · 运行: 2s"
+  ```
+- 结论：运维视图可直观看出 daemon 是否刚重启过、已运行多久
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

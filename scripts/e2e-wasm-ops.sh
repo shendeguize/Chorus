@@ -43,6 +43,7 @@ script="(async () => {
   if (!(await wait(() => endpoints().includes('监听:') && endpoints().includes('socket=')))) {
     return 'FAIL no-endpoints; ' + endpoints();
   }
+  if (!(await wait(() => endpoints().includes('运行:')))) return 'FAIL no-uptime; ' + endpoints();
   if (!(await wait(() => storage().includes('sessions=')))) return 'FAIL no-storage; ' + storage();
   if (!(await wait(() => doctor().includes('data_dir_writable')))) return 'FAIL no-doctor; ' + doctor();
   if (!(await wait(() => doctor().includes('plugin_trust')))) return 'FAIL no-trust';
@@ -59,4 +60,4 @@ node scripts/cdp-drive.mjs script \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "WASM 运维视图失败"; tail -8 "$tmp/cdp.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 
-echo "e2e-wasm-ops OK: WASM 展示监听端点/存储统计/自检结果并可刷新"
+echo "e2e-wasm-ops OK: WASM 展示监听端点/运行时长/存储统计/自检结果并可刷新"

@@ -840,13 +840,29 @@ mod wasm_impl {
                         parts.push(format!("{key}={item}"));
                     }
                 }
-                unsafe {
-                    ENDPOINTS_TEXT = if parts.is_empty() {
-                        String::new()
+                let uptime = value.get("uptime_ms").and_then(Value::as_u64).map(|ms| {
+                    let total = ms / 1000;
+                    let (hours, minutes, seconds) = (total / 3600, (total % 3600) / 60, total % 60);
+                    if hours > 0 {
+                        format!("{hours}h{minutes:02}m")
+                    } else if minutes > 0 {
+                        format!("{minutes}m{seconds:02}s")
                     } else {
-                        format!("监听: {}", parts.join(" "))
+                        format!("{seconds}s")
                     }
+                });
+                let mut text = if parts.is_empty() {
+                    String::new()
+                } else {
+                    format!("监听: {}", parts.join(" "))
                 };
+                if let Some(uptime) = uptime {
+                    if !text.is_empty() {
+                        text.push_str(" · ");
+                    }
+                    text.push_str(&format!("运行: {uptime}"));
+                }
+                unsafe { ENDPOINTS_TEXT = text };
             }
             if let Some(checks) = value.get("checks").and_then(Value::as_array) {
                 let joined = checks

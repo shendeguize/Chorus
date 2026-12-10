@@ -185,9 +185,26 @@ fn endpoints_text(client: &mut DaemonClient) -> String {
         }
     }
     if parts.is_empty() {
-        String::new()
+        return String::new();
+    }
+    let mut text = format!("监听: {}", parts.join(" "));
+    if let Some(uptime) = info["uptime_ms"].as_u64() {
+        text.push_str(&format!(" · 运行: {}", human_uptime(uptime)));
+    }
+    text
+}
+
+fn human_uptime(ms: u64) -> String {
+    let total_secs = ms / 1000;
+    let hours = total_secs / 3600;
+    let minutes = (total_secs % 3600) / 60;
+    let seconds = total_secs % 60;
+    if hours > 0 {
+        format!("{hours}h{minutes:02}m")
+    } else if minutes > 0 {
+        format!("{minutes}m{seconds:02}s")
     } else {
-        format!("监听: {}", parts.join(" "))
+        format!("{seconds}s")
     }
 }
 

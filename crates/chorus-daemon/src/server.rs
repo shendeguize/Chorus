@@ -23,6 +23,16 @@ fn server_info() -> &'static std::sync::Mutex<serde_json::Value> {
     SERVER_INFO.get_or_init(|| std::sync::Mutex::new(serde_json::json!({})))
 }
 
+/// daemon 启动时间（用于 info.uptime_ms / started_ms）。
+static SERVER_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn server_uptime_ms() -> u64 {
+    SERVER_START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
 fn server_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -87,6 +97,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         update_server_info("ws", serde_json::json!(addr));
     }
 
+    // 记录启动时间，供 info.uptime_ms 使用（尽早初始化，避免首次查询为 0）
+    SERVER_START.get_or_init(std::time::Instant::now);
     let manager = Arc::new(SessionManager::new(&data_dir)?);
     let auth = Arc::new(Auth::open(&data_dir)?);
     // 信任根：--plugin-pubkey（可重复）+ <data>/trusted-keys.txt（每行一个 hex，# 注释）
@@ -808,6 +820,8 @@ pub(crate) fn execute(
             Outcome::Reply(json!({
                 "ok": true,
                 "generated_ms": server_now_ms(),
+                "uptime_ms": server_uptime_ms(),
+                "started_ms": server_now_ms().saturating_sub(server_uptime_ms()),
                 "version": env!("CARGO_PKG_VERSION"),
                 "proto": chorus_proto::PROTO_MAJOR,
                 "endpoints": server_info()
@@ -1091,6 +1105,8 @@ pub(crate) fn execute(
             "session_count": manager.list().map(|s| s.len()).unwrap_or(0),
             "plugins": plugins.ready_count(),
             "devices": auth.device_count(),
+            "uptime_ms": server_uptime_ms(),
+            "started_ms": server_now_ms().saturating_sub(server_uptime_ms()),
             "endpoints": server_info()
                 .lock()
                 .map(|info| info.clone())

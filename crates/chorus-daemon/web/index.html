@@ -296,7 +296,18 @@ function connect() {
       ["socket", "tcp", "http", "ws"].forEach((key) => {
         if (msg.endpoints[key]) parts.push(key + "=" + msg.endpoints[key]);
       });
-      $("endpoints-info").textContent = parts.length ? "监听: " + parts.join(" ") : "";
+      let text = parts.length ? "监听: " + parts.join(" ") : "";
+      if (typeof msg.uptime_ms === "number") {
+        const total = Math.floor(msg.uptime_ms / 1000);
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const seconds = total % 60;
+        const uptime = hours > 0 ? hours + "h" + String(minutes).padStart(2, "0") + "m"
+          : minutes > 0 ? minutes + "m" + String(seconds).padStart(2, "0") + "s"
+          : seconds + "s";
+        text += (text ? " · " : "") + "运行: " + uptime;
+      }
+      $("endpoints-info").textContent = text;
     }
     if (msg.doctor && msg.storage && msg.session_summaries && msg.audit) {
       const json = JSON.stringify(msg, null, 2);
