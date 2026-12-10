@@ -217,6 +217,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 outln!("interrupted={}", value["interrupted"].as_u64().unwrap_or(0));
                 outln!("exited={}", value["exited"].as_u64().unwrap_or(0));
                 outln!("data_bytes={}", value["data_bytes"].as_u64().unwrap_or(0));
+                outln!(
+                    "storage_max_bytes={}",
+                    value["storage_max_bytes"].as_u64().unwrap_or(0)
+                );
+                outln!(
+                    "storage_keep={}",
+                    value["storage_keep"].as_u64().unwrap_or(0)
+                );
             }
         }
         "prune" => {

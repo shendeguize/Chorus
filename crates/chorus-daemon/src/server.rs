@@ -77,6 +77,43 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &verifying_keys,
     ));
     let secrets = Arc::new(Secrets::open(&data_dir)?);
+    // 磁盘水位自动清理：日志总量超过 CHORUS_STORAGE_MAX_BYTES 时清理最旧的已退出会话
+    if let Ok(max_bytes) = std::env::var("CHORUS_STORAGE_MAX_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .ok_or(())
+    {
+        let keep = std::env::var("CHORUS_STORAGE_KEEP")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(20);
+        let interval_ms = std::env::var("CHORUS_STORAGE_INTERVAL_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value >= 50)
+            .unwrap_or(60_000);
+        let manager = Arc::clone(&manager);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(interval_ms));
+                let Ok(stats) = manager.storage_stats() else {
+                    continue;
+                };
+                if stats.total_bytes <= max_bytes {
+                    continue;
+                }
+                match manager.prune_exited_sessions(keep) {
+                    Ok(removed) if removed > 0 => {
+                        eprintln!(
+                            "storage: auto-prune removed={removed} (limit={max_bytes} bytes, keep={keep})"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
     if let Ok(interval_ms) = std::env::var("CHORUS_NET_SYNC_INTERVAL_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -463,6 +500,14 @@ pub(crate) fn execute(
                     "interrupted": stats.interrupted,
                     "exited": stats.exited,
                     "data_bytes": dir_size(root),
+                    "storage_max_bytes": std::env::var("CHORUS_STORAGE_MAX_BYTES")
+                        .ok()
+                        .and_then(|value| value.parse::<u64>().ok())
+                        .unwrap_or(0),
+                    "storage_keep": std::env::var("CHORUS_STORAGE_KEEP")
+                        .ok()
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .unwrap_or(20),
                 }),
                 Err(err) => error_json(&err),
             })
