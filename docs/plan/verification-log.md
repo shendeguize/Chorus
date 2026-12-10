@@ -1106,6 +1106,19 @@
   `--export` 生成文件非空且每行含 `source` 字段
 - 结论：审计可按来源排查，也可导出给外部归档/分析
 
+## V-2026-12-10-106 · 审计来源筛选的 TUI/Web 交互
+
+- TUI 审计面板：`f` 循环切换来源（全部 → policy → vault → plugin），面板显示「来源: X」，`r` 按当前来源刷新
+- Web 审计区：新增来源下拉框（全部/policy/vault/plugin），刷新时按所选来源请求
+- 验证：
+  - TUI 单测 `audit_panel_cycles_source_filter`（循环顺序、提示文案）
+  - `./scripts/e2e-audit-filter.sh` 扩展：TUI 快照显示「来源:全部」；Web 切 policy 后只显示 policy、
+    切 vault 后只显示 vault（CDP 真实选择）
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-filter"
+  ```
+- 结论：审计筛选在 CLI/TUI/Web 三处可用
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
