@@ -964,6 +964,18 @@
   会话打印信任提示 → daemon 自动探测 → WASM 页面展示 → 点击批准 → 事件流记录 ApprovalResolved
 - 结论：审批入口在 TUI/Web/WASM 三壳齐全
 
+## V-2026-12-10-94 · 审批自动通过策略（工作区白名单）
+
+- core：`allow_approvals_for / deny_approvals_for / approval_policy / approvals_auto_allowed`，
+  规则持久化到 `<data>/approval-policy.json`；读取线程探测到提示后：
+  写 `ApprovalRequested` → 若工作区命中白名单则立即写 `ApprovalResolved{approved:true}`（**保留审计链**）
+- daemon `approval-policy` 命令；client/CLI `policy [allow|deny <prefix>]`
+- 验证：
+  - core：`approval_policy_auto_approves_and_persists`（持久化、命中前缀、自动通过且保留 request、移除后失效）
+  - `./scripts/e2e-approval-policy.sh`：白名单工作区自动通过（events 中 request+resolved）→
+    重启 daemon 规则仍在 → `policy deny` 后恢复人工审批（只有 request 无 resolved）
+- 结论：审批不再只有「人工处理」一种模式，可对可信工作区配置自动通过，审计记录完整
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
