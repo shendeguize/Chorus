@@ -1315,6 +1315,17 @@
   1 个运行会话 + 4 个退出会话 → 自动清理到 exited≤1 且总量回落，运行中会话保留，daemon 日志有记录
 - 结论：长期运行时可自动维持在磁盘水位以下
 
+## V-2026-12-10-124 · 存储摘要的 TUI/Web 展示
+
+- TUI 同步面板（`v` / `--sync` 快照）新增存储行：`存储: sessions=… · 大小 · live · exited · 数据目录`；
+  新增 `human_bytes` 友好单位
+- Web 同步区新增存储摘要（含自动清理上限，若配置）
+- 验证（扩展 `e2e-storage`）：TUI 快照含「存储:sessions=」；Web 页面显示 sessions/数据目录
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-visible"
+  ```
+- 结论：容量状况在运维视角的 TUI/Web 均可查看（WASM 暂略）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
