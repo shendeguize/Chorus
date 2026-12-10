@@ -70,9 +70,21 @@ for _ in $(seq 1 100); do
   if [ "$exited" -le 1 ] && [ "$max_bytes" -eq 0 ]; then ok=1; break; fi
   sleep 0.1
 done
-kill "$daemon2" 2>/dev/null || true
-[ "$ok" -eq 1 ] || { echo "磁盘水位清理未生效: $(cli2 storage 2>/dev/null || true)"; exit 1; }
+[ "$ok" -eq 1 ] || { kill "$daemon2" 2>/dev/null || true; echo "磁盘水位清理未生效: $(cli2 storage 2>/dev/null || true)"; exit 1; }
 grep -q "auto-prune removed=.*low_disk=true" "$tmp/daemon2.log" \
-  || { echo "daemon 未记录低磁盘触发日志"; tail -3 "$tmp/daemon2.log"; exit 1; }
+  || { kill "$daemon2" 2>/dev/null || true; echo "daemon 未记录低磁盘触发日志"; tail -3 "$tmp/daemon2.log"; exit 1; }
 
-echo "e2e-storage-autoprune OK: 超水位/低磁盘均自动清理旧退出会话（保留 keep=1），运行中会话不受影响"
+# 清理后 doctor 复检：storage/session_logs/disk_space 均正常
+post_doctor=$(cli2 doctor)
+printf '%s\n' "$post_doctor" | grep -q "\[ok\] storage: .*exited=[01]" \
+  || { kill "$daemon2" 2>/dev/null || true; echo "清理后 storage 复检异常: $post_doctor"; exit 1; }
+printf '%s\n' "$post_doctor" | grep -q "\[ok\] session_logs:" \
+  || { kill "$daemon2" 2>/dev/null || true; echo "清理后日志健康复检异常: $post_doctor"; exit 1; }
+printf '%s\n' "$post_doctor" | grep -q "\[ok\] disk_space:" \
+  || { kill "$daemon2" 2>/dev/null || true; echo "清理后磁盘复检异常: $post_doctor"; exit 1; }
+printf '%s\n' "$post_doctor" | grep -q "\[fail\]" \
+  && { kill "$daemon2" 2>/dev/null || true; echo "清理后 doctor 存在 fail 项: $post_doctor"; exit 1; } || true
+kill "$daemon2" 2>/dev/null || true
+wait "$daemon2" 2>/dev/null || true
+
+echo "e2e-storage-autoprune OK: 超水位/低磁盘均自动清理旧退出会话（保留 keep=1），运行中会话不受影响，清理后 doctor 复检正常"
