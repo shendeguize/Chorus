@@ -2153,6 +2153,16 @@
 - 全量 CI 通过
 - 结论：TUI 冷启动有可量化基线，启动回归可被趋势对比发现
 
+## V-2026-12-10-196 · TUI 启动回归纳入严格门禁（验证）
+
+- 确认 `tui_ready_ms` 已在 latency 趋势字段中，受 `LATENCY_MAX_REGRESSION`（x3）与抗抖动门限约束，
+  `--strict-latency`/`LATENCY_STRICT=1` 时直接失败
+- 验证（构造基线）：
+  - `tui_ready_ms=20`（低于 floor 25）→ 不告警（符合「毫秒级噪声不判退化」的策略）
+  - `tui_ready_ms=30` → 实测 112ms（x3.7）→ `WARN latency 明显退化` + strict 退出 1
+- 全量 CI 通过
+- 结论：TUI 冷启动变慢会被严格门禁拦住，无需额外开关
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
