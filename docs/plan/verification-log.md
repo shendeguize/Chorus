@@ -1575,6 +1575,19 @@
   - 全部断言通过：`e2e-doctor OK: … 日志损坏告警 …`
 - 结论：部署检查可发现日志损坏（崩溃残留之外的帧级损坏），便于及早导出/清理
 
+## V-2026-12-10-147 · 并发会话压力 + meta 回放（修复大日志 `events` 超长行）
+
+- 新 `./scripts/stress-sessions.sh [N]`：并发创建 N 个 2MB 高吞吐会话（触发压缩），随后逐会话校验
+  - `snapshot.exit_code == 0` 且已 `truncated`
+  - 轮询到「`events` 最大序号 == `snapshot.last_seq`」（防丢事件）
+  - 帧头连续性（magic/长度）、日志尾部无残帧
+  - doctor `session_logs` 无损坏、无 fail 项；`storage.sessions >= N`
+- **顺带发现并修复**：`events` 完整回放在大日志上会触发客户端「line too long」
+  （2MB 输出 → 数百 MB 级 JSON 行）→ daemon 支持 `meta=true` 回放（`Event::strip_payload`
+  去掉 PTY 负载），CLI `events` 改用 meta 回放；新增 proto 单测 `strip_payload_clears_pty_chunk_data`
+- 验证：`stress-sessions OK: 4 个并发 2MB 会话，用时 323ms` / `8 个并发，639ms`，均全部压缩且日志健康
+- 结论：并发压缩场景可用一条命令压测，且大日志的轻量回放不再受行长度限制
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
