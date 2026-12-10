@@ -84,6 +84,10 @@ pub struct AuditPanel {
     pub source: Option<String>,
     /// 当前时间窗口：距现在的毫秒数（None 表示全部）。
     pub since_ms_ago: Option<u64>,
+    /// 关键字过滤（空表示不过滤）。
+    pub filter: String,
+    /// 是否处于过滤输入模式。
+    pub filter_mode: bool,
 }
 
 /// 插件面板状态。
@@ -447,12 +451,74 @@ impl App {
     }
 
     /// 打开统一审计面板。
+    /// 审计面板内进入关键字过滤输入。
+    pub fn begin_audit_filter(&mut self) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.filter_mode = true;
+            self.status = "过滤审计：输入关键字后回车（Esc 清除）".into();
+        }
+    }
+
+    /// 追加审计过滤字符。
+    pub fn push_audit_filter_char(&mut self, ch: char) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.filter.push(ch);
+        }
+    }
+
+    /// 删除审计过滤字符。
+    pub fn pop_audit_filter_char(&mut self) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.filter.pop();
+        }
+    }
+
+    /// 结束审计过滤输入（保留过滤串）。
+    pub fn commit_audit_filter(&mut self) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.filter_mode = false;
+            self.status = if panel.filter.is_empty() {
+                "已清除审计过滤".into()
+            } else {
+                format!("审计过滤: {}", panel.filter)
+            };
+        }
+    }
+
+    /// 清除审计过滤并退出输入模式。
+    pub fn clear_audit_filter(&mut self) {
+        if let Some(panel) = &mut self.audit_panel {
+            panel.filter.clear();
+            panel.filter_mode = false;
+        }
+        self.status = "已清除审计过滤".into();
+    }
+
+    /// 按审计面板关键字过滤后的行。
+    pub fn visible_audit_lines(&self) -> Vec<String> {
+        let Some(panel) = &self.audit_panel else {
+            return Vec::new();
+        };
+        if panel.filter.is_empty() {
+            return panel.lines.clone();
+        }
+        let needle = panel.filter.to_lowercase();
+        panel
+            .lines
+            .iter()
+            .filter(|line| line.to_lowercase().contains(&needle))
+            .cloned()
+            .collect()
+    }
+
     pub fn open_audit(&mut self, lines: Vec<String>) {
         self.audit_panel = Some(AuditPanel {
             lines,
             message: Self::audit_message(None, None),
             source: None,
             since_ms_ago: None,
+            filter: String::new(),
+            filter_mode: false,
         });
     }
 
@@ -795,11 +861,26 @@ impl App {
         frame.render_stateful_widget(list, body[0], &mut state);
 
         let output_body = if let Some(panel) = &self.audit_panel {
-            let mut lines = vec![Line::from("统一安全审计（新的在前）：")];
-            if panel.lines.is_empty() {
-                lines.push(Line::from("（暂无记录）"));
+            let visible = self.visible_audit_lines();
+            let title = if panel.filter.is_empty() {
+                "统一安全审计（新的在前）：".to_string()
+            } else {
+                format!(
+                    "统一安全审计（新的在前）· 过滤: {}（{}/{}）：",
+                    panel.filter,
+                    visible.len(),
+                    panel.lines.len()
+                )
+            };
+            let mut lines = vec![Line::from(title)];
+            if visible.is_empty() {
+                lines.push(Line::from(if panel.lines.is_empty() {
+                    "（暂无记录）"
+                } else {
+                    "（无匹配审计）"
+                }));
             }
-            for item in panel.lines.iter().take(20) {
+            for item in visible.iter().take(20) {
                 lines.push(Line::from(item.clone()));
             }
             lines.push(Line::from(String::new()));

@@ -32,6 +32,7 @@ fn main() {
     let mut policy_panel = false;
     let mut audit_panel = false;
     let mut filter_arg: Option<String> = None;
+    let mut audit_filter_arg: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -50,6 +51,7 @@ fn main() {
             "--policy" => policy_panel = true,
             "--audit" => audit_panel = true,
             "--filter" => filter_arg = args.next(),
+            "--audit-filter" => audit_filter_arg = args.next(),
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -74,6 +76,7 @@ fn main() {
         policy_panel,
         audit_panel,
         filter_arg,
+        audit_filter_arg,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -94,6 +97,7 @@ struct RunOptions {
     policy_panel: bool,
     audit_panel: bool,
     filter_arg: Option<String>,
+    audit_filter_arg: Option<String>,
 }
 
 fn audit_lines(
@@ -233,6 +237,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         policy_panel,
         audit_panel,
         filter_arg,
+        audit_filter_arg,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -313,6 +318,16 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 if audit_panel {
                     let lines = audit_lines(&mut client, None, None);
                     app.open_audit(lines);
+                    if let Some(filter) = audit_filter_arg.as_ref() {
+                        if let Some(panel) = &mut app.audit_panel {
+                            panel.filter = filter.clone();
+                        }
+                    }
+                    if let Some(filter) = audit_filter_arg.as_ref() {
+                        if let Some(panel) = &mut app.audit_panel {
+                            panel.filter = filter.clone();
+                        }
+                    }
                 }
                 if policy_panel {
                     let rules = client.approval_policy().unwrap_or_default();
@@ -376,6 +391,11 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         if audit_panel {
             let lines = audit_lines(&mut client, None, None);
             app.open_audit(lines);
+            if let Some(filter) = audit_filter_arg.as_ref() {
+                if let Some(panel) = &mut app.audit_panel {
+                    panel.filter = filter.clone();
+                }
+            }
         }
         if policy_panel {
             let rules = client.approval_policy().unwrap_or_default();
@@ -816,7 +836,31 @@ fn run_interactive(
                     KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
                     // 过滤输入模式优先于普通快捷键
+                    KeyCode::Char('/')
+                        if app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) => {}
+                    KeyCode::Char('/')
+                        if app.audit_panel.is_some()
+                            && !app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) =>
+                    {
+                        app.begin_audit_filter()
+                    }
                     KeyCode::Char('/') if !app.filter_mode => app.begin_filter(),
+                    KeyCode::Enter if app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) => {
+                        app.commit_audit_filter()
+                    }
+                    KeyCode::Esc if app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) => {
+                        app.clear_audit_filter()
+                    }
+                    KeyCode::Backspace
+                        if app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) =>
+                    {
+                        app.pop_audit_filter_char()
+                    }
+                    KeyCode::Char(ch)
+                        if app.audit_panel.as_ref().is_some_and(|p| p.filter_mode) =>
+                    {
+                        app.push_audit_filter_char(ch)
+                    }
                     KeyCode::Enter if app.filter_mode => app.commit_filter(),
                     KeyCode::Esc if app.filter_mode => app.clear_filter(),
                     KeyCode::Backspace if app.filter_mode => app.pop_filter_char(),

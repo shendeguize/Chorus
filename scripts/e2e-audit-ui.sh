@@ -30,6 +30,14 @@ $CLI --socket "$tmp/d.sock" vault-rotate >/dev/null
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --audit --wait-ms 200 >"$tmp/tui.txt" 2>&1 || true
 plain=$(tr -d ' ' <"$tmp/tui.txt")
 echo "$plain" | grep -q "统一安全审计" || { echo "TUI 未渲染审计面板"; head -8 "$tmp/tui.txt"; exit 1; }
+
+# TUI 审计关键字过滤：--audit-filter vault 只保留 vault 行
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --audit --wait-ms 200 \
+  --audit-filter vault >"$tmp/tui-filtered.txt" 2>&1 || true
+filtered=$(tr -d ' ' <"$tmp/tui-filtered.txt")
+echo "$filtered" | grep -q "过滤:vault" || { echo "TUI 审计过滤未生效（无表头）"; head -8 "$tmp/tui-filtered.txt"; exit 1; }
+echo "$filtered" | grep -q "vault" || { echo "TUI 过滤后缺少 vault 行"; exit 1; }
+if echo "$filtered" | grep -q "policy"; then echo "TUI 审计过滤后仍显示 policy 行"; head -8 "$tmp/tui-filtered.txt"; exit 1; fi
 echo "$plain" | grep -q "policy" || { echo "TUI 审计缺少 policy 条目"; exit 1; }
 echo "$plain" | grep -q "vault" || { echo "TUI 审计缺少 vault 条目"; exit 1; }
 

@@ -1748,6 +1748,15 @@
 - 连跑 3 次通过
 - 结论：Web/WASM 审计过滤能力一致
 
+## V-2026-12-10-160 · TUI 审计关键字过滤（三壳对齐）
+
+- 审计面板新增关键字过滤（`/` 进入、回车保留、Esc 清除），标题显示 `过滤: xxx（可见/总数）`；
+  无匹配显示「（无匹配审计）」；快照新增 `--audit-filter <text>`
+- 验证（扩展 `e2e-audit-ui`）：`--audit-filter vault` 后只保留 vault 行、不再出现 policy 行，
+  且标题含「过滤:vault」
+- 连跑 3 次 + 全量 CI 通过
+- 结论：TUI/Web/WASM 审计均支持关键字过滤，与来源/时间窗口可叠加
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
