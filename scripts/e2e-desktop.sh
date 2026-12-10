@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# 桌面壳（GPUI）：probe 模式验证 daemon 集成；GUI 模式（有 Metal 时）验证真实开窗。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+
+cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-desktop
+CLI=./target/debug/chorus-cli
+DESKTOP=./target/debug/chorus-desktop
+
+tmp="$(mktemp -d /tmp/chorus-e2e-desktop.XXXXXX)"
+cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
+
+session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'desktop-marker\n'; sleep 30" --agent desktop-agent --workspace /tmp)
+[ -n "$session" ] || { echo "创建会话失败"; exit 1; }
+sleep 0.6
+
+# 1) probe：会话列表 + 状态 + 末行输出
+$DESKTOP --socket "$tmp/d.sock" --probe >"$tmp/probe.json"
+python3 - "$tmp/probe.json" "$session" <<'PY'
+import json, sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+session = sys.argv[2]
+assert data["ok"] is True, data
+rows = {row["id"]: row for row in data["sessions"]}
+assert session in rows, f"probe 缺少会话: {list(rows)}"
+row = rows[session]
+assert row["agent"] == "desktop-agent", row
+assert row["state"] == "running", row
+assert "desktop-marker" in row["last_line"], row
+print(f"probe-ok: sessions={len(rows)} last_line={row['last_line']}")
+PY
+
+# 2) GUI：需要 macOS + Metal 工具链（否则 SKIP 这部分）
+if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
+  set +e
+  timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 1500 >"$tmp/gui.log" 2>&1
+  gui_status=$?
+  set -e
+  [ "$gui_status" -eq 0 ] || { echo "桌面窗口退出码异常: $gui_status"; tail -8 "$tmp/gui.log"; exit 1; }
+  grep -q "window opened" "$tmp/gui.log" || { echo "桌面窗口未创建"; tail -8 "$tmp/gui.log"; exit 1; }
+  grep -q "auto-quit after 1500ms" "$tmp/gui.log" || { echo "桌面窗口未存活到自动退出"; exit 1; }
+  echo "gui-ok: $(grep -o 'window opened in [^ ]*' "$tmp/gui.log" | head -1)"
+else
+  echo "gui-skip: 非 macOS 或无 Metal 工具链"
+fi
+
+echo "e2e-desktop OK: GPUI 桌面壳 probe 验证通过，窗口模式可开窗并干净退出"

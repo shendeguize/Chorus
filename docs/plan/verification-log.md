@@ -2176,6 +2176,17 @@
 - 验证：`e2e-gpui-spike OK: GPUI 窗口创建成功（123ms）`；`check-docs OK`
 - 结论：S1 环境阻塞解除，桌面壳具备可编译、可开窗、可回归的基础
 
+## V-2026-12-10-198 · 桌面壳 MVP（probe + 窗口）
+
+- `chorus-desktop` 从占位入口升级为可用 MVP：
+  - `--probe`：无窗口，连接 daemon → `list` → 逐会话 `snapshot`，用 `chorus-term` 仿真器把 PTY 尾部
+    转成可读文本，输出 JSON（id/agent/state/interrupted/output_lines/last_line）
+  - GUI：一次性快照渲染「会话列表 + 终端输出」，`--auto-quit-ms` 便于 CI 冒烟
+- 验证（新 `e2e-desktop`）：`probe-ok: sessions=1 last_line=desktop-marker`；
+  `gui-ok: window opened in 111ms`；进程 code 0
+- CI：`e2e-desktop` 进入常规 E2E 列表；GUI 段仅在 macOS+Metal 时执行，否则 SKIP
+- 结论：桌面壳不再是空壳，已具备 daemon 集成与真实开窗能力；交互（按键刷新/输入）留待后续
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

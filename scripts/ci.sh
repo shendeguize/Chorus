@@ -47,7 +47,9 @@ if [ "$with_cross" = 1 ]; then
   # 本机工具链可覆盖的目标（其余由各平台原生 CI 构建）。
   for t in x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
     echo "  -> $t (无 wasm 依赖)"
-    cargo check --workspace --exclude chorus-plugin-host --exclude chorus-daemon --target "$t" --quiet
+    # chorus-desktop 依赖 GPUI（Metal/原生窗口栈），不参与交叉检查（由各平台原生 CI 构建）
+    cargo check --workspace --exclude chorus-plugin-host --exclude chorus-daemon \
+      --exclude chorus-desktop --target "$t" --quiet
   done
   for t in x86_64-apple-darwin x86_64-pc-windows-msvc; do
     echo "  -> $t (含 wasm 依赖)"
@@ -86,6 +88,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/stress-sessions.sh 4
   echo "==> e2e: exit latency"
   ./scripts/e2e-exit-latency.sh
+  echo "==> e2e: desktop shell"
+  ./scripts/e2e-desktop.sh
   echo "==> e2e: latency baseline"
   LATENCY_HISTORY="${LATENCY_HISTORY:-target/latency-history.jsonl}" \
     LATENCY_STRICT="${with_strict_latency}" ./scripts/e2e-latency.sh

@@ -1,6 +1,6 @@
 [package]
 name = "chorus-desktop"
-description = "GPUI 桌面壳"
+description = "GPUI 桌面壳（最小可用：会话列表 + 终端输出）"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-client = { path = "../chorus-client" }
+chorus-term = { path = "../chorus-term" }
+serde_json.workspace = true
+gpui = "0.2"
