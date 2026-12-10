@@ -1174,6 +1174,19 @@
   ```
 - 结论：时间窗口在 CLI/TUI/Web 三处可用（WASM 后续对齐）
 
+## V-2026-12-10-112 · WASM 审计时间窗口
+
+- wasm：`AUDIT_SINCE_AGO_MS` + `audit_set_window(ago_ms)` / `audit_window_ms()`，刷新时带 `since_ms`
+- **踩坑**：wasm32-unknown-unknown 上 `std::time::SystemTime::now()` 会 panic（`unreachable`）
+  → 新增 JS import `js_now_ms()`（页面返回 `BigInt(Date.now())`），wasm 内不再使用系统时钟
+- 页面：审计区新增时间窗口下拉（全部/1h/24h/7d）
+- 验证：`./scripts/e2e-wasm-audit.sh` 增加 `step-window`——设 1h 后窗口值生效且条目仍可见、复位为 0
+  ```
+  CDP-PASS script result="step-audit-visible,step-refresh,step-filter,step-export,step-window"
+  ```
+- 回归：wasm-client/policy/approval/resize/resume 全部通过；产物 236,988 bytes（门禁 260 KB）
+- 结论：审计时间窗口在 CLI/TUI/Web/WASM 四处可用
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
