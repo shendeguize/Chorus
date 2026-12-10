@@ -2316,6 +2316,19 @@
   - `e2e-desktop` 全通过
 - 结论：成果从「内联卡片」升级为「可汇总、可定位」的阶段成果清单
 
+## V-2026-12-10-207 · 输入体验（多行 / 历史 / 思考中 / 退格）
+
+- 多行输入：`Shift+Enter` 插入换行，输入框按行渲染（最多显示最后 6 行）；`Enter` 发送
+- 历史：`↑`/`↓` 回溯最近 100 条已发送内容（到顶/到底行为与常见终端一致），`Esc` 清空，`Backspace` 删字符
+- 思考中：发送后显示 `Agent 思考中… N.Ns`，会话出现新输出即自动消失（150ms 轮询刷新计时）
+- 会话切换键改为 `j`/`k`（`↑`/`↓` 让位给输入历史），底部提示同步更新
+- 验证：
+  - 桌面单测 9 个（新增 `input_preview_keeps_last_lines`、`history_navigation_walks_backwards_and_restores`）
+  - `--demo` 改为发送两行文本 `desk-demo` + `second-line`，E2E 断言 `multiline=true` 且两行都回显
+    （验证多行发送链路：桌面 → daemon → PTY）
+  - 截图核对：对话/成果/输入区均正常渲染
+- 结论：输入框具备日常可用的编辑与历史能力，不再只是「一次一行」的发送条
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

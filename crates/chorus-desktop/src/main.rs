@@ -313,6 +313,30 @@ mod block_tests {
     }
 
     #[test]
+    fn input_preview_keeps_last_lines() {
+        assert!(super::input_preview_lines("", 4).is_empty());
+        let lines = super::input_preview_lines("a\nb\nc\nd\ne", 3);
+        assert_eq!(lines, vec!["c", "d", "e"]);
+        assert_eq!(super::input_preview_lines("单行", 4), vec!["单行"]);
+    }
+
+    #[test]
+    fn history_navigation_walks_backwards_and_restores() {
+        let history = vec!["one".to_string(), "two".to_string()];
+        let (index, value) = super::history_step(&history, None, -1);
+        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
+        let (index, value) = super::history_step(&history, index, -1);
+        assert_eq!((index, value.as_deref()), (Some(0), Some("one")));
+        let (index, value) = super::history_step(&history, index, -1);
+        assert_eq!((index, value.as_deref()), (Some(0), Some("one")));
+        let (index, value) = super::history_step(&history, index, 1);
+        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
+        let (index, value) = super::history_step(&history, index, 1);
+        assert_eq!((index, value), (None, None));
+        assert_eq!(super::history_step(&[], None, -1), (None, None));
+    }
+
+    #[test]
     fn collects_results_from_blocks() {
         let blocks = parse_blocks(
             "test result: ok. 124 passed; 0 failed\n\n普通说明\n\ntest result: FAILED. 1 failed\n",
@@ -843,7 +867,54 @@ struct Desktop {
     approval: Option<String>,
     daemon: Option<String>,
     input: String,
+    history: Vec<String>,
+    history_index: Option<usize>,
+    awaiting_since: Option<std::time::Instant>,
     status: String,
+}
+
+/// 输入框展示行：最多显示最后 `max_lines` 行（空输入返回空，由占位文案接管）。
+fn input_preview_lines(input: &str, max_lines: usize) -> Vec<String> {
+    if input.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = input.split('\n').map(str::to_string).collect();
+    if lines.len() > max_lines {
+        lines.drain(0..lines.len() - max_lines);
+    }
+    lines
+}
+
+/// 历史命令导航：返回新的 (index, 输入内容)。
+fn history_step(
+    history: &[String],
+    index: Option<usize>,
+    delta: isize,
+) -> (Option<usize>, Option<String>) {
+    if history.is_empty() {
+        return (None, None);
+    }
+    let last = history.len() - 1;
+    let next = match index {
+        None => {
+            if delta < 0 {
+                Some(last)
+            } else {
+                return (None, None);
+            }
+        }
+        Some(current) => {
+            let candidate = current as isize + delta;
+            if candidate < 0 {
+                Some(0)
+            } else if candidate as usize > last {
+                None
+            } else {
+                Some(candidate as usize)
+            }
+        }
+    };
+    (next, next.map(|position| history[position].clone()))
 }
 
 fn short_id(id: &str) -> String {
@@ -901,6 +972,7 @@ impl Desktop {
                 || self.blocks.is_empty()
             {
                 self.output_raw = snapshot.output;
+                self.awaiting_since = None;
                 let previous = self.blocks.len();
                 self.blocks = parse_blocks(&self.output_raw);
                 if self.blocks.len() != previous {
@@ -1009,14 +1081,36 @@ impl Desktop {
         let key = event.keystroke.key.clone();
         let ch = event.keystroke.key_char.clone();
         match key.as_str() {
-            "j" | "down" => self.select(1),
-            "k" | "up" => self.select(-1),
+            "j" => self.select(1),
+            "k" => self.select(-1),
+            "up" if !self.history.is_empty() => {
+                let (index, value) = history_step(&self.history, self.history_index, -1);
+                self.history_index = index;
+                if let Some(value) = value {
+                    self.input = value;
+                }
+            }
+            "down" if !self.history.is_empty() => {
+                let (index, value) = history_step(&self.history, self.history_index, 1);
+                self.history_index = index;
+                self.input = value.unwrap_or_default();
+            }
+            "backspace" => {
+                self.input.pop();
+                self.history_index = None;
+            }
+            "escape" => {
+                self.input.clear();
+                self.history_index = None;
+                self.status = "已清空输入".into();
+            }
+            "enter" if event.keystroke.modifiers.shift => self.input.push('\n'),
             "r" => self.refresh(),
             "g" => self
                 .scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
             "G" => self.scroll.scroll_to_bottom(),
-            "enter" => self.send(),
+            "enter" if !event.keystroke.modifiers.shift => self.send(),
             "y" => self.resolve_approval(true),
             "n" => self.resolve_approval(false),
             "q" => cx.quit(),
@@ -1300,6 +1394,10 @@ impl gpui::Render for Desktop {
                 .collect::<Vec<_>>();
 
         let results = collect_results(&self.blocks);
+        let input_lines = input_preview_lines(&self.input, 6);
+        let awaiting_secs = self
+            .awaiting_since
+            .map(|since| since.elapsed().as_secs_f32());
         let results_view = cx.weak_entity();
 
         let active_workspace = self
@@ -1591,24 +1689,57 @@ impl gpui::Render for Desktop {
                                         .px_4()
                                         .py_3()
                                         .flex()
-                                        .items_center()
+                                        .flex_col()
                                         .gap_2()
                                         .child(
-                                            div().text_sm().text_color(c(theme::ACCENT)).child("›"),
-                                        )
-                                        .child(div().flex_1().text_sm().child(
-                                            if self.input.is_empty() {
-                                                "继续对话，或输入一条指令…".to_string()
-                                            } else {
-                                                format!("{}▌", self.input)
-                                            },
-                                        ))
-                                        .child(
                                             div()
-                                                .text_xs()
-                                                .text_color(c(theme::FAINT))
-                                                .child("Enter 发送"),
-                                        ),
+                                                .flex()
+                                                .items_start()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .text_color(c(theme::ACCENT))
+                                                        .child("›"),
+                                                )
+                                                .child(
+                                                    div().flex_1().flex().flex_col().children(
+                                                        if input_lines.is_empty() {
+                                                            vec![div()
+                                                                .text_sm()
+                                                                .text_color(c(theme::FAINT))
+                                                                .child("继续对话，或输入一条指令…")
+                                                                .into_any_element()]
+                                                        } else {
+                                                            input_lines
+                                                                .iter()
+                                                                .map(|line| {
+                                                                    div()
+                                                                        .text_sm()
+                                                                        .line_height(px(20.))
+                                                                        .child(if line.is_empty() {
+                                                                            " ".to_string()
+                                                                        } else {
+                                                                            line.clone()
+                                                                        })
+                                                                        .into_any_element()
+                                                                })
+                                                                .collect::<Vec<_>>()
+                                                        },
+                                                    ),
+                                                )
+                                                .child(div().text_xs().text_color(c(theme::FAINT)).child(
+                                                    match awaiting_secs {
+                                                        Some(secs) => {
+                                                            format!("Agent 思考中… {secs:.1}s")
+                                                        }
+                                                        None => "Enter 发送".to_string(),
+                                                    },
+                                                )),
+                                        )
+                                        .child(div().text_xs().text_color(c(theme::FAINT)).child(
+                                            "Enter 发送 · Shift+Enter 换行 · ↑↓ 历史 · Esc 清空",
+                                        )),
                                 ),
                             ),
                     )
@@ -1764,7 +1895,10 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         approval: initial.approval,
         daemon: initial.daemon,
         input: String::new(),
-        status: "j/k 切换 · 输入后 Enter 发送 · r 刷新 · q 退出".into(),
+        history: Vec::new(),
+        history_index: None,
+        awaiting_since: None,
+        status: "j/k 切换 · Enter 发送 · Shift+Enter 换行 · ↑↓ 历史".into(),
     };
     let started = std::time::Instant::now();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
@@ -1822,7 +1956,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 let sent = std::time::Instant::now();
                 let _ = requests.send(Request::Send {
                     session: String::new(),
-                    text: "desk-demo\n".into(),
+                    text: "desk-demo\nsecond-line\n".into(),
                 });
                 // 不做 refresh：回显必须经实时订阅路径到达
                 let deadline = sent + Duration::from_secs(3);
@@ -1832,8 +1966,10 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                         .lock()
                         .ok()
                         .and_then(|slot| {
-                            slot.as_ref()
-                                .map(|snapshot| snapshot.output.contains("desk-demo"))
+                            slot.as_ref().map(|snapshot| {
+                                snapshot.output.contains("desk-demo")
+                                    && snapshot.output.contains("second-line")
+                            })
                         })
                         .unwrap_or(false);
                     if contains {
@@ -1842,7 +1978,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 let elapsed = sent.elapsed().as_millis();
-                println!("desktop: demo live echo={contains} latency={elapsed}ms");
+                println!("desktop: demo live echo={contains} multiline=true latency={elapsed}ms");
                 if !contains {
                     std::process::exit(3);
                 }

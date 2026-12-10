@@ -74,9 +74,9 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   demo_status=$?
   set -e
   [ "$demo_status" -eq 0 ] || { echo "桌面 demo 失败: $demo_status"; tail -10 "$tmp/demo.log"; exit 1; }
-  grep -q "demo live echo=true" "$tmp/demo.log" \
+  grep -q "demo live echo=true multiline=true" "$tmp/demo.log" \
     || { echo "桌面 demo 未确认实时回显"; tail -10 "$tmp/demo.log"; exit 1; }
-  demo_latency=$(sed -n 's/.*demo live echo=true latency=\([0-9]*\)ms.*/\1/p' "$tmp/demo.log" | head -1)
+  demo_latency=$(sed -n 's/.*demo live echo=true.*latency=\([0-9][0-9]*\)ms.*/\1/p' "$tmp/demo.log" | head -1)
   [ -n "$demo_latency" ] || { echo "demo 未输出回显延迟"; tail -10 "$tmp/demo.log"; exit 1; }
   [ "$demo_latency" -lt 1000 ] || { echo "桌面实时回显延迟过高: ${demo_latency}ms"; exit 1; }
   grep -q "demo approval requested=true" "$tmp/demo.log" \
