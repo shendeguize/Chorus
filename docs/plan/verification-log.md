@@ -1994,6 +1994,19 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：TUI/Web/WASM 均可查看配置明细（Web/WASM 按钮、TUI `c`）
 
+## V-2026-12-10-181 · 插件信任根来源细分
+
+- daemon 记录信任根来源：`args`（`--plugin-pubkey`）/`file`（`trusted-keys.txt`）/`total`（去重后）
+- doctor `plugin_trust` 明细变为 `trust_roots=N（--plugin-pubkey: A · trusted-keys.txt: B）`
+- 验证：
+  - 手动：1 个 flag + 1 个文件（含重复行）→ `trust_roots=2（--plugin-pubkey: 1 · trusted-keys.txt: 1）`
+  - `e2e-plugin-trust` 新增断言来源计数；`e2e-doctor` 断言未配置时给出提示
+  ```
+  e2e-plugin-trust OK: 多信任根（flag+文件）生效且来源可区分，未知签名被拒，审计日志按大小轮转
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：插件信任排障时能区分「命令行传的」与「文件配的」，重复行也能看出被去重
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

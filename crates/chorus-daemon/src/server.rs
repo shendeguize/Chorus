@@ -120,6 +120,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let auth = Arc::new(Auth::open(&data_dir)?);
     // 信任根：--plugin-pubkey（可重复）+ <data>/trusted-keys.txt（每行一个 hex，# 注释）
     let trust_path = data_dir.join("trusted-keys.txt");
+    let trust_from_args = plugin_pubkeys.len();
     if let Ok(raw) = std::fs::read_to_string(&trust_path) {
         for line in raw.lines() {
             let line = line.trim();
@@ -131,6 +132,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     plugin_pubkeys.sort();
     plugin_pubkeys.dedup();
+    update_server_info(
+        "plugin_trust_sources",
+        json!({
+            "args": trust_from_args,
+            "file": plugin_pubkeys.len().saturating_sub(trust_from_args),
+            "total": plugin_pubkeys.len(),
+        }),
+    );
     let mut verifying_keys = Vec::new();
     for hex in &plugin_pubkeys {
         verifying_keys.push(
@@ -665,13 +674,31 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
         if plugin_count == 0 { "warn" } else { "ok" },
         format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
     );
+    let trust_sources = server_info()
+        .lock()
+        .map(|info| {
+            info.get("plugin_trust_sources")
+                .cloned()
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    let args_count = trust_sources
+        .get("args")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let file_count = trust_sources
+        .get("file")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     push(
         "plugin_trust",
         if trust_roots == 0 { "warn" } else { "ok" },
         if trust_roots == 0 {
             "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
         } else {
-            format!("trust_roots={trust_roots}")
+            format!(
+                "trust_roots={trust_roots}（--plugin-pubkey: {args_count} · trusted-keys.txt: {file_count}）"
+            )
         },
     );
 

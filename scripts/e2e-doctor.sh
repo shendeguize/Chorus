@@ -205,6 +205,8 @@ cli doctor | grep -q "\[ok\] session_logs" || { echo "移除损坏日志后未�
 
 # 信任根检查项
 printf '%s\n' "$out" | grep -q "plugin_trust" || { echo "缺少 plugin_trust 检查: $out"; exit 1; }
+# 信任根来源细分：默认未配置时给出提示；配置后应显示两个来源计数（见 e2e-plugin-trust）
+printf '%s\n' "$out" | grep -q "未配置插件签名信任根" || { echo "未配置信任根时提示异常: $out"; exit 1; }
 
 # TUI 同步面板显示自检摘要
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 >"$tmp/tui.txt" 2>&1 || true

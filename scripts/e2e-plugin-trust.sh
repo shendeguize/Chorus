@@ -62,6 +62,12 @@ stop_daemon() {
 }
 
 start_daemon
+# 信任根来源细分：--plugin-pubkey 1 个 + trusted-keys.txt 1 个
+trust_line=$($CLI --socket "$tmp/d.sock" doctor | grep plugin_trust)
+printf '%s\n' "$trust_line" | grep -q -- "--plugin-pubkey: 1" \
+  || { echo "信任根来源细分缺少 flag 计数: $trust_line"; exit 1; }
+printf '%s\n' "$trust_line" | grep -q -- "trusted-keys.txt: 1" \
+  || { echo "信任根来源细分缺少文件计数: $trust_line"; exit 1; }
 plugins="$($CLI --socket "$tmp/d.sock" plugins)"
 echo "$plugins" | awk -F'\t' '$1=="good.net" && $3=="ready" {found=1} END {exit !found}' \
   || { echo "good.net 应 ready（key2 在 trusted-keys.txt）"; echo "$plugins"; exit 1; }
@@ -78,4 +84,4 @@ done
 [ -f "$tmp/data/audit.log.1" ] || { echo "审计日志未轮转"; ls -l "$tmp/data"; exit 1; }
 grep -q "good.net" "$tmp/data/audit.log.1" || { echo "轮转文件缺少审计内容"; exit 1; }
 
-echo "e2e-plugin-trust OK: 多信任根（flag+文件）生效，未知签名被拒，审计日志按大小轮转"
+echo "e2e-plugin-trust OK: 多信任根（flag+文件）生效且来源可区分，未知签名被拒，审计日志按大小轮转"
