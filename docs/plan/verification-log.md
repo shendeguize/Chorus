@@ -1903,6 +1903,20 @@
 - 验证：`[ok] disk_space: free=130140 MiB total=471432 MiB`；`e2e-doctor` 断言该格式存在
 - 结论：会话日志写满磁盘前可提前告警（配合日志保留/自动清理策略）
 
+## V-2026-12-10-173 · 低磁盘自动清理（与磁盘检查联动）
+
+- 自动清理线程新增第二触发条件：`CHORUS_DISK_MIN_FREE_MB`（可用空间低于该值时清理旧退出会话，
+  保留 `CHORUS_STORAGE_KEEP`）；与原 `CHORUS_STORAGE_MAX_BYTES` 任一满足即触发
+- 日志记录两个判定：`over_bytes=… low_disk=…`
+- 抽取共享 `disk_free_bytes()`（doctor 与清理线程共用 statvfs）
+- 验证（扩展 `e2e-storage-autoprune`）：仅设 `CHORUS_DISK_MIN_FREE_MB`（不设字节上限）时，
+  3 个退出会话被清理到 1 个，且 daemon 日志含 `low_disk=true`
+  ```
+  e2e-storage-autoprune OK: 超水位/低磁盘均自动清理旧退出会话（保留 keep=1），运行中会话不受影响
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：磁盘紧张时自动腾出空间，doctor 的告警与自动动作闭环
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

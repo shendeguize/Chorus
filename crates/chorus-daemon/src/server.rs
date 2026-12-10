@@ -33,6 +33,23 @@ fn server_uptime_ms() -> u64 {
         .as_millis() as u64
 }
 
+/// 数据目录所在分区的可用字节数（非 Unix 返回 None）。
+#[cfg(unix)]
+fn disk_free_bytes(path: &std::path::Path) -> Option<u64> {
+    let stat = rustix::fs::statvfs(path).ok()?;
+    let fragment = if stat.f_frsize > 0 {
+        stat.f_frsize
+    } else {
+        stat.f_bsize
+    };
+    Some(stat.f_bavail * fragment)
+}
+
+#[cfg(not(unix))]
+fn disk_free_bytes(_path: &std::path::Path) -> Option<u64> {
+    None
+}
+
 fn server_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -126,13 +143,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &verifying_keys,
     ));
     let secrets = Arc::new(Secrets::open(&data_dir)?);
-    // 磁盘水位自动清理：日志总量超过 CHORUS_STORAGE_MAX_BYTES 时清理最旧的已退出会话
-    if let Ok(max_bytes) = std::env::var("CHORUS_STORAGE_MAX_BYTES")
+    // 自动清理：日志总量超过 CHORUS_STORAGE_MAX_BYTES，或磁盘可用低于
+    // CHORUS_DISK_MIN_FREE_MB 时，清理最旧的已退出会话
+    let max_bytes_opt = std::env::var("CHORUS_STORAGE_MAX_BYTES")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .ok_or(())
-    {
+        .filter(|value| *value > 0);
+    let min_free_mb_opt = std::env::var("CHORUS_DISK_MIN_FREE_MB")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0);
+    if max_bytes_opt.is_some() || min_free_mb_opt.is_some() {
+        let max_bytes = max_bytes_opt.unwrap_or(u64::MAX);
+        let min_free_mb = min_free_mb_opt;
         let keep = std::env::var("CHORUS_STORAGE_KEEP")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
@@ -143,19 +166,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|value| *value >= 50)
             .unwrap_or(60_000);
         let manager = Arc::clone(&manager);
+        let data_dir_ref = data_dir.clone();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(interval_ms));
                 let Ok(stats) = manager.storage_stats() else {
                     continue;
                 };
-                if stats.total_bytes <= max_bytes {
+                let over_bytes = stats.total_bytes > max_bytes;
+                let low_disk = min_free_mb
+                    .and_then(|mb| {
+                        disk_free_bytes(&data_dir_ref).map(|free| free < mb * 1024 * 1024)
+                    })
+                    .unwrap_or(false);
+                if !over_bytes && !low_disk {
                     continue;
                 }
                 match manager.prune_exited_sessions(keep) {
                     Ok(removed) if removed > 0 => {
                         eprintln!(
-                            "storage: auto-prune removed={removed} (limit={max_bytes} bytes, keep={keep})"
+                            "storage: auto-prune removed={removed} (over_bytes={over_bytes} low_disk={low_disk} limit={max_bytes} keep={keep})"
                         );
                     }
                     _ => {}
@@ -481,34 +511,18 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
     }
 
     // 磁盘剩余空间：数据目录所在分区不足 256MiB 时告警
-    #[cfg(unix)]
-    {
-        match rustix::fs::statvfs(manager.log().dir()) {
-            Ok(stat) => {
-                let fragment = if stat.f_frsize > 0 {
-                    stat.f_frsize
-                } else {
-                    stat.f_bsize
-                };
-                let free = stat.f_bavail * fragment;
-                let total = stat.f_blocks * fragment;
-                let limit = 256 * 1024 * 1024;
-                let detail = format!(
-                    "free={} MiB total={} MiB",
-                    free / (1024 * 1024),
-                    total / (1024 * 1024)
-                );
-                if free < limit {
-                    push("disk_space", "warn", format!("{detail}（低于 256 MiB）"));
-                } else {
-                    push("disk_space", "ok", detail);
-                }
+    match disk_free_bytes(manager.log().dir()) {
+        Some(free) => {
+            let limit = 256 * 1024 * 1024;
+            let detail = format!("free={} MiB", free / (1024 * 1024));
+            if free < limit {
+                push("disk_space", "warn", format!("{detail}（低于 256 MiB）"));
+            } else {
+                push("disk_space", "ok", detail);
             }
-            Err(err) => push("disk_space", "warn", format!("无法读取分区信息: {err}")),
         }
+        None => push("disk_space", "warn", "无法读取分区信息".into()),
     }
-    #[cfg(not(unix))]
-    push("disk_space", "warn", "当前平台暂不支持磁盘检查".into());
 
     // 监听端点与 socket 权限
     let info = server_info()

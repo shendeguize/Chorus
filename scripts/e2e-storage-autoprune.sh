@@ -49,4 +49,30 @@ done
 cli list | grep -q "$live" || { echo "运行中会话被误清理"; exit 1; }
 grep -q "auto-prune removed" "$tmp/daemon.log" || { echo "daemon 未记录自动清理日志"; tail -3 "$tmp/daemon.log"; exit 1; }
 
-echo "e2e-storage-autoprune OK: 超水位后自动清理旧退出会话（保留 keep=1），运行中会话不受影响"
+# 2) 磁盘水位触发（不设 CHORUS_STORAGE_MAX_BYTES，只设 CHORUS_DISK_MIN_FREE_MB）
+CHORUS_DISK_MIN_FREE_MB=1000000 CHORUS_STORAGE_KEEP=1 CHORUS_STORAGE_INTERVAL_MS=100 \
+  ./target/debug/chorus-daemon --socket "$tmp/d2.sock" --data-dir "$tmp/data2" >"$tmp/daemon2.log" 2>&1 &
+daemon2=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/daemon2.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$tmp/daemon2.log" || { echo "daemon2 未就绪"; exit 1; }
+
+cli2() { $CLI --socket "$tmp/d2.sock" "$@"; }
+for i in 1 2 3; do
+  cli2 create --program sh --arg -c --arg "printf 'disk-trigger-$i\n'" --agent "disk-$i" --workspace /tmp >/dev/null
+  sleep 0.25
+done
+
+ok=0
+for _ in $(seq 1 100); do
+  stats=$(cli2 storage)
+  exited=$(echo "$stats" | sed -n 's/^exited=//p')
+  max_bytes=$(echo "$stats" | sed -n 's/^storage_max_bytes=//p')
+  if [ "$exited" -le 1 ] && [ "$max_bytes" -eq 0 ]; then ok=1; break; fi
+  sleep 0.1
+done
+kill "$daemon2" 2>/dev/null || true
+[ "$ok" -eq 1 ] || { echo "磁盘水位清理未生效: $(cli2 storage 2>/dev/null || true)"; exit 1; }
+grep -q "auto-prune removed=.*low_disk=true" "$tmp/daemon2.log" \
+  || { echo "daemon 未记录低磁盘触发日志"; tail -3 "$tmp/daemon2.log"; exit 1; }
+
+echo "e2e-storage-autoprune OK: 超水位/低磁盘均自动清理旧退出会话（保留 keep=1），运行中会话不受影响"

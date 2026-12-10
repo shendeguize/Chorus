@@ -31,7 +31,7 @@ cli() { $CLI --socket "$tmp/d.sock" "$@"; }
 out=$(cli doctor)
 printf '%s\n' "$out" | grep -q "\[ok\] data_dir_writable" || { echo "目录检查缺失: $out"; exit 1; }
 printf '%s\n' "$out" | grep -q "\[ok\] storage" || { echo "存储检查缺失: $out"; exit 1; }
-printf '%s\n' "$out" | grep -q "\[ok\] disk_space: free=[0-9]* MiB total=[0-9]* MiB" \
+printf '%s\n' "$out" | grep -q "\[ok\] disk_space: free=[0-9]* MiB" \
   || { echo "磁盘空间检查缺失: $out"; exit 1; }
 printf '%s\n' "$out" | grep -q "\[ok\] vault" || { echo "保险库检查缺失: $out"; exit 1; }
 cli doctor >/dev/null || { echo "正常环境 doctor 不应失败"; exit 1; }
