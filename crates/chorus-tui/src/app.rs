@@ -106,6 +106,8 @@ pub struct SyncPanel {
     pub peers: Vec<String>,
     /// 操作提示。
     pub message: String,
+    /// 存储摘要（会话日志/数据目录占用）。
+    pub storage: String,
 }
 
 /// 设备配对面板状态。
@@ -341,11 +343,12 @@ impl App {
     }
 
     /// 打开同步面板。
-    pub fn open_sync(&mut self, status: String, peers: Vec<String>) {
+    pub fn open_sync(&mut self, status: String, peers: Vec<String>, storage: String) {
         self.sync_panel = Some(SyncPanel {
             status,
             peers,
             message: "r 轮换主密钥 · Esc 关闭".into(),
+            storage,
         });
     }
 
@@ -755,6 +758,8 @@ impl App {
             for peer in &panel.peers {
                 lines.push(Line::from(peer.clone()));
             }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.storage.clone()));
             lines.push(Line::from(String::new()));
             lines.push(Line::from(panel.message.clone()));
             Paragraph::new(Text::from(lines))
@@ -1306,6 +1311,7 @@ mod tests {
         app.open_sync(
             "保险库版本 3 · 凭据 2 条 · 冲突 0 · epoch 1".into(),
             vec!["pub1234567890… @127.0.0.1:9000 epoch=1".into()],
+            "存储: sessions=2 · 24 KiB · 数据目录 1.2 MiB".into(),
         );
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n").replace(' ', "");

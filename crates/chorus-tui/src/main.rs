@@ -137,6 +137,29 @@ fn sync_status_text(status: &serde_json::Value) -> String {
     )
 }
 
+fn storage_text(value: &serde_json::Value) -> String {
+    let bytes = value["session_bytes"].as_u64().unwrap_or(0);
+    let data = value["data_bytes"].as_u64().unwrap_or(0);
+    format!(
+        "存储: sessions={} · {} · live={} · exited={} · 数据目录 {}",
+        value["sessions"].as_u64().unwrap_or(0),
+        human_bytes(bytes),
+        value["live"].as_u64().unwrap_or(0),
+        value["exited"].as_u64().unwrap_or(0),
+        human_bytes(data)
+    )
+}
+
+fn human_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
 fn peer_lines(peers: &[serde_json::Value]) -> Vec<String> {
     peers
         .iter()
@@ -236,7 +259,12 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 if sync_panel {
                     let status = client.vault_status().unwrap_or_default();
                     let peers = client.peers_detailed().unwrap_or_default();
-                    app.open_sync(sync_status_text(&status), peer_lines(&peers));
+                    let storage = client.storage().unwrap_or_default();
+                    app.open_sync(
+                        sync_status_text(&status),
+                        peer_lines(&peers),
+                        storage_text(&storage),
+                    );
                 }
                 if audit_panel {
                     let lines = audit_lines(&mut client, None, None);
@@ -291,7 +319,12 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         if sync_panel {
             let status = client.vault_status().unwrap_or_default();
             let peers = client.peers_detailed().unwrap_or_default();
-            app.open_sync(sync_status_text(&status), peer_lines(&peers));
+            let storage = client.storage().unwrap_or_default();
+            app.open_sync(
+                sync_status_text(&status),
+                peer_lines(&peers),
+                storage_text(&storage),
+            );
         }
         if audit_panel {
             let lines = audit_lines(&mut client, None, None);
@@ -707,11 +740,18 @@ fn run_interactive(
                         } else {
                             match (client.vault_status(), client.peers_detailed()) {
                                 (Ok(status), Ok(peers)) => {
-                                    app.open_sync(sync_status_text(&status), peer_lines(&peers))
+                                    let storage = client.storage().unwrap_or_default();
+                                    app.open_sync(
+                                        sync_status_text(&status),
+                                        peer_lines(&peers),
+                                        storage_text(&storage),
+                                    )
                                 }
-                                (Err(err), _) | (_, Err(err)) => {
-                                    app.open_sync(format!("读取同步状态失败: {err}"), Vec::new())
-                                }
+                                (Err(err), _) | (_, Err(err)) => app.open_sync(
+                                    format!("读取同步状态失败: {err}"),
+                                    Vec::new(),
+                                    String::new(),
+                                ),
                             }
                         }
                     }
