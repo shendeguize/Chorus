@@ -18,6 +18,7 @@ use gpui::AppContext as _;
 
 const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 
+#[derive(Clone)]
 struct Options {
     socket: PathBuf,
     tcp: Option<String>,
@@ -100,6 +101,7 @@ struct Snapshot {
     sessions: Vec<SessionRow>,
     output: String,
     active: Option<String>,
+    approval: Option<String>,
 }
 
 fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snapshot> {
@@ -130,6 +132,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         sessions,
         output,
         active,
+        approval: None,
     })
 }
 
@@ -172,6 +175,7 @@ fn probe(options: &Options) -> std::io::Result<()> {
 enum Request {
     Refresh,
     Send { session: String, text: String },
+    ResolveApproval { session: String, approved: bool },
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -198,6 +202,7 @@ fn spawn_worker(
             sessions: Vec::new(),
             output: String::new(),
             active: None,
+            approval: None,
         };
 
         let publish = |snapshot: &Snapshot| {
@@ -230,6 +235,17 @@ fn spawn_worker(
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
+                Ok(Request::ResolveApproval { session, approved }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.emit_approval_resolved(&session, approved) {
+                            Ok(_) => {
+                                last_snapshot.approval = None;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker resolve approval failed: {err}"),
+                        }
+                    }
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -336,6 +352,16 @@ fn spawn_worker(
                                 emulator.resize(*rows, *cols);
                                 changed = true;
                             }
+                            chorus_proto::Event::ApprovalRequested {
+                                session, reason, ..
+                            } => {
+                                last_snapshot.approval = Some(format!("{session}: {reason}"));
+                                changed = true;
+                            }
+                            chorus_proto::Event::ApprovalResolved { .. } => {
+                                last_snapshot.approval = None;
+                                changed = true;
+                            }
                             chorus_proto::Event::SessionExited { .. } => {
                                 exited = true;
                                 break;
@@ -379,6 +405,7 @@ struct Desktop {
     selected: usize,
     output_lines: Vec<String>,
     active: Option<String>,
+    approval: Option<String>,
     input: String,
     status: String,
 }
@@ -393,6 +420,7 @@ impl Desktop {
         if let Some(snapshot) = fresh {
             self.sessions = snapshot.sessions;
             self.active = snapshot.active;
+            self.approval = snapshot.approval;
             self.output_lines = snapshot.output.lines().map(str::to_string).collect();
             if self.sessions.is_empty() {
                 self.selected = 0;
@@ -416,6 +444,29 @@ impl Desktop {
         if let Some(row) = self.sessions.get(self.selected) {
             self.status = format!("已选择 {}", row.id);
         }
+    }
+
+    fn resolve_approval(&mut self, approved: bool) {
+        let target = self
+            .approval
+            .as_ref()
+            .and_then(|text| text.split(':').next())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.active.clone());
+        let Some(session) = target else {
+            self.status = "没有待审批会话".into();
+            return;
+        };
+        let _ = self
+            .requests
+            .send(Request::ResolveApproval { session, approved });
+        self.status = if approved {
+            "已批准".into()
+        } else {
+            "已拒绝".into()
+        };
     }
 
     fn send(&mut self) {
@@ -505,6 +556,8 @@ impl gpui::Render for Desktop {
                         "k" | "up" => state.select(-1),
                         "r" => state.refresh(),
                         "enter" => state.send(),
+                        "y" => state.resolve_approval(true),
+                        "n" => state.resolve_approval(false),
                         "q" => cx.quit(),
                         _ => {
                             if let Some(text) = ch {
@@ -542,6 +595,15 @@ impl gpui::Render for Desktop {
                     .flex_col()
                     .child(div().px_3().py_2().child(self.status.clone()))
                     .child(div().px_3().child(format!("> {}", self.input)))
+                    .child(if let Some(approval) = &self.approval {
+                        div()
+                            .px_3()
+                            .py_1()
+                            .bg(gpui::rgb(0x402020))
+                            .child(format!("审批请求: {approval}  （y 批准 / n 拒绝）"))
+                    } else {
+                        div()
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -559,6 +621,15 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let initial = fetch(&options, None)?;
     let shared = Arc::new(Mutex::new(None::<Snapshot>));
     let demo = options.demo;
+    let demo_options = Options {
+        socket: options.socket.clone(),
+        tcp: options.tcp.clone(),
+        token: options.token.clone(),
+        probe: false,
+        demo: false,
+        tail_bytes: options.tail_bytes,
+        auto_quit_ms: 0,
+    };
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -567,6 +638,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         selected: 0,
         output_lines: initial.output.lines().map(str::to_string).collect(),
         active: initial.active,
+        approval: initial.approval,
         input: String::new(),
         status: "j/k 切换 · 输入后 Enter 发送 · r 刷新 · q 退出".into(),
     };
@@ -594,6 +666,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         if demo {
             let shared = Arc::clone(&shared);
             let requests = requests.clone();
+            let demo_options = demo_options.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(600));
                 let sent = std::time::Instant::now();
@@ -620,7 +693,67 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 }
                 let elapsed = sent.elapsed().as_millis();
                 println!("desktop: demo live echo={contains} latency={elapsed}ms");
-                std::process::exit(if contains { 0 } else { 3 });
+                if !contains {
+                    std::process::exit(3);
+                }
+
+                // 审批闭环：外部触发 ApprovalRequested → 桌面解析到 → 桌面批准 → ApprovalResolved 清除
+                let session = shared
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.as_ref().and_then(|snapshot| snapshot.active.clone()));
+                let Some(session) = session else {
+                    println!("desktop: demo approval flow=fail(no-session)");
+                    std::process::exit(3);
+                };
+                let mut client = match connect(&demo_options) {
+                    Ok(client) => client,
+                    Err(err) => {
+                        println!("desktop: demo approval flow=fail(connect {err})");
+                        std::process::exit(3);
+                    }
+                };
+                let approval_client = client
+                    .emit_approval_request(&session, "desktop-demo approval")
+                    .is_ok();
+                println!("desktop: demo approval requested={approval_client}");
+
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let mut pending = false;
+                while std::time::Instant::now() < deadline {
+                    pending = shared
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.as_ref().map(|snapshot| snapshot.approval.is_some()))
+                        .unwrap_or(false);
+                    if pending {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let _ = requests.send(Request::ResolveApproval {
+                    session: session.clone(),
+                    approved: true,
+                });
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let mut cleared = false;
+                while std::time::Instant::now() < deadline {
+                    cleared = shared
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.as_ref().map(|snapshot| snapshot.approval.is_none()))
+                        .unwrap_or(false);
+                    if cleared && pending {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let ok = approval_client && pending && cleared;
+                println!(
+                    "desktop: demo approval pending={pending} cleared={cleared} flow={}",
+                    if ok { "ok" } else { "fail" }
+                );
+                std::process::exit(if ok { 0 } else { 3 });
             });
         }
     });

@@ -2217,6 +2217,21 @@
 - 全量 CI 通过
 - 结论：桌面终端视图从「手动刷新快照」升级为实时事件驱动，与 TUI 的订阅模型一致
 
+## V-2026-12-10-201 · 桌面壳审批闭环
+
+- 事件流处理 `ApprovalRequested`（记录待审会话+原因）与 `ApprovalResolved`（清除），
+  窗口顶部显示「审批请求: … （y 批准 / n 拒绝）」
+- `y/n` 按键 → `Request::ResolveApproval` → `emit_approval_resolved`；`--demo` 自动跑通
+  「外部触发请求 → 桌面收到 → 桌面批准 → 清除」闭环
+- 实测（2 次）：
+  ```
+  demo live echo=true latency=118ms
+  demo approval requested=true
+  demo approval pending=true cleared=true flow=ok
+  ```
+- E2E 断言三行输出；连跑 3 次 + 全量 CI 通过
+- 结论：桌面壳具备审批交互，与 TUI/Web/WASM 的审批能力对齐（按钮式交互后续可补）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

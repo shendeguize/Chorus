@@ -64,9 +64,13 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   demo_latency=$(sed -n 's/.*demo live echo=true latency=\([0-9]*\)ms.*/\1/p' "$tmp/demo.log" | head -1)
   [ -n "$demo_latency" ] || { echo "demo 未输出回显延迟"; tail -10 "$tmp/demo.log"; exit 1; }
   [ "$demo_latency" -lt 1000 ] || { echo "桌面实时回显延迟过高: ${demo_latency}ms"; exit 1; }
-  echo "demo-ok: 实时订阅回显 ${demo_latency}ms（无需手动刷新）"
+  grep -q "demo approval requested=true" "$tmp/demo.log" \
+    || { echo "桌面 demo 未触发审批请求"; tail -10 "$tmp/demo.log"; exit 1; }
+  grep -q "demo approval pending=true cleared=true flow=ok" "$tmp/demo.log" \
+    || { echo "桌面 demo 审批闭环失败"; tail -10 "$tmp/demo.log"; exit 1; }
+  echo "demo-ok: 实时订阅回显 ${demo_latency}ms，审批请求→批准→清除闭环通过"
 else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时订阅回显验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时回显与审批闭环验证通过"
