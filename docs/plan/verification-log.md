@@ -2034,6 +2034,15 @@
 - 验证：`./scripts/check-docs.sh` 通过（ADR 范围末位 0022、决策数 22 与实际一致）
 - 结论：运维面的设计取舍有正式记录，后续新增运维字段可引用本 ADR 的成本约束
 
+## V-2026-12-10-185 · ADR-0023 跨壳一致性测试策略
+
+- 新增 `docs/adr/0023-cross-shell-consistency-testing.md`：规定以 CLI 为口径基准、五类跨壳 E2E、
+  共享渲染函数、字段四处同补、数值容差五条策略，并记录它抓到过的真实问题
+- ADR-0022 补「实现进展」小节，把 doctor/diagnostics/config/容量/版本/刷新各项映射到 V-编号
+- 同步：ADR 索引补 0023、README 范围 `0001–0023`、方案文档决策数 23
+- 验证：`./scripts/check-docs.sh` → ADR 范围末位 0023、决策数 23 均与实际一致
+- 结论：测试策略本身成为可引用的决策，新增跨壳能力有既定做法
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

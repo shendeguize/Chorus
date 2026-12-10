@@ -65,7 +65,7 @@ crates/            Rust workspace
 platforms/ios      SwiftUI 薄壳
 platforms/android  Compose 薄壳
 clients/vscode     TS 薄扩展
-docs/adr          架构决策记录（0001–0022）
+docs/adr          架构决策记录（0001–0023）
 docs/plan         方案清单 + 验证日志
 spikes/           M0 技术验证工程（s1–s7）
 ```
