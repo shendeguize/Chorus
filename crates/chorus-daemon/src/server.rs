@@ -481,6 +481,7 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
         check_env("CHORUS_STORAGE_KEEP", 0);
         check_env("CHORUS_STORAGE_INTERVAL_MS", 50);
         check_env("CHORUS_NET_SYNC_INTERVAL_MS", 100);
+        check_env("CHORUS_DISK_MIN_FREE_MB", 1);
         if invalid.is_empty() {
             push(
                 "config",

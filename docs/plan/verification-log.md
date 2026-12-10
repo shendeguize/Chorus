@@ -1917,6 +1917,14 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：磁盘紧张时自动腾出空间，doctor 的告警与自动动作闭环
 
+## V-2026-12-10-174 · 清理阈值纳入配置检查
+
+- doctor `config` 检查清单加入 `CHORUS_DISK_MIN_FREE_MB`（合法值透出、非法/越界告警）
+- 验证（扩展 `e2e-doctor`）：`CHORUS_DISK_MIN_FREE_MB=512` 启动后
+  `[ok] config: 已设置: CHORUS_DISK_MIN_FREE_MB=512`
+- 连跑 3 次 + 全量 CI 通过
+- 结论：新增的清理开关与既有开关一样可被 doctor 校验，避免「配了但不生效」的误判
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

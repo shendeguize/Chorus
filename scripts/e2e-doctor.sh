@@ -159,6 +159,17 @@ printf '%s\n' "$bad_cfg" | grep -q "\[warn\] config.*非法配置" \
 kill "$daemon3" 2>/dev/null || true
 wait "$daemon3" 2>/dev/null || true
 
+# 合法配置透出（含新增的磁盘水位阈值）
+CHORUS_DISK_MIN_FREE_MB=512 \
+  ./target/debug/chorus-daemon --socket "$tmp/d4.sock" --data-dir "$tmp/data4" >"$tmp/daemon4.log" 2>&1 &
+daemon4=$!
+for _ in $(seq 1 80); do grep -q READY "$tmp/daemon4.log" 2>/dev/null && break; sleep 0.1; done
+good_cfg=$($CLI --socket "$tmp/d4.sock" doctor)
+printf '%s\n' "$good_cfg" | grep -q "\[ok\] config: 已设置: CHORUS_DISK_MIN_FREE_MB=512" \
+  || { echo "合法配置未透出: $good_cfg"; kill "$daemon4" 2>/dev/null || true; exit 1; }
+kill "$daemon4" 2>/dev/null || true
+wait "$daemon4" 2>/dev/null || true
+
 printf 'garbage-not-a-frame' > "$tmp/data/s0000000000000000a.log"
 corrupt_out=$(cli doctor)
 printf '%s\n' "$corrupt_out" | grep -q "\[warn\] session_logs.*corrupt=1" \
