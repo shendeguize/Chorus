@@ -60,6 +60,7 @@
   <div id="peers-list" style="font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">审批自动通过</h4>
   <div id="policy-list" style="font-size:12px;color:#444"></div>
+  <div id="policy-history" style="font-size:11px;color:#888"></div>
   <div class="row"><input id="policy-input" placeholder="工作区前缀，如 /tmp/workspace" style="flex:1"><button id="policy-add">添加</button></div>
 </aside>
 <main>
@@ -178,6 +179,7 @@ function connect() {
       send({cmd: "vault-status"});
       send({cmd: "peers"});
       send({cmd: "approval-policy", action: "list"});
+      send({cmd: "policy-history"});
     }
     else if (msg.ok === false) log("错误: " + (msg.error || "?"));
     if (msg.result !== undefined && msg.ok) {
@@ -199,9 +201,28 @@ function connect() {
         row.textContent = "· " + rule + " ";
         const remove = document.createElement("button");
         remove.textContent = "移除";
-        remove.onclick = () => send({cmd: "approval-policy", action: "deny", workspace: rule});
+        remove.onclick = () => {
+          send({cmd: "approval-policy", action: "deny", workspace: rule});
+          setTimeout(() => send({cmd: "policy-history"}), 300);
+        };
         row.appendChild(remove);
         box.appendChild(row);
+      });
+    }
+    if (msg.history && msg.ok) {
+      const box = $("policy-history");
+      box.innerHTML = "";
+      const lines = msg.history.slice(-5);
+      if (!lines.length) box.textContent = "最近变更：（暂无）";
+      lines.forEach((line) => {
+        const item = document.createElement("div");
+        let entry = line;
+        try {
+          const value = JSON.parse(line);
+          entry = value.action + " " + value.workspace;
+        } catch (e) {}
+        item.textContent = "· " + entry;
+        box.appendChild(item);
       });
     }
     if (msg.detailed) {
@@ -282,6 +303,7 @@ $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "p
 $("policy-add").onclick = () => {
   const workspace = ($("policy-input").value || "").trim();
   send({cmd: "approval-policy", action: "allow", workspace});
+  setTimeout(() => send({cmd: "policy-history"}), 300);
 };
 $("vault-rotate").onclick = () => {
   send({cmd: "vault-rotate"});
