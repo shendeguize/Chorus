@@ -172,24 +172,34 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         (None, Some(path)) => path.display().to_string(),
         (None, None) => return Err(std::io::Error::other("需要 --socket 或 --tcp")),
     };
-    let mut client = match &tcp {
-        Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
-        None => {
-            #[cfg(unix)]
-            {
-                DaemonClient::connect_unix(socket.as_ref().expect("socket"))?
+    let connect = |tcp: &Option<String>, socket: &Option<PathBuf>, token: &Option<String>| {
+        let mut client = match tcp {
+            Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+            None => {
+                #[cfg(unix)]
+                {
+                    DaemonClient::connect_unix(socket.as_ref().expect("socket"))?
+                }
+                #[cfg(not(unix))]
+                {
+                    return Err(std::io::Error::other("非 Unix 平台请使用 --tcp"));
+                }
             }
-            #[cfg(not(unix))]
-            {
-                return Err(std::io::Error::other("非 Unix 平台请使用 --tcp"));
-            }
+        };
+        // TCP 连接必须先认证，再发其它命令
+        if let Some(token) = token {
+            client.authenticate(token)?;
         }
+        client.ping()?;
+        Ok::<DaemonClient, std::io::Error>(client)
     };
-    // TCP 连接必须先认证，再发其它命令
-    if let Some(token) = &token {
-        client.authenticate(token)?;
-    }
-    client.ping()?;
+    let mut client = connect(&tcp, &socket, &token)?;
+    let reconnect = {
+        let tcp = tcp.clone();
+        let socket = socket.clone();
+        let token = token.clone();
+        move || connect(&tcp, &socket, &token)
+    };
 
     let mut sessions = client.list()?;
     let mut selected = session_arg
@@ -305,7 +315,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         return Ok(());
     }
 
-    run_interactive(&mut client, &mut app, rx)
+    run_interactive(&mut client, &mut app, rx, reconnect)
 }
 
 /// 订阅会话：若日志已压缩则先用快照填屏，再从快照之后续订。
@@ -332,10 +342,17 @@ fn subscribe_session(
     Ok(rx)
 }
 
+fn debug_log(message: &str) {
+    if std::env::var("CHORUS_TUI_DEBUG").is_ok() {
+        eprintln!("[tui] {message}");
+    }
+}
+
 fn run_interactive(
     client: &mut DaemonClient,
     app: &mut App,
     mut rx: std::sync::mpsc::Receiver<EventRecord>,
+    reconnect: impl Fn() -> std::io::Result<DaemonClient>,
 ) -> std::io::Result<()> {
     use crossterm::event::{self, Event as TermEvent, KeyCode, KeyModifiers};
     use crossterm::terminal::{
@@ -351,6 +368,8 @@ fn run_interactive(
     let mut terminal = Terminal::new(backend)?;
 
     let mut subscribed = app.active.clone();
+    let mut last_health = Instant::now();
+    let mut was_disconnected = false;
     let result = (|| -> std::io::Result<()> {
         loop {
             // 切换会话后重新订阅（j/k、n、c 都会改 active）
@@ -363,6 +382,66 @@ fn run_interactive(
                             subscribed = Some(id);
                         }
                         Err(err) => app.status = format!("subscribe failed: {err}"),
+                    }
+                }
+            }
+            // 连接健康检查：用独立探测连接判断 daemon 是否存活；
+            // 观察到断开后，等 daemon 恢复时重建主连接并重新订阅
+            if last_health.elapsed() >= Duration::from_secs(2) {
+                last_health = Instant::now();
+                let probe_ok = reconnect().is_ok();
+                if !probe_ok {
+                    was_disconnected = true;
+                    app.status = "daemon 连接断开（等待恢复…）".into();
+                } else if was_disconnected {
+                    match reconnect() {
+                        Ok(new_client) => {
+                            *client = new_client;
+                            was_disconnected = false;
+                            match client.list() {
+                                Ok(sessions) => {
+                                    let old_active = app.active.clone().unwrap_or_default();
+                                    let active_live = sessions.iter().any(|session| {
+                                        session.id == old_active && !session.interrupted
+                                    });
+                                    if active_live {
+                                        app.replace_sessions(sessions, &old_active);
+                                        app.status = "已重新连接 daemon".into();
+                                    } else if sessions.iter().any(|session| {
+                                        session.id == old_active && session.interrupted
+                                    }) {
+                                        // 旧会话被标记 interrupted：自动 resume 并切过去
+                                        match client.resume(&old_active) {
+                                            Ok(new_id) => match client.list() {
+                                                Ok(list) => {
+                                                    app.replace_sessions(list, &new_id);
+                                                    app.status = format!(
+                                                        "已重新连接，会话已恢复（{old_active} → {new_id}）"
+                                                    );
+                                                }
+                                                Err(err) => {
+                                                    app.status = format!("恢复后刷新失败: {err}")
+                                                }
+                                            },
+                                            Err(err) => app.status = format!("会话恢复失败: {err}"),
+                                        }
+                                    } else if let Some(first) = sessions
+                                        .iter()
+                                        .find(|session| !session.interrupted)
+                                        .map(|session| session.id.clone())
+                                    {
+                                        app.replace_sessions(sessions, &first);
+                                        app.status = "已重新连接 daemon（切换可用会话）".into();
+                                    } else {
+                                        app.replace_sessions(sessions, &old_active);
+                                        app.status = "已重新连接 daemon（无可用会话）".into();
+                                    }
+                                }
+                                Err(err) => app.status = format!("重连后刷新列表失败: {err}"),
+                            }
+                            subscribed = None;
+                        }
+                        Err(_) => app.status = "daemon 恢复中（重试…）".into(),
                     }
                 }
             }
@@ -384,6 +463,7 @@ fn run_interactive(
                     }
                 }
                 // 只处理按键事件；其它事件（鼠标/焦点）忽略
+                debug_log(&format!("key event: {:?}", term_event));
                 let TermEvent::Key(key) = term_event else {
                     if !app.running {
                         break;
