@@ -39,6 +39,17 @@ pub struct PluginRow {
     pub status: String,
 }
 
+/// 审批策略面板状态。
+#[derive(Debug, Clone)]
+pub struct PolicyPanel {
+    /// 当前规则（工作区前缀）。
+    pub rules: Vec<String>,
+    /// 选中项。
+    pub selected: usize,
+    /// 提示信息。
+    pub message: String,
+}
+
 /// 插件面板状态。
 #[derive(Debug, Clone, Default)]
 pub struct PluginPanel {
@@ -110,6 +121,8 @@ pub struct App {
     pub plugins: Option<PluginPanel>,
     /// 同步面板（`v` 打开）。
     pub sync_panel: Option<SyncPanel>,
+    /// 审批自动通过策略面板（`o` 打开）。
+    pub policy_panel: Option<PolicyPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -126,7 +139,8 @@ impl App {
             output: Vec::new(),
             emulator: Emulator::new(40, 120),
             raw_mode: false,
-            status: "q 退出 · i 输入 · x 原始按键 · n 演示会话 · c Claude 会话 · j/k 切换".into(),
+            status: "q 退出 · i 输入 · x 原始按键 · n 演示 · c Claude · j/k 切换 · o 审批策略"
+                .into(),
             input_mode: false,
             needs_attention: false,
             pending_approval: None,
@@ -135,6 +149,7 @@ impl App {
             pairing: None,
             plugins: None,
             sync_panel: None,
+            policy_panel: None,
             running: true,
         }
     }
@@ -313,6 +328,63 @@ impl App {
             panel.status = status;
             panel.peers = peers;
         }
+    }
+
+    /// 打开审批策略面板。
+    pub fn open_policy(&mut self, rules: Vec<String>) {
+        let message = "a 添加当前工作区 · d 删除选中 · Esc 关闭".to_string();
+        self.policy_panel = Some(PolicyPanel {
+            rules,
+            selected: 0,
+            message,
+        });
+    }
+
+    /// 关闭审批策略面板。
+    pub fn close_policy(&mut self) {
+        self.policy_panel = None;
+    }
+
+    /// 更新策略列表。
+    pub fn update_policy(&mut self, rules: Vec<String>) {
+        if let Some(panel) = &mut self.policy_panel {
+            panel.rules = rules;
+            if panel.selected >= panel.rules.len() {
+                panel.selected = panel.rules.len().saturating_sub(1);
+            }
+        }
+    }
+
+    /// 策略面板提示。
+    pub fn set_policy_message(&mut self, message: impl Into<String>) {
+        if let Some(panel) = &mut self.policy_panel {
+            panel.message = message.into();
+        }
+    }
+
+    /// 策略面板移动选择。
+    pub fn policy_move(&mut self, delta: i32) {
+        if let Some(panel) = &mut self.policy_panel {
+            if panel.rules.is_empty() {
+                return;
+            }
+            let len = panel.rules.len() as i32;
+            let mut index = panel.selected as i32 + delta;
+            if index < 0 {
+                index = 0;
+            }
+            if index >= len {
+                index = len - 1;
+            }
+            panel.selected = index as usize;
+        }
+    }
+
+    /// 选中的策略规则。
+    pub fn selected_policy(&self) -> Option<String> {
+        self.policy_panel
+            .as_ref()
+            .and_then(|panel| panel.rules.get(panel.selected).cloned())
     }
 
     /// 打开插件面板。
@@ -517,7 +589,21 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.sync_panel {
+        let output_body = if let Some(panel) = &self.policy_panel {
+            let mut lines = vec![Line::from("审批自动通过（工作区前缀）：")];
+            if panel.rules.is_empty() {
+                lines.push(Line::from("（无规则，所有审批需人工）"));
+            }
+            for (index, rule) in panel.rules.iter().enumerate() {
+                let marker = if index == panel.selected { "▶" } else { " " };
+                lines.push(Line::from(format!("{marker} {rule}")));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from(panel.message.clone()));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("审批策略"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.sync_panel {
             let mut lines = vec![Line::from(panel.status.clone()), Line::from(String::new())];
             if panel.peers.is_empty() {
                 lines.push(Line::from("（未配对设备）"));
@@ -865,6 +951,21 @@ mod tests {
         let lines = app.snapshot_lines(100, 30).expect("snapshot");
         let joined = lines.join("\n");
         assert!(joined.contains("Quick"), "joined={joined}");
+    }
+
+    #[test]
+    fn policy_panel_lists_and_selects_rules() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_policy(vec!["/tmp/a".into(), "/tmp/b".into()]);
+        assert_eq!(app.selected_policy().as_deref(), Some("/tmp/a"));
+        app.policy_move(1);
+        assert_eq!(app.selected_policy().as_deref(), Some("/tmp/b"));
+        app.policy_move(5);
+        assert_eq!(app.selected_policy().as_deref(), Some("/tmp/b"));
+        app.update_policy(vec![]);
+        assert!(app.selected_policy().is_none());
+        app.close_policy();
+        assert!(app.policy_panel.is_none());
     }
 
     #[test]

@@ -29,6 +29,7 @@ fn main() {
     let mut pairing_panel = false;
     let mut plugins_panel = false;
     let mut sync_panel = false;
+    let mut policy_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -44,6 +45,7 @@ fn main() {
             "--pairing" => pairing_panel = true,
             "--plugins" => plugins_panel = true,
             "--sync" => sync_panel = true,
+            "--policy" => policy_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -65,6 +67,7 @@ fn main() {
         pairing_panel,
         plugins_panel,
         sync_panel,
+        policy_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -82,6 +85,7 @@ struct RunOptions {
     pairing_panel: bool,
     plugins_panel: bool,
     sync_panel: bool,
+    policy_panel: bool,
 }
 
 fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
@@ -143,6 +147,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         pairing_panel,
         plugins_panel,
         sync_panel,
+        policy_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -190,7 +195,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
 
     let Some(index) = selected else {
         if snapshot {
-            if pairing_panel || plugins_panel || sync_panel {
+            if pairing_panel || plugins_panel || sync_panel || policy_panel {
                 let mut app = App::new(target, sessions, 0);
                 if pairing_panel {
                     let pubkey = client.device_pubkey().ok();
@@ -204,6 +209,9 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     let status = client.vault_status().unwrap_or_default();
                     let peers = client.peers_detailed().unwrap_or_default();
                     app.open_sync(sync_status_text(&status), peer_lines(&peers));
+                }
+                if policy_panel {
+                    app.open_policy(client.approval_policy().unwrap_or_default());
                 }
                 for line in app.snapshot_lines(100, 30)? {
                     println!("{line}");
@@ -245,6 +253,9 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             let status = client.vault_status().unwrap_or_default();
             let peers = client.peers_detailed().unwrap_or_default();
             app.open_sync(sync_status_text(&status), peer_lines(&peers));
+        }
+        if policy_panel {
+            app.open_policy(client.approval_policy().unwrap_or_default());
         }
         let lines = app.snapshot_lines(100, 30)?;
         let mut stdout = std::io::stdout();
@@ -468,6 +479,50 @@ fn run_interactive(
                             }
                         }
                     }
+                    KeyCode::Up if app.policy_panel.is_some() => app.policy_move(-1),
+                    KeyCode::Down if app.policy_panel.is_some() => app.policy_move(1),
+                    KeyCode::Char('a') if app.policy_panel.is_some() => {
+                        let workspace = app
+                            .sessions
+                            .get(app.selected)
+                            .map(|session| session.workspace.clone())
+                            .unwrap_or_default();
+                        if workspace.is_empty() {
+                            app.set_policy_message("当前会话没有工作区");
+                        } else {
+                            match client.approval_policy_allow(&workspace) {
+                                Ok(rules) => {
+                                    app.update_policy(rules);
+                                    app.set_policy_message(format!("已允许: {workspace}"));
+                                }
+                                Err(err) => app.set_policy_message(format!("添加失败: {err}")),
+                            }
+                        }
+                    }
+                    KeyCode::Char('d') if app.policy_panel.is_some() => {
+                        if let Some(rule) = app.selected_policy() {
+                            match client.approval_policy_deny(&rule) {
+                                Ok(rules) => {
+                                    app.update_policy(rules);
+                                    app.set_policy_message(format!("已移除: {rule}"));
+                                }
+                                Err(err) => app.set_policy_message(format!("移除失败: {err}")),
+                            }
+                        }
+                    }
+                    KeyCode::Char('o') => {
+                        if app.policy_panel.is_some() {
+                            app.close_policy();
+                        } else {
+                            match client.approval_policy() {
+                                Ok(rules) => app.open_policy(rules),
+                                Err(err) => {
+                                    app.open_policy(Vec::new());
+                                    app.set_policy_message(format!("读取策略失败: {err}"));
+                                }
+                            }
+                        }
+                    }
                     KeyCode::Char('v') => {
                         if app.sync_panel.is_some() {
                             app.close_sync();
@@ -492,6 +547,7 @@ fn run_interactive(
                         }
                         Err(err) => app.set_sync_message(format!("轮换失败: {err}")),
                     },
+                    KeyCode::Esc if app.policy_panel.is_some() => app.close_policy(),
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),
                     KeyCode::Esc if app.plugins.is_some() => app.close_plugins(),
                     KeyCode::Esc if app.pairing.is_some() => app.close_pairing(),
