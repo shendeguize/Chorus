@@ -2112,6 +2112,15 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：WASM 壳启动性能有可观测基线，体积/初始化回归能及时暴露
 
+## V-2026-12-10-192 · Web 壳加载耗时指标
+
+- 页面记录 `webConnectMs`（脚本开始→WS 认证）与 `webLoadMs`（→首屏 info 渲染），
+  运维区显示「网页加载: Nms（连接 Mms）」
+- 验证（扩展 `e2e-cross-shell-ops`）：两指标为正数、`webLoadMs < 5000`、文本含「网页加载:」，步骤含
+  `step-web-load-metrics`
+- 连跑 3 次 + 全量 CI 通过
+- 结论：Web/WASM 两壳都有启动性能基线（V-191 + 本条）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -72,6 +72,7 @@
   <div id="endpoints-info" style="font-size:11px;color:#666"></div>
   <div id="proto-warning" style="display:none;font-size:12px;color:#b00"></div>
   <div id="ops-updated" style="font-size:11px;color:#999"></div>
+  <div id="web-load" style="font-size:11px;color:#999"></div>
   <div class="row"><button id="config-detail-toggle" style="font-size:11px">配置明细</button></div>
   <div id="config-detail" style="display:none;font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
@@ -117,6 +118,7 @@
   <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
 </main>
 <script>
+const pageStartMs = performance.now();
 const WS_URL = "__WS_URL__";
 const EXPECTED_PROTO = __CHORUS_PROTO__;
 const params = new URLSearchParams(location.search);
@@ -273,6 +275,7 @@ function connect() {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.authenticated) {
       log("已连接");
+      window.webConnectMs = Math.round(performance.now() - pageStartMs);
       send({cmd: "info"});
       send({cmd: "list"});
       send({cmd: "plugins"});
@@ -318,6 +321,14 @@ function connect() {
       }
       window.endpointsBaseText = text;
       window.renderEndpointsInfo();
+      if (window.webLoadMs === undefined) {
+        window.webLoadMs = Math.round(performance.now() - pageStartMs);
+        const box = $("web-load");
+        if (box) {
+          box.textContent = "网页加载: " + window.webLoadMs + "ms（连接 " +
+            (window.webConnectMs ?? "?") + "ms）";
+        }
+      }
       if (typeof msg.proto === "number" && msg.proto !== EXPECTED_PROTO) {
         const warning = $("proto-warning");
         warning.style.display = "block";

@@ -375,6 +375,27 @@ node scripts/cdp-drive.mjs script \
 wasm_config=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-config.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_config" = "ok" ] || { echo "WASM 配置摘要不一致: ${wasm_config}"; exit 1; }
 
+# Web 加载耗时：连接与首屏渲染指标均为正数且在预算内
+web_load_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => typeof window.webConnectMs === 'number'))) return 'FAIL no-connect-ms';
+  if (!(await wait(() => typeof window.webLoadMs === 'number' && window.webLoadMs > 0))) {
+    return 'FAIL no-load-ms';
+  }
+  const text = document.getElementById('web-load')?.textContent || '';
+  if (!text.includes('网页加载:')) return 'FAIL no-text; ' + text;
+  if (window.webLoadMs > 5000) return 'FAIL too-slow ' + window.webLoadMs;
+  return 'step-web-load-metrics';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_load_script" "" \
+  "!!document.getElementById('web-load')" >"$tmp/web-load.out" 2>"$tmp/web-load.err" \
+  || { echo "Web 加载指标失败"; tail -8 "$tmp/web-load.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/web-load.out" | tail -1
+
 # TUI 配置明细：--sync-config 快照应含 value/default/valid 表格
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 --sync-config \
   >"$tmp/tui-config.txt" 2>&1 || true
