@@ -46,6 +46,8 @@ mod wasm_impl {
     static mut APPROVAL_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
     static mut POLICY_TEXT: String = String::new();
+    static mut STORAGE_TEXT: String = String::new();
+    static mut DOCTOR_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
     static mut AUDIT_SINCE_AGO_MS: u64 = 0;
@@ -92,6 +94,8 @@ mod wasm_impl {
             SIZE_TEXT.clear();
             APPROVAL_TEXT.clear();
             POLICY_TEXT.clear();
+            STORAGE_TEXT.clear();
+            DOCTOR_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
             AUDIT_SINCE_AGO_MS = 0;
@@ -501,6 +505,40 @@ mod wasm_impl {
         unsafe { AUDIT_TEXT.len() }
     }
 
+    /// 刷新存储统计。
+    #[no_mangle]
+    pub extern "C" fn storage_refresh() {
+        send("{\"cmd\":\"storage\"}", CTRL);
+    }
+
+    /// 存储统计文本。
+    #[no_mangle]
+    pub extern "C" fn storage_text_ptr() -> *const u8 {
+        unsafe { STORAGE_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn storage_text_len() -> usize {
+        unsafe { STORAGE_TEXT.len() }
+    }
+
+    /// 运行运行时自检。
+    #[no_mangle]
+    pub extern "C" fn doctor_refresh() {
+        send("{\"cmd\":\"doctor\"}", CTRL);
+    }
+
+    /// 自检结果文本（每行 `[status] name detail`）。
+    #[no_mangle]
+    pub extern "C" fn doctor_text_ptr() -> *const u8 {
+        unsafe { DOCTOR_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn doctor_text_len() -> usize {
+        unsafe { DOCTOR_TEXT.len() }
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
@@ -727,6 +765,46 @@ mod wasm_impl {
             if let Some(result) = value.get("result").and_then(Value::as_i64) {
                 unsafe { PLUGIN_RESULT = format!("result={result}") };
             }
+            if value.get("session_bytes").is_some() && value.get("sessions").is_some() {
+                let human = |bytes: u64| -> String {
+                    if bytes < 1024 {
+                        format!("{bytes} B")
+                    } else if bytes < 1024 * 1024 {
+                        format!("{:.1} KiB", bytes as f64 / 1024.0)
+                    } else {
+                        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+                    }
+                };
+                let text = format!(
+                    "存储: sessions={} · {} · live={} · exited={} · 数据目录 {}",
+                    value.get("sessions").and_then(Value::as_u64).unwrap_or(0),
+                    human(
+                        value
+                            .get("session_bytes")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0)
+                    ),
+                    value.get("live").and_then(Value::as_u64).unwrap_or(0),
+                    value.get("exited").and_then(Value::as_u64).unwrap_or(0),
+                    human(value.get("data_bytes").and_then(Value::as_u64).unwrap_or(0)),
+                );
+                unsafe { STORAGE_TEXT = text };
+            }
+            if let Some(checks) = value.get("checks").and_then(Value::as_array) {
+                let joined = checks
+                    .iter()
+                    .map(|check| {
+                        format!(
+                            "[{}] {} {}",
+                            check.get("status").and_then(Value::as_str).unwrap_or("?"),
+                            check.get("name").and_then(Value::as_str).unwrap_or("?"),
+                            check.get("detail").and_then(Value::as_str).unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { DOCTOR_TEXT = joined };
+            }
             if let Some(names) = value.get("names").and_then(Value::as_array) {
                 let joined = names
                     .iter()
@@ -897,6 +975,8 @@ mod wasm_impl {
             chorus_proto::Event::ApprovalResolved { .. } => unsafe {
                 APPROVAL_TEXT.clear();
                 POLICY_TEXT.clear();
+                STORAGE_TEXT.clear();
+                DOCTOR_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();
                 AUDIT_SINCE_AGO_MS = 0;

@@ -15,6 +15,8 @@
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -260,6 +262,10 @@ window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(a
 window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
+window.s7_storage_text = () => read(instance.exports.storage_text_ptr(), instance.exports.storage_text_len());
+window.s7_storage_refresh = () => { instance.exports.storage_refresh(); return true; };
+window.s7_doctor_text = () => read(instance.exports.doctor_text_ptr(), instance.exports.doctor_text_len());
+window.s7_doctor_refresh = () => { instance.exports.doctor_refresh(); return true; };
 window.s7_audit_set_window = (ago_ms) => { instance.exports.audit_set_window(ago_ms | 0); return true; };
 window.s7_audit_requests = () => instance.exports.audit_request_count();
 window.s7_audit_window_ms = () => instance.exports.audit_window_ms();
@@ -358,6 +364,7 @@ let identityRequested = false;
 let syncRequested = false;
 let sessionsRequested = false;
 let policyRequested = false;
+let opsRequested = false;
 let auditRequested = false;
 let auditRefreshDue = 0;
 let policyRefreshDue = 0;
@@ -397,12 +404,13 @@ setInterval(() => {
   const hasBeta = output.includes("marker-beta");
   const hasEcho = output.includes("echo:wasm-");
   const reconnects = instance.exports.reconnect_count();
-  // 断线重连后重新拉取状态（会话/策略/审计/同步/身份），避免界面停留在旧数据
+  // 断线重连后重新拉取状态（会话/策略/审计/同步/身份/运维信息），避免界面停留在旧数据
   if (reconnects > lastReconnects) {
     lastReconnects = reconnects;
     sessionsRequested = false;
     policyRequested = false;
     auditRequested = false;
+    opsRequested = false;
     syncRequested = false;
     identityRequested = false;
     sizeSynced = false;
@@ -430,6 +438,38 @@ setInterval(() => {
   if (instance.exports.authenticated() === 1 && !auditRequested) {
     auditRequested = true;
     window.s7_audit_refresh();
+  }
+  if (instance.exports.authenticated() === 1 && !opsRequested) {
+    opsRequested = true;
+    window.s7_storage_refresh();
+    window.s7_doctor_refresh();
+  }
+  const storageText = window.s7_storage_text ? window.s7_storage_text() : "";
+  const storageBox = document.getElementById("storage");
+  if (storageBox.dataset.rendered !== storageText) {
+    storageBox.dataset.rendered = storageText;
+    storageBox.textContent = storageText || "存储: （未加载）";
+  }
+  const doctorText = window.s7_doctor_text ? window.s7_doctor_text() : "";
+  const doctorBox = document.getElementById("doctor");
+  if (doctorBox.dataset.rendered !== doctorText) {
+    doctorBox.dataset.rendered = doctorText;
+    doctorBox.innerHTML = "";
+    (doctorText ? doctorText.split("\n") : ["运行时自检：（未加载）"]).forEach((line) => {
+      const row = document.createElement("div");
+      row.textContent = line;
+      doctorBox.appendChild(row);
+    });
+    const refresh = document.createElement("button");
+    refresh.textContent = "重新自检";
+    refresh.style.fontSize = "11px";
+    refresh.onclick = () => window.s7_doctor_refresh();
+    doctorBox.appendChild(refresh);
+    const storageRefresh = document.createElement("button");
+    storageRefresh.textContent = "刷新存储";
+    storageRefresh.style.fontSize = "11px";
+    storageRefresh.onclick = () => window.s7_storage_refresh();
+    doctorBox.appendChild(storageRefresh);
   }
   if (instance.exports.authenticated() === 1 && auditRefreshDue && Date.now() >= auditRefreshDue) {
     auditRefreshDue = 0;
