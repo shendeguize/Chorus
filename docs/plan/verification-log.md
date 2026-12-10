@@ -1506,6 +1506,16 @@
 - 验证连跑 3 次通过：`e2e-cross-shell-sessions OK: … 状态在 CLI/TUI/Web/WASM 一致`
 - 结论：会话列表口径在三壳与 CLI 一致（审计/运维/重连/会话四类跨壳 E2E 齐备）
 
+## V-2026-12-10-141 · 跨壳事件一致性 E2E
+
+- 新 `./scripts/e2e-cross-shell-events.sh`：同一会话输入两次（`alpha-evt`/`beta-evt`）后，核对
+  - CLI `snapshot` tail 含两条回显且 `last_seq > 0`（本例 last_seq=7）
+  - TUI 快照输出含两条回显
+  - Web `#output` 含两条回显
+  - WASM `s7_out()` 含两条回显（先按 agent 选会话）
+- 连跑 3 次通过：`e2e-cross-shell-events OK: session=… last_seq=7 两条回显在 CLI/TUI/Web/WASM 一致`
+- 结论：事件流内容在四端一致（跨壳 E2E 已覆盖审计/运维/重连/会话/事件五类）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
