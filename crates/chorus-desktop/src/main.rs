@@ -1923,7 +1923,23 @@ impl gpui::Render for Desktop {
 
 fn run_gui(options: Options) -> std::io::Result<()> {
     let auto_quit_ms = options.auto_quit_ms;
-    let initial = fetch(&options, None)?;
+    // 双击启动时 daemon 可能还没起：窗口照常打开（空态 + 提示），后台线程会持续重连
+    let (initial, initial_status) = match fetch(&options, None) {
+        Ok(snapshot) => (
+            snapshot,
+            "j/k 切换 · Enter 发送 · Shift+Enter 换行 · ↑↓ 历史".to_string(),
+        ),
+        Err(err) => (
+            Snapshot {
+                sessions: Vec::new(),
+                output: String::new(),
+                active: None,
+                approval: None,
+                daemon: None,
+            },
+            format!("未连接 daemon（{err}）· 启动 daemon 后按 r 重试"),
+        ),
+    };
     let shared = Arc::new(Mutex::new(None::<Snapshot>));
     let demo = options.demo;
     let demo_reconnect = options.demo_reconnect;
@@ -1954,7 +1970,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         history: Vec::new(),
         history_index: None,
         awaiting_since: None,
-        status: "j/k 切换 · Enter 发送 · Shift+Enter 换行 · ↑↓ 历史".into(),
+        status: initial_status,
     };
     let started = std::time::Instant::now();
     gpui::Application::new().run(move |cx: &mut gpui::App| {

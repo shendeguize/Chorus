@@ -23,13 +23,22 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**128 个测试**、**72 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
+> 验证规模：**128 个测试**、**73 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
 > `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
 > --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
 
 ![Chorus Web 壳](docs/assets/web-shell.png)
 
 见 [验证日志](docs/plan/verification-log.md)。
+
+### 桌面壳（macOS）
+
+```bash
+./scripts/build-macos-app.sh --install     # 生成并安装 ~/Applications/Chorus.app
+open ~/Applications/Chorus.app             # 双击同样可以
+```
+
+没有 daemon 时窗口也会打开并提示「未连接 daemon」，启动 daemon 后按 `r` 重试即可。
 
 ## 运维快速上手
 

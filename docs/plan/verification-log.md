@@ -2341,6 +2341,26 @@
   - 截图：分组后对话区文字像素占比由 1.06% 提升到 1.85%（同样数据下更连贯、更少碎片）
 - 结论：界面能承载长任务会话，且早期实现中「每段一个气泡」的碎片问题被消除
 
+## V-2026-12-10-209 · 桌面壳打包为 .app（可双击体验）
+
+- 新增 `scripts/build-macos-app.sh [--release] [--install] [--out DIR]`：
+  - 构建 `chorus-desktop` → `Chorus.app/Contents/MacOS/`，拷贝图标 `Chorus.icns`
+  - 写 `Info.plist`（`dev.chorus.desktop`、版本随 workspace、`LSMinimumSystemVersion 13.0`、高分屏）
+  - ad-hoc codesign，避免本地首次打开被拦；`--install` 复制到 `~/Applications`
+- 图标：Pillow 生成 1024×1024（深色圆角底 + 强调色环 + 成功色圆点），`iconutil` 转 `.icns` 入库
+- 体验修复：**无 daemon 时窗口照常打开**（空态 + 「未连接 daemon · 启动后按 r 重试」），
+  而不是启动即退出 —— 双击场景下 daemon 往往还没起
+- 验证：
+  - `e2e-desktop-bundle`（新增，接入 `ci.sh --gpui`）：Info.plist 字段/图标/打包后可执行文件的
+    probe 与开窗冒烟
+    ```
+    plist-ok: dev.chorus.desktop 0.1.0
+    probe-ok: ['bundle-agent']
+    gui-ok: window opened in 230ms
+    ```
+  - 手动 `open target/Chorus.app` → 进程存活、窗口创建、空态提示可见（cua 截图）
+- 结论：桌面壳现在可以作为普通 macOS 应用双击启动
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

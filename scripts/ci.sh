@@ -212,6 +212,8 @@ fi
 if [ "$with_gpui" = 1 ]; then
   echo "==> s1 gpui spike"
   ./scripts/e2e-gpui-spike.sh
+  echo "==> desktop app bundle"
+  ./scripts/e2e-desktop-bundle.sh
 fi
 
 if [ "$with_spikes" = 1 ]; then
