@@ -51,6 +51,7 @@ mod wasm_impl {
     static mut ENDPOINTS_TEXT: String = String::new();
     static mut CONFIG_TEXT: String = String::new();
     static mut RESULTS_TEXT: String = String::new();
+    static mut RESULTS_MARKDOWN: String = String::new();
     static mut RESULTS_REFRESH_AT: u64 = 0;
     static mut CONFIG_JSON: String = String::new();
     static mut DIAGNOSTICS_TEXT: String = String::new();
@@ -105,6 +106,7 @@ mod wasm_impl {
             ENDPOINTS_TEXT.clear();
             CONFIG_TEXT.clear();
             RESULTS_TEXT.clear();
+            RESULTS_MARKDOWN.clear();
             CONFIG_JSON.clear();
             DIAGNOSTICS_TEXT.clear();
             AUDIT_TEXT.clear();
@@ -622,6 +624,17 @@ mod wasm_impl {
         send(&payload, CTRL);
     }
 
+    /// 成果 Markdown 全文（页面用于下载）。
+    #[no_mangle]
+    pub extern "C" fn results_markdown_ptr() -> *const u8 {
+        unsafe { RESULTS_MARKDOWN.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn results_markdown_len() -> usize {
+        unsafe { RESULTS_MARKDOWN.len() }
+    }
+
     /// 成果摘要文本。
     #[no_mangle]
     pub extern "C" fn results_text_ptr() -> *const u8 {
@@ -914,6 +927,12 @@ mod wasm_impl {
                     text.push_str(&format!("命令 {count} 条 · 共 {} 项成果", results.len()));
                 }
                 unsafe { RESULTS_TEXT = text };
+                let markdown = value
+                    .get("markdown")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                unsafe { RESULTS_MARKDOWN = markdown };
             }
             if let Some(config) = value
                 .get("config")
@@ -1174,6 +1193,7 @@ mod wasm_impl {
                 ENDPOINTS_TEXT.clear();
                 CONFIG_TEXT.clear();
                 RESULTS_TEXT.clear();
+                RESULTS_MARKDOWN.clear();
                 CONFIG_JSON.clear();
                 DIAGNOSTICS_TEXT.clear();
                 AUDIT_TEXT.clear();

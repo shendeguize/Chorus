@@ -1244,11 +1244,27 @@ pub(crate) fn execute(
                         .iter()
                         .filter(|block| matches!(block, chorus_core::report::Block::Command { .. }))
                         .count();
+                    let state = match snap.exit_code {
+                        Some(code) => format!("已退出（code={code}）"),
+                        None => "运行中".to_string(),
+                    };
+                    let meta = chorus_core::report::SessionMeta {
+                        id: &snap.id,
+                        agent: &snap.agent,
+                        workspace: &snap.workspace,
+                        state: &state,
+                    };
+                    let markdown = chorus_core::report::results_markdown(
+                        &meta,
+                        &blocks,
+                        &chorus_core::report::format_timestamp(server_now_ms() / 1000),
+                    );
                     Outcome::Reply(json!({
                         "ok": true,
                         "session": snap.id,
                         "results": results,
                         "command_count": command_count,
+                        "markdown": markdown,
                     }))
                 }
                 Err(err) => Outcome::Reply(error_json(&err)),

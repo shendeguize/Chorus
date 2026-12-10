@@ -27,9 +27,11 @@ web_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = () => (document.getElementById('results-list')?.textContent || '');
   for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
-  return text().includes('测试通过') && text().includes('文档一致性检查通过')
+  const markdown = window.resultsMarkdown || '';
+  const exported = markdown.includes('# Chorus 会话成果') && markdown.includes('✅ 测试通过');
+  return text().includes('测试通过') && text().includes('文档一致性检查通过') && exported
     ? 'ok:' + text()
-    : 'FAIL:' + text();
+    : 'FAIL:' + text() + ' markdown=' + markdown.length;
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" "$web_script" "" \
   "!!document.getElementById('results-list')" >"$tmp/web.out" 2>"$tmp/web.err" \
@@ -42,7 +44,11 @@ wasm_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = () => (window.s7_results_text ? window.s7_results_text() : '');
   for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
-  return text().includes('测试通过') ? 'ok:' + text().replace(/\n/g, ' | ') : 'FAIL:' + text();
+  const markdown = window.s7_results_markdown ? window.s7_results_markdown() : '';
+  const exported = markdown.includes('# Chorus 会话成果') && markdown.includes('✅ 测试通过');
+  return text().includes('测试通过') && exported
+    ? 'ok:' + text().replace(/\n/g, ' | ')
+    : 'FAIL:' + text() + ' markdown=' + markdown.length;
 })()"
 node scripts/cdp-drive.mjs script \
   "http://${http}/static/index.html?ws=ws://${ws}&token=web-token" \
@@ -52,4 +58,4 @@ wasm=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm.out" | sed 's/.*resul
 case "$wasm" in ok:*) ;; *) echo "WASM 成果面板内容异常: $wasm"; exit 1 ;; esac
 echo "wasm-results-ok: $wasm"
 
-echo "e2e-shell-results OK: Web/WASM 成果面板均从 daemon results 命令渲染，内容一致"
+echo "e2e-shell-results OK: Web/WASM 成果面板渲染 + 导出 Markdown（daemon 同源）均验证通过"

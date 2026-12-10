@@ -29,6 +29,7 @@
   <button id="config-detail-toggle" style="font-size:11px">配置明细</button>
 </div>
 <div id="results" style="font-size:12px;color:#444;margin-bottom:6px"></div>
+<div class="row"><button id="results-export" style="font-size:11px">导出成果 Markdown</button></div>
 <div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="config-detail" style="display:none;font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
@@ -246,6 +247,18 @@ document.getElementById("vault-save").onclick = () => {
   const value = document.getElementById("vault-value").value;
   if (name) window.s7_vault_set(name, value);
 };
+document.getElementById("results-export").onclick = () => {
+  const markdown = window.s7_results_markdown ? window.s7_results_markdown() : "";
+  if (!markdown) return;
+  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "chorus-results.md";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+};
 document.getElementById("new-session").onclick = () => window.s7_create();
 document.getElementById("bad-session").onclick = () => window.s7_create_bad();
 document.getElementById("send").onclick = () => {
@@ -318,6 +331,7 @@ window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), ins
 window.s7_proto_major = () => instance.exports.proto_major();
 window.s7_config_text = () => read(instance.exports.config_text_ptr(), instance.exports.config_text_len());
 window.s7_results_text = () => read(instance.exports.results_text_ptr(), instance.exports.results_text_len());
+window.s7_results_markdown = () => read(instance.exports.results_markdown_ptr(), instance.exports.results_markdown_len());
 window.s7_results_refresh = () => { instance.exports.results_refresh(); return true; };
 window.s7_config_json = () => read(instance.exports.config_json_ptr(), instance.exports.config_json_len());
 window.s7_config_entries = () => {

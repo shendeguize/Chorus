@@ -2456,6 +2456,20 @@
   ```
 - 结论：桌面/TUI/CLI/Web/WASM 现在都能查看成果（四端能力齐平）
 
+## V-2026-12-10-215 · Web/WASM 成果导出 Markdown
+
+- daemon `results` 回复新增 `markdown` 字段（复用 `chorus_core::report::results_markdown`，
+  与桌面/TUI/CLI 导出内容同源）
+- Web：成果区新增「导出成果 Markdown」按钮（Blob 下载）
+- WASM：新增 `results_markdown_ptr/len` 导出与下载按钮
+- 验证：`e2e-shell-results` 断言两壳面板文本 + `markdown` 内容（含「# Chorus 会话成果」「✅ 测试通过」）
+  ```
+  web-results-ok / wasm-results-ok（含 markdown 校验）
+  e2e-shell-results OK: Web/WASM 成果面板渲染 + 导出 Markdown（daemon 同源）均验证通过
+  ```
+  另修复 WASM 一处缩进错误的 `RESULTS_MARKDOWN.clear()` 与漏赋值
+- 结论：五端（桌面/TUI/CLI/Web/WASM）均能查看并导出同一份成果报告
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
