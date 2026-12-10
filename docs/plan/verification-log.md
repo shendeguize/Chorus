@@ -1936,6 +1936,19 @@
   `e2e-storage-autoprune OK: 超水位/低磁盘均自动清理…，清理后 doctor 复检正常`
 - 结论：自动清理不会把系统带进「日志损坏/状态不一致」的新问题，闭环可验证
 
+## V-2026-12-10-176 · 配置快照进入诊断包
+
+- 抽出 `config_report()`：7 个开关的 `{name, raw, value, default, min, valid}`
+  + `effective`/`invalid` 列表；doctor 的 `config` 检查复用同一份数据
+- `diagnostics.config` 现在包含完整配置快照（便于交付排障时确认「到底用了哪些参数」）
+- 验证（扩展 `e2e-doctor`）：诊断包含 `config.entries` 7 项、覆盖全部开关名、
+  每项有 `default`/`valid` 字段
+  ```
+  diagnostics-ok: … config=7 …
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：配置既能被校验，也能被完整导出（CLI/Web/WASM 诊断包同源）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

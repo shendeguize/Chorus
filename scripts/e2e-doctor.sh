@@ -86,7 +86,7 @@ import json, sys
 
 path, socket_path = sys.argv[1], sys.argv[2]
 data = json.load(open(path, encoding="utf-8"))
-for key in ["doctor", "storage", "session_summaries", "audit", "event_tails", "endpoints", "version", "proto", "generated_ms"]:
+for key in ["doctor", "storage", "session_summaries", "audit", "config", "event_tails", "endpoints", "version", "proto", "generated_ms"]:
     assert key in data, f"诊断包缺少 {key}"
 assert data["endpoints"]["socket"] == socket_path, "诊断包 socket 路径不一致"
 assert isinstance(data["doctor"]["checks"], list) and data["doctor"]["checks"], "诊断包缺少 doctor 检查项"
@@ -94,12 +94,26 @@ assert any(c["name"] == "session_logs" for c in data["doctor"]["checks"]), "诊�
 assert isinstance(data["audit"].get("entries"), list), "诊断包缺少审计条目"
 assert data["version"] and data["proto"] >= 1, "诊断包版本信息异常"
 tails = data["event_tails"]
+config = data["config"]
+assert isinstance(config["entries"], list) and config["entries"], "诊断包应包含配置项"
+names = {entry["name"] for entry in config["entries"]}
+for expected_name in [
+    "CHORUS_SESSION_RETENTION",
+    "CHORUS_AUDIT_MAX_BYTES",
+    "CHORUS_STORAGE_MAX_BYTES",
+    "CHORUS_STORAGE_KEEP",
+    "CHORUS_STORAGE_INTERVAL_MS",
+    "CHORUS_NET_SYNC_INTERVAL_MS",
+    "CHORUS_DISK_MIN_FREE_MB",
+]:
+    assert expected_name in names, f"配置快照缺少 {expected_name}"
+assert all("default" in entry and "valid" in entry for entry in config["entries"]), "配置项缺少默认值/合法性"
 assert isinstance(tails, list) and tails, "诊断包应包含 event_tails"
 tail = tails[0]
 assert tail["session"] and tail["last_seq"] >= 1, "event_tails 条目缺少会话/序号"
 kinds = [event["kind"] for event in tail["events"]]
 assert "SessionCreated" in kinds and "AgentSpawned" in kinds, f"事件尾部缺少关键事件: {kinds}"
-print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}, tails={len(tails)}")
+print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}, config={len(config['entries'])}, tails={len(tails)}")
 PY
 
 # Web/WASM 诊断包展示

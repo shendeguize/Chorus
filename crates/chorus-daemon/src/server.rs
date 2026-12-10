@@ -425,6 +425,53 @@ pub(crate) enum Outcome {
     },
 }
 /// 执行一条命令（socket 与 WebSocket 共用）。
+/// 配置项快照：环境变量原始值、生效值、默认值与合法性（供 doctor/diagnostics 复用）。
+fn config_report() -> Value {
+    let specs: [(&str, u64, Option<u64>); 7] = [
+        ("CHORUS_SESSION_RETENTION", 0, None),
+        (
+            "CHORUS_AUDIT_MAX_BYTES",
+            1,
+            Some(chorus_core::audit::DEFAULT_MAX_BYTES),
+        ),
+        ("CHORUS_STORAGE_MAX_BYTES", 1, Some(0)),
+        ("CHORUS_STORAGE_KEEP", 0, Some(20)),
+        ("CHORUS_STORAGE_INTERVAL_MS", 50, Some(60_000)),
+        ("CHORUS_NET_SYNC_INTERVAL_MS", 100, None),
+        ("CHORUS_DISK_MIN_FREE_MB", 1, Some(0)),
+    ];
+    let mut entries: Vec<Value> = Vec::new();
+    let mut invalid: Vec<String> = Vec::new();
+    let mut effective: Vec<String> = Vec::new();
+    for (name, min, default) in specs {
+        let raw = std::env::var(name).ok();
+        let parsed = raw
+            .as_deref()
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        let valid = parsed.is_some_and(|value| value >= min);
+        if let Some(raw) = raw.as_deref() {
+            if valid {
+                effective.push(format!("{name}={}", parsed.unwrap_or(0)));
+            } else {
+                invalid.push(format!("{name}={raw:?}"));
+            }
+        }
+        entries.push(json!({
+            "name": name,
+            "raw": raw,
+            "value": parsed.filter(|value| *value >= min),
+            "default": default,
+            "min": min,
+            "valid": raw.is_none() || valid,
+        }));
+    }
+    json!({
+        "entries": entries,
+        "effective": effective,
+        "invalid": invalid,
+    })
+}
+
 fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Secrets) -> Value {
     let data_dir = manager.log().dir().to_path_buf();
     let mut checks: Vec<Value> = Vec::new();
@@ -464,24 +511,27 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
 
     // 配置项生效情况：合法值与非法值一并报告，便于发现拼写/范围错误
     {
-        let mut effective: Vec<String> = Vec::new();
-        let mut invalid: Vec<String> = Vec::new();
-        let mut check_env = |name: &str, min: u64| {
-            if let Ok(raw) = std::env::var(name) {
-                match raw.trim().parse::<u64>() {
-                    Ok(value) if value >= min => effective.push(format!("{name}={value}")),
-                    Ok(value) => invalid.push(format!("{name}={value} (<{min})")),
-                    Err(_) => invalid.push(format!("{name}={raw:?}")),
-                }
-            }
-        };
-        check_env("CHORUS_SESSION_RETENTION", 0);
-        check_env("CHORUS_AUDIT_MAX_BYTES", 1);
-        check_env("CHORUS_STORAGE_MAX_BYTES", 1);
-        check_env("CHORUS_STORAGE_KEEP", 0);
-        check_env("CHORUS_STORAGE_INTERVAL_MS", 50);
-        check_env("CHORUS_NET_SYNC_INTERVAL_MS", 100);
-        check_env("CHORUS_DISK_MIN_FREE_MB", 1);
+        let config = config_report();
+        let invalid: Vec<String> = config["invalid"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let effective: Vec<String> = config["effective"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
         if invalid.is_empty() {
             push(
                 "config",
@@ -877,6 +927,7 @@ pub(crate) fn execute(
                 "storage": storage,
                 "session_summaries": session_summaries,
                 "audit": audit,
+                "config": config_report(),
                 "event_tails": event_tails,
             }))
         }
