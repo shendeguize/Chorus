@@ -98,6 +98,21 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   grep -q "auto-quit after 1500ms" "$tmp/gui.log" || { echo "桌面窗口未存活到自动退出"; exit 1; }
   echo "gui-ok: $(grep -o 'window opened in [^ ]*' "$tmp/gui.log" | head -1)"
 
+  # 2a2) 窗口尺寸记忆：预置 1240x800 → 启动后应读取并回写该尺寸（而非默认 1180x780）
+  printf '{"width":1240.0,"height":800.0}' >"$tmp/window-state.json"
+  set +e
+  CHORUS_DESKTOP_STATE="$tmp/window-state.json" timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 3000 >"$tmp/gui-state.log" 2>&1
+  state_status=$?
+  set -e
+  [ "$state_status" -eq 0 ] || { echo "窗口尺寸记忆场景退出码异常: $state_status"; tail -8 "$tmp/gui-state.log"; exit 1; }
+  python3 - "$tmp/window-state.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["width"] == 1240.0, data
+assert data["height"] == 800.0, data
+print(f"window-state-ok: {int(data['width'])}x{int(data['height'])}")
+PY
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -138,4 +153,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/实时回显/审批/断线重连均验证通过"

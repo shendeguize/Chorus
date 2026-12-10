@@ -1928,6 +1928,62 @@ impl gpui::Render for Desktop {
     }
 }
 
+/// 桌面窗口尺寸状态文件（可用 `CHORUS_DESKTOP_STATE` 覆盖）。
+fn desktop_state_path() -> std::path::PathBuf {
+    std::env::var_os("CHORUS_DESKTOP_STATE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            std::path::PathBuf::from(home).join(".chorus-desktop-state.json")
+        })
+}
+
+/// 读取上次窗口尺寸（宽, 高），非法值回退默认。
+fn load_window_size() -> (f32, f32) {
+    let default = (1180.0, 780.0);
+    let Ok(text) = std::fs::read_to_string(desktop_state_path()) else {
+        return default;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return default;
+    };
+    let width = value
+        .get("width")
+        .and_then(serde_json::Value::as_f64)
+        .map(|v| v as f32)
+        .unwrap_or(default.0);
+    let height = value
+        .get("height")
+        .and_then(serde_json::Value::as_f64)
+        .map(|v| v as f32)
+        .unwrap_or(default.1);
+    if !(720.0..=4000.0).contains(&width) || !(520.0..=3000.0).contains(&height) {
+        return default;
+    }
+    (width, height)
+}
+
+/// 保存当前窗口尺寸（失败不影响退出）。
+fn save_window_size(cx: &mut gpui::AsyncApp) {
+    // 通过 App 句柄读取任一窗口的尺寸
+    let bounds = cx.update(|app| {
+        let handle = app.windows().first().copied()?;
+        handle
+            .update(app, |_, window, _| window.window_bounds())
+            .ok()
+    });
+    let Ok(Some(gpui::WindowBounds::Windowed(bounds))) = bounds else {
+        return;
+    };
+    let payload = serde_json::json!({
+        "width": f32::from(bounds.size.width),
+        "height": f32::from(bounds.size.height),
+    });
+    if let Ok(text) = serde_json::to_string_pretty(&payload) {
+        let _ = std::fs::write(desktop_state_path(), text);
+    }
+}
+
 fn run_gui(options: Options) -> std::io::Result<()> {
     let auto_quit_ms = options.auto_quit_ms;
     // 双击启动时 daemon 可能还没起：窗口照常打开（空态 + 提示），后台线程会持续重连
@@ -1990,8 +2046,13 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         status: initial_status,
     };
     let started = std::time::Instant::now();
+    let (saved_width, saved_height) = load_window_size();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
-        let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1180.), gpui::px(780.)), cx);
+        let bounds = gpui::Bounds::centered(
+            None,
+            gpui::size(gpui::px(saved_width), gpui::px(saved_height)),
+            cx,
+        );
         let desktop_entity = cx.new(|_| desktop);
         let poll_view = desktop_entity.clone();
         cx.open_window(
@@ -2009,6 +2070,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         .expect("open_window");
         // 单一轮询循环：读取后台线程发布的快照并重绘（150ms 足够顺滑，避免空转）
         let weak = desktop_entity.downgrade();
+        let mut last_saved = std::time::Instant::now();
         cx.spawn(async move |cx: &mut gpui::AsyncApp| {
             loop {
                 cx.background_executor()
@@ -2022,6 +2084,12 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .is_ok();
                 if !alive {
                     break;
+                }
+                // 每 ~2s 记录一次窗口尺寸，退出后下次启动恢复
+                let now = std::time::Instant::now();
+                if now.duration_since(last_saved) >= Duration::from_secs(2) {
+                    last_saved = now;
+                    save_window_size(cx);
                 }
             }
         })
