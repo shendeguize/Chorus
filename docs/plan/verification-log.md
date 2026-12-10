@@ -2583,6 +2583,17 @@
 - 全量测试 139 通过、全量 CI 全绿
 - 结论：四端会话列表都能直接看出「谁已产出成果 / 谁在等审批」
 
+## V-2026-12-10-224 · WASM 审批闭环 E2E（补齐最后一块交互验证）
+
+- WASM 页面早已有批准/拒绝按钮，但此前没有端到端验证。新增 `e2e-wasm-approval`：
+  1. 创建会话 → CLI 触发 `approval` 事件
+  2. WASM 页面选中会话 → 收到 `ApprovalRequested` 显示「批准/拒绝」按钮
+  3. 点击批准 → `ApprovalResolved` 到达 → 按钮与提示清除
+  4. CLI `events` 断言事件流含 `ApprovalResolved`
+- 实测：`CDP-PASS … step-wasm-approval-resolved`
+- 接入常规 E2E（76 组）
+- 结论：桌面/TUI/Web/WASM 四端审批交互均有真实闭环验证
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
