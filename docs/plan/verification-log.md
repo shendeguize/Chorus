@@ -2163,6 +2163,19 @@
 - 全量 CI 通过
 - 结论：TUI 冷启动变慢会被严格门禁拦住，无需额外开关
 
+## V-2026-12-10-197 · S1 GPUI 解锁（Xcode + Metal Toolchain）
+
+- 用户安装 Xcode 27.2 后仍缺 **Metal Toolchain 组件**（Xcode 27 改为按需下载）：
+  `xcodebuild -downloadComponent metaltoolchain` 下载 839MB 后 `xcrun -f metal` 可用
+- `cargo build` 通过；`cargo run` 真实窗口创建成功：冷启动 **669.8ms**、热启动 **123.4ms**，
+  10 万行 `uniform_list` 已挂载，4s 自动退出 code 0
+- 新增 `./scripts/e2e-gpui-spike.sh`（无 Xcode/Metal 自动 SKIP），并接入 `ci.sh --gpui`（非默认）
+- `.cargo/config.toml` 移除早期「强制 CLT」的 `[env]`（Xcode 许可已接受后不再需要），
+  改为注释说明两种 `DEVELOPER_DIR` 场景
+- 文档：README 状态行从「S1 受阻塞」改为「已解锁」；`spikes/m0/s1-gpui/RESULTS.md` 重写
+- 验证：`e2e-gpui-spike OK: GPUI 窗口创建成功（123ms）`；`check-docs OK`
+- 结论：S1 环境阻塞解除，桌面壳具备可编译、可开窗、可回归的基础
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

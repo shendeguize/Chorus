@@ -19,11 +19,11 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 三个薄壳（TUI / Web / WASM）已对齐同一套能力：会话、配对、凭据、插件、同步状态。
 > 真实 `claude` CLI 已验证到「信任提示 → 按键 → 进入 REPL」的交互闭环（不发模型 prompt）。
-> S1（GPUI）受本机 Metal 工具链阻塞（需完整 Xcode）。
+> S1（GPUI）已解锁：Xcode 27 + Metal Toolchain 下窗口可创建（`--gpui` 冒烟，非默认 CI）。
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**118 个测试**、**70 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
+> 验证规模：**118 个测试**、**71 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
 > `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
 > --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
 

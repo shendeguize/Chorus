@@ -1,49 +1,53 @@
 # S1 结果：GPUI 桌面底座（macOS aarch64）
 
 - 日期：2026-12-10
-- 状态：**阻塞（环境）** —— 本机无法编译 GPUI 0.2.2
+- 状态：**已解锁（本机可编译 + 可创建真实窗口）**
 - 依赖：`gpui 0.2.2`
+- 环境：Xcode 27.2（Build 27B52）+ **Metal Toolchain 27B47**（`xcrun -f metal` 可用）
 
-## 现象
+## 从阻塞到解锁的过程
 
-```
-error: metal shader compilation failed:
-xcrun: error: unable to find utility "metal", not a developer tool or in PATH
-```
+1. 初测：仅有 Command Line Tools，`xcrun -f metal` 不存在 → GPUI 着色器编译失败。
+2. 安装完整 Xcode 后仍失败：Xcode 27 的 Metal 编译器改为**按需下载组件**：
+   ```
+   error: cannot execute tool 'metal' due to missing Metal Toolchain;
+          use: xcodebuild -downloadComponent MetalToolchain
+   ```
+3. 执行下载（约 839 MB）：
+   ```
+   xcodebuild -downloadComponent metaltoolchain
+   ```
+   完成后 `xcrun -f metal` 指向
+   `/var/run/com.apple.security.cryptexd/.../Metal.xctoolchain/usr/bin/metal`。
+4. `cargo build`：`Finished dev profile`（约 15s，含 gpui/gpui_media 编译）。
+5. `cargo run`：真实窗口创建成功并自动退出。
 
-## 环境核查
+## 实测数据（debug 构建，本机 aarch64）
 
-| 项 | 结果 |
+| 指标 | 值 |
 | --- | --- |
-| `xcode-select -p` | `/Library/Developer/CommandLineTools`（仅命令行工具） |
-| `/Applications/Xcode.app` | 不存在 |
-| `xcrun -f metal` | 找不到 `metal` 工具 |
-| `clang` | 存在（CLT 自带） |
+| 窗口创建耗时（首次，冷） | 669.8ms |
+| 窗口创建耗时（热） | 123.4ms |
+| 10 万行虚拟列表 | 已挂载（`uniform_list`） |
+| 进程退出 | code 0，4s 自动退出，窗口存活期间无 panic |
 
-结论：GPUI 的 macOS 构建依赖 Metal 着色器编译器，**只有完整 Xcode 才自带 `metal`**；仅安装
-Command Line Tools 不足以编译 GPUI。这不是 GPUI 本身的问题，而是本机缺少构建前置。
+## 可自动化验收（已加入脚本）
 
-## 解除阻塞的两条路径
+```bash
+./scripts/e2e-gpui-spike.sh     # 无 Xcode/Metal 时 SKIP；CI 用 --gpui 显式开启
+```
 
-1. **本机安装 Xcode**（约 10 GB）：App Store 或 developer.apple.com 下载 → 启动一次接受协议 →
-   `sudo xcode-select -s /Applications/Xcode.app` → 重新 `cargo build`。需要用户操作（下载/管理员权限）。
-2. **在 Linux CI 验证**：GPUI README 支持 Linux（Vulkan/Wayland 路径，不依赖 Metal）。
-   CI 需要额外系统包（`libxkbcommon-dev`、`libwayland-dev`、`libvulkan-dev` 等），且窗口用例需 Xvfb。
-   可先验证「编译通过 + 启动到窗口创建」的最小目标。
+断言：进程 60s 内退出、退出码 0、输出包含 `window opened` 与 `auto-quit after 4s`。
 
-## 一旦环境就绪的验收清单（需真人执行）
+## 仍需真人验收（无法自动化）
 
 - [ ] CJK 输入法：中文/日文/韩文输入法在文本框内无丢字、候选框位置正确
-- [ ] 10 万行虚拟列表：滚动 ≥ 60 fps（`uniform_list` 已写好，见 `src/main.rs`）
-- [ ] 窗口/菜单/托盘/文件对话框：与系统原生行为一致
-- [ ] WASM 目标：首屏 < 2 s、输入延迟 < 50 ms（`wasm32-unknown-unknown` 构建）
-- [ ] 冷启动：进程启动 → 首个可交互窗口 < 800 ms
+- [ ] 10 万行列表滚动 ≥ 60 fps（需真人观察/帧率抓取工具）
+- [ ] 窗口/菜单/托盘/文件对话框与系统原生行为一致
+- [ ] 冷启动「进程启动 → 首个可交互窗口」< 800ms（当前热启动 123ms，冷启动 670ms，含首次着色器编译）
+- [ ] 休眠唤醒/多显示器/触控板手势
 
-## 当前代码
+## 后续
 
-`src/main.rs` 已按 GPUI 0.2 API 写好窗口 + `uniform_list(100_000)` + 4 秒自动退出的用例，
-环境就绪后直接 `cargo run --release` 即可跑；当前仅卡在 shader 编译。
-
-## 备选方案进展
-
-见 `spikes/m0/s1b-slint/RESULTS.md`（Slint 后端编译验证，作为 ADR-0013 的回退路径）。
+- `chorus-desktop` 目前仍是占位入口；下一步按 ADR-0013 实现最小壳（连接 daemon → 会话列表 → 终端视图），
+  并复用 `chorus-client`；渲染层与 TUI/Web 共享语义。

@@ -217,6 +217,6 @@ TUI `f` 切换来源 / `t` 切换时间窗口、Web/WASM 下拉过滤来源与�
 
 ## 8. 风险
 
-GPUI pre-1.0（锁版本 + Slint 兜底）；移动双栈（uniffi 单一契约）；iOS 不能执行本机进程（产品边界）；
+GPUI pre-1.0（锁版本 + Slint 兜底；本机已解锁并可开窗，见 spike s1 RESULTS）；移动双栈（uniffi 单一契约）；iOS 不能执行本机进程（产品边界）；
 macOS 不上 MAS（notarized DMG）；CLI 版本漂移（探测 + 矩阵 + 回滚）；Rust 人才（结对 + 收窄 API）；
 无商业化（开源 + 社区插件）；插件安全（WASM + 能力清单 + 签名）。

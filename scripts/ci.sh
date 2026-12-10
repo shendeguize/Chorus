@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本地等价 CI：格式、lint、测试与 M0 spike。
 #
-# 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent] [--strict-latency]
+# 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent] [--strict-latency] [--gpui]
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
@@ -12,6 +12,7 @@ with_spikes=0
 with_e2e=0
 with_real_agent=0
 with_strict_latency=0
+with_gpui=0
 for arg in "$@"; do
   case "$arg" in
     --cross) with_cross=1 ;;
@@ -19,6 +20,7 @@ for arg in "$@"; do
     --e2e) with_e2e=1 ;;
     --real-agent) with_real_agent=1 ;;
     --strict-latency) with_strict_latency=1 ;;
+    --gpui) with_gpui=1 ;;
     *)
       echo "未知参数: $arg" >&2
       exit 2
@@ -201,6 +203,11 @@ if [ "$with_real_agent" = 1 ]; then
   ./scripts/e2e-claude-trust.sh
   echo "==> e2e: tui raw keys drive claude"
   ./scripts/e2e-tui-claude-drive.sh
+fi
+
+if [ "$with_gpui" = 1 ]; then
+  echo "==> s1 gpui spike"
+  ./scripts/e2e-gpui-spike.sh
 fi
 
 if [ "$with_spikes" = 1 ]; then

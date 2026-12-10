@@ -1,5 +1,6 @@
-# 本地环境兼容：若 Xcode.app 的许可未同意，链接会失败；
-# 这里在未显式设置 DEVELOPER_DIR 时指向 Command Line Tools（macOS 通用路径）。
-# 其他平台会忽略该环境变量。
-[env]
-DEVELOPER_DIR = { value = "/Library/Developer/CommandLineTools", force = false }
+# 本地环境说明：
+# 早期本机 Xcode 许可未同意导致链接失败，这里曾强制 DEVELOPER_DIR=CommandLineTools。
+# 现在 Xcode 已安装且许可已接受，GPUI（Metal 着色器）需要 Xcode 工具链，
+# 因此不再强制设置；如遇 Xcode 许可/工具链问题，可临时：
+#   export DEVELOPER_DIR=/Library/Developer/CommandLineTools   # 纯 Rust 构建
+#   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer  # GPUI
