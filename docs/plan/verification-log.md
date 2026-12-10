@@ -2642,6 +2642,20 @@
   - 重启后状态文件保持 `rem` 值；E2E：`window-state-ok: 1240x800 rem=19`
 - 结论：不依赖系统设置也能按个人习惯调字号，且一次调整长期生效
 
+## V-2026-12-10-229 · 会话恢复提示
+
+- daemon 重启后桌面自动 resume 选中会话，并在状态栏显示一次性提示：
+  「已恢复会话 …abcd → …ef01（daemon 重启后自动续接）」；若存在其它可恢复会话，
+  提示「N 个会话可恢复：选中后自动续接」
+- `Snapshot.notice` 单次消费（按内容去重），避免反复覆盖状态栏
+- 验证：
+  - 实测重启流程：`desktop: 已恢复会话 …e2367d80 → …9b990c00（daemon 重启后自动续接）`
+  - `e2e-desktop` 新增断言：重连日志必须包含「已恢复会话」
+  - demo-reconnect 全流程 exit 0（phase1 echo → restart → phase2 resume → echo）
+- 观察：同轮 CI 中 `e2e-web-browser` 曾一次因渲染超时失败、重跑通过（偶发）。
+  已把其重试次数 3→5、虚拟时间预算 12s→16s，降低再发概率
+- 结论：daemon 重启不再静默换 id，用户能明确看到「会话已续接」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

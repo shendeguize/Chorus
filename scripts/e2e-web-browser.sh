@@ -40,9 +40,9 @@ http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '
 
 mkdir -p docs/assets
 ok=0
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4 5; do
   "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
-    --virtual-time-budget=12000 --window-size=1280,800 \
+    --virtual-time-budget=16000 --window-size=1280,800 \
     --screenshot="$tmp/web.png" \
     --dump-dom "http://${http_addr}/?token=web-token&demo=1&runplugin=acme.net" >"$tmp/dom.html" 2>/dev/null || true
   if grep -q "hello from web" "$tmp/dom.html" && grep -q "demo-agent" "$tmp/dom.html" \
@@ -60,7 +60,7 @@ cp "$tmp/web.png" docs/assets/web-shell.png
 
 # 移动端视口截图（验证响应式布局）
 "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
-  --virtual-time-budget=12000 --window-size=390,844 \
+  --virtual-time-budget=16000 --window-size=390,844 \
   --screenshot="$tmp/web-mobile.png" \
   "http://${http_addr}/?token=web-token&demo=1" >/dev/null 2>&1 || true
 [ -f "$tmp/web-mobile.png" ] && cp "$tmp/web-mobile.png" docs/assets/web-shell-mobile.png

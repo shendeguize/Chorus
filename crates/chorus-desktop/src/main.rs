@@ -190,6 +190,8 @@ struct Snapshot {
     active: Option<String>,
     approval: Option<String>,
     daemon: Option<String>,
+    /// 一次性提示（如「已恢复会话」），poll 时消费。
+    notice: Option<String>,
 }
 
 /// 读取 daemon 版本/运行时长，用于头部状态显示。
@@ -232,6 +234,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         active,
         approval: None,
         daemon,
+        notice: None,
     })
 }
 fn export_markdown_for(
@@ -416,6 +419,7 @@ fn spawn_worker(
             active: None,
             approval: None,
             daemon: None,
+            notice: None,
         };
 
         let publish = |snapshot: &Snapshot| {
@@ -560,13 +564,28 @@ fn spawn_worker(
                             if let Some(old) = interrupted {
                                 match active_client.resume(&old) {
                                     Ok(new_id) => {
-                                        eprintln!("desktop: resumed {old} -> {new_id}");
+                                        let notice = format!(
+                                            "已恢复会话 {} → {}（daemon 重启后自动续接）",
+                                            short_id(&old),
+                                            short_id(&new_id)
+                                        );
+                                        eprintln!("desktop: {notice}");
+                                        last_snapshot.notice = Some(notice);
                                         selected = Some(new_id);
                                         needs_refresh = true;
                                         // 立即重新取列表，让新会话出现在 sessions 里再建订阅
                                         continue;
                                     }
                                     Err(err) => eprintln!("desktop: resume {old} failed: {err}"),
+                                }
+                            }
+                            if last_snapshot.notice.is_none() {
+                                let recoverable =
+                                    sessions.iter().filter(|row| row.interrupted).count();
+                                if recoverable > 0 {
+                                    last_snapshot.notice = Some(format!(
+                                        "{recoverable} 个会话可恢复：选中后自动续接（daemon 重启过）"
+                                    ));
                                 }
                             }
                             let active = selected
@@ -748,6 +767,8 @@ struct Desktop {
     hit_index: usize,
     /// UI 根字号（px），Cmd +/- 调整。
     zoom_rem: f32,
+    /// 最近一次消费过的一次性提示。
+    last_notice: Option<String>,
     /// 新建会话对话框是否打开。
     new_session_open: bool,
     /// 对话框：agent 候选与当前下标。
@@ -885,6 +906,12 @@ impl Desktop {
             self.active = snapshot.active;
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
+            if let Some(notice) = snapshot.notice.clone() {
+                if self.last_notice.as_deref() != Some(notice.as_str()) {
+                    self.status = notice.clone();
+                    self.last_notice = Some(notice);
+                }
+            }
             if snapshot.output != self.output_raw
                 || self.output_raw.is_empty()
                 || self.blocks.is_empty()
@@ -2226,6 +2253,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 active: None,
                 approval: None,
                 daemon: None,
+                notice: None,
             },
             format!("未连接 daemon（{err}）· 启动 daemon 后按 r 重试"),
         ),
@@ -2274,6 +2302,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         filter_query: initial_filter.clone(),
         hit_index: 0,
         zoom_rem: saved_rem,
+        last_notice: None,
         new_session_open: options_dialog,
         new_session_agents: vec!["claude".into(), "codex".into(), "shell".into()],
         new_session_agent: 0,

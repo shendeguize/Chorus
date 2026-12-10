@@ -158,6 +158,8 @@ PY
   reconnect_status=$?
   set -e
   [ "$reconnect_status" -eq 0 ] || { echo "重连阶段 2 失败: $reconnect_status"; tail -10 "$tmp/reconnect.log"; exit 1; }
+  grep -q "已恢复会话" "$tmp/reconnect.log" \
+    || { echo "重连后缺少恢复提示"; tail -10 "$tmp/reconnect.log"; exit 1; }
   grep -q "phase2 echo=ok" "$tmp/reconnect.log" \
     || { echo "重连后未恢复收发"; tail -10 "$tmp/reconnect.log"; exit 1; }
   echo "reconnect-ok: $(grep -o 'phase2 resumed active=[^ ]*' "$tmp/reconnect.log" | head -1)"
