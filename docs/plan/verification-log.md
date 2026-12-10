@@ -2081,6 +2081,18 @@
 - 验证：`cargo test -p chorus-daemon --test input_latency` → 2 passed（含新用例）
 - 结论：事件路径有微秒级守护用例；E2E 指标口径已明确，避免误判为「推送慢」
 
+## V-2026-12-10-189 · 重复 CI 体检脚本
+
+- 新 `scripts/ci-repeat.sh [轮数] [ci.sh 参数…]`：重复执行 CI，逐轮输出
+  `PASS/FAIL tests=N e2e=M 用时=Xs`，失败时打印摘要并把完整日志保留到
+  `/tmp/chorus-ci-repeat-round-<n>-<ts>.log`，最终非零退出
+- 默认参数 `--cross --spikes --e2e`；未给参数时可只跑子集（如 `--cross`）
+- 验证：
+  - 成功路径：`ci-repeat 2 --cross` → 2/2 通过（44.7s）；`ci-repeat 2 --cross --spikes` → 2/2（60.7s）
+  - 失败路径：`ci-repeat 1 --not-a-flag` → 汇总 FAIL、保留日志、退出码 1
+  - 修复了 CJK 紧邻变量导致的 `round?: unbound variable`
+- 结论：稳定性体检从「手工跑三次再记录」变成一条命令，失败现场自动保留
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
