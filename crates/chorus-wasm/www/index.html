@@ -25,7 +25,11 @@
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="endpoints" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div class="row">
+  <button id="config-detail-toggle" style="font-size:11px">配置明细</button>
+</div>
 <div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="config-detail" style="display:none;font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="proto-warning" style="display:none;font-size:12px;color:#b00;margin-bottom:6px"></div>
@@ -308,6 +312,36 @@ window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true;
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
 window.s7_proto_major = () => instance.exports.proto_major();
 window.s7_config_text = () => read(instance.exports.config_text_ptr(), instance.exports.config_text_len());
+window.s7_config_json = () => read(instance.exports.config_json_ptr(), instance.exports.config_json_len());
+window.s7_config_entries = () => {
+  const raw = window.s7_config_json ? window.s7_config_json() : "";
+  if (!raw) return [];
+  try {
+    return JSON.parse(raw).entries || [];
+  } catch {
+    return [];
+  }
+};
+document.getElementById("config-detail-toggle").onclick = () => {
+  const box = document.getElementById("config-detail");
+  if (!box) return;
+  if (box.style.display !== "none") {
+    box.style.display = "none";
+    return;
+  }
+  box.innerHTML = "";
+  const entries = window.s7_config_entries ? window.s7_config_entries() : [];
+  if (!entries.length) box.textContent = "（尚无配置数据）";
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "config-entry";
+    const value = entry.value === null || entry.value === undefined ? "-" : entry.value;
+    const def = entry.default === null || entry.default === undefined ? "-" : entry.default;
+    row.textContent = entry.name + " · value=" + value + " · default=" + def + " · valid=" + entry.valid;
+    box.appendChild(row);
+  });
+  box.style.display = "block";
+};
 window.s7_config_refresh = () => { instance.exports.config_refresh(); return true; };
 window.opsRefreshes = 0;
 let lastOpsRefreshMs = 0;

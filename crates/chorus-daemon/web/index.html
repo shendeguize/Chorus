@@ -72,6 +72,8 @@
   <div id="endpoints-info" style="font-size:11px;color:#666"></div>
   <div id="proto-warning" style="display:none;font-size:12px;color:#b00"></div>
   <div id="ops-updated" style="font-size:11px;color:#999"></div>
+  <div class="row"><button id="config-detail-toggle" style="font-size:11px">配置明细</button></div>
+  <div id="config-detail" style="display:none;font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -346,6 +348,7 @@ function connect() {
         ? "非法: " + invalid.join(" ")
         : (effective.length ? effective.join(" ") : "全部默认");
       window.configSummary = summary;
+      window.configEntries = msg.config.entries;
       if (window.renderEndpointsInfo) window.renderEndpointsInfo();
     }
     if (msg.checks && Array.isArray(msg.checks)) {
@@ -467,6 +470,29 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+$("config-detail-toggle").onclick = () => {
+  const box = $("config-detail");
+  if (!box) return;
+  const visible = box.style.display !== "none";
+  if (visible) {
+    box.style.display = "none";
+    return;
+  }
+  box.innerHTML = "";
+  const entries = window.configEntries || [];
+  if (!entries.length) {
+    box.textContent = "（尚无配置数据）";
+  }
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "config-entry";
+    const value = entry.value === null || entry.value === undefined ? "-" : entry.value;
+    const def = entry.default === null || entry.default === undefined ? "-" : entry.default;
+    row.textContent = entry.name + " · value=" + value + " · default=" + def + " · valid=" + entry.valid;
+    box.appendChild(row);
+  });
+  box.style.display = "block";
+};
 window.endpointsBaseText = "";
 window.renderEndpointsInfo = () => {
   const box = $("endpoints-info");

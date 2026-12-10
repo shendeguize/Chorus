@@ -50,6 +50,7 @@ mod wasm_impl {
     static mut DOCTOR_TEXT: String = String::new();
     static mut ENDPOINTS_TEXT: String = String::new();
     static mut CONFIG_TEXT: String = String::new();
+    static mut CONFIG_JSON: String = String::new();
     static mut DIAGNOSTICS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
@@ -101,6 +102,7 @@ mod wasm_impl {
             DOCTOR_TEXT.clear();
             ENDPOINTS_TEXT.clear();
             CONFIG_TEXT.clear();
+            CONFIG_JSON.clear();
             DIAGNOSTICS_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
@@ -596,6 +598,17 @@ mod wasm_impl {
         unsafe { CONFIG_TEXT.len() }
     }
 
+    /// 配置快照 JSON（供页面展示明细）。
+    #[no_mangle]
+    pub extern "C" fn config_json_ptr() -> *const u8 {
+        unsafe { CONFIG_JSON.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn config_json_len() -> usize {
+        unsafe { CONFIG_JSON.len() }
+    }
+
     /// 本 wasm 客户端编译时使用的协议主版本。
     #[no_mangle]
     pub extern "C" fn proto_major() -> u32 {
@@ -882,6 +895,11 @@ mod wasm_impl {
                 };
                 let _ = config;
                 unsafe { CONFIG_TEXT = format!("配置: {summary}") };
+                if let Some(raw_config) = value.get("config") {
+                    if let Ok(json) = serde_json::to_string(raw_config) {
+                        unsafe { CONFIG_JSON = json };
+                    }
+                }
             }
             if let Some(endpoints) = value.get("endpoints") {
                 let mut parts = Vec::new();
@@ -1110,6 +1128,7 @@ mod wasm_impl {
                 DOCTOR_TEXT.clear();
                 ENDPOINTS_TEXT.clear();
                 CONFIG_TEXT.clear();
+                CONFIG_JSON.clear();
                 DIAGNOSTICS_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();

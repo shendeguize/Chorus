@@ -375,4 +375,53 @@ node scripts/cdp-drive.mjs script \
 wasm_config=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-config.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_config" = "ok" ] || { echo "WASM 配置摘要不一致: ${wasm_config}"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: config=${config_expected} 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+# 配置明细：点击按钮展开完整表格（value/default/valid），再次点击收起
+web_detail_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => window.configSummary))) return 'FAIL no-config';
+  const toggle = document.getElementById('config-detail-toggle');
+  if (!toggle) return 'FAIL no-toggle';
+  toggle.click();
+  if (!(await wait(() => document.getElementById('config-detail').style.display !== 'none'))) {
+    return 'FAIL hidden';
+  }
+  const text = document.getElementById('config-detail').textContent || '';
+  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20')) {
+    return 'FAIL detail; ' + text;
+  }
+  toggle.click();
+  await sleep(100);
+  if (document.getElementById('config-detail').style.display !== 'none') return 'FAIL not-hidden';
+  return 'step-web-config-detail';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_detail_script" "" \
+  "!!document.getElementById('config-detail-toggle')" >"$tmp/web-detail.out" 2>"$tmp/web-detail.err" \
+  || { echo "Web 配置明细失败"; tail -8 "$tmp/web-detail.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/web-detail.out" | tail -1
+
+wasm_detail_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => window.s7_config_json && window.s7_config_json().length > 0))) return 'FAIL no-config';
+  const toggle = document.getElementById('config-detail-toggle');
+  if (!toggle) return 'FAIL no-toggle';
+  toggle.click();
+  if (!(await wait(() => document.getElementById('config-detail').style.display !== 'none'))) return 'FAIL hidden';
+  const text = document.getElementById('config-detail').textContent || '';
+  if (!text.includes('CHORUS_STORAGE_KEEP') || !text.includes('default=20')) return 'FAIL detail; ' + text;
+  return 'step-wasm-config-detail';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_detail_script" "" "!!window.s7_config_json" >"$tmp/wasm-detail.out" 2>"$tmp/wasm-detail.err" \
+  || { echo "WASM 配置明细失败"; tail -8 "$tmp/wasm-detail.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/wasm-detail.out" | tail -1
+
+echo "e2e-cross-shell-ops OK: config-detail ${config_expected} 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

@@ -1971,6 +1971,20 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：三壳无需 CLI 即可看到是否改过默认配置
 
+## V-2026-12-10-179 · 配置明细展开（Web/WASM）
+
+- Web/WASM 运维区新增「配置明细」按钮：展开显示 7 个开关的
+  `name · value=… · default=… · valid=…`，再次点击收起
+- WASM 新增导出 `config_json_ptr/len`（保存配置快照 JSON），页面据此渲染明细
+- 验证（扩展 `e2e-cross-shell-ops`）：
+  ```
+  CDP-PASS script result="step-web-config-detail"
+  CDP-PASS script result="step-wasm-config-detail"
+  ```
+  展开后含 `CHORUS_STORAGE_KEEP` 与 `default=20`；Web 再次点击可收起
+- 连跑 3 次 + 全量 CI 通过
+- 结论：界面既可看摘要，也能展开核对默认值与合法性
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
