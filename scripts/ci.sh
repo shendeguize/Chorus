@@ -76,6 +76,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-storage-autoprune.sh
   echo "==> e2e: doctor self-check"
   ./scripts/e2e-doctor.sh
+  echo "==> e2e: exit latency"
+  ./scripts/e2e-exit-latency.sh
   echo "==> e2e: latency baseline"
   LATENCY_HISTORY="${LATENCY_HISTORY:-target/latency-history.jsonl}" \
     LATENCY_STRICT="${with_strict_latency}" ./scripts/e2e-latency.sh

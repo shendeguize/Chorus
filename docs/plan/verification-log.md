@@ -1555,6 +1555,15 @@
   - 全量 `ci.sh --cross --spikes --e2e` 通过
 - 结论：退出延迟降低、收尾日志更小且不再与压缩竞态；单测/端到端双重覆盖
 
+## V-2026-12-10-145 · 退出可见性 E2E
+
+- 新 `./scripts/e2e-exit-latency.sh`：进程 500ms 后退出，断言
+  1. `create` → `list` 可见 `exit=` 总耗时 **< 2000ms**（旧实现固定等 3s 会失败；实测 ~840–950ms）
+  2. `snapshot.exit_code == 0`
+  3. `events` 最后一条必须是 `SessionExited`（收尾压缩不会把旧分片写到它之后）
+- 连跑 3 次通过：`退出可见 838/951/860ms`
+- 结论：退出延迟与事件顺序都有端到端守护，防止「收尾压缩拖慢退出/破坏顺序」回归
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
