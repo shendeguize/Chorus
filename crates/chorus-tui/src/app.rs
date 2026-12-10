@@ -124,6 +124,15 @@ pub struct SyncPanel {
     pub show_config_detail: bool,
 }
 
+/// 成果面板：当前会话识别出的成果清单（新壳共用的 `chorus_core::report`）。
+#[derive(Debug, Clone, Default)]
+pub struct ResultsPanel {
+    /// (是否成功, 标题)。
+    pub items: Vec<(bool, String)>,
+    /// 当前选中项下标。
+    pub selected: usize,
+}
+
 /// 设备配对面板状态。
 #[derive(Debug, Clone, Default)]
 pub struct PairingPanel {
@@ -181,6 +190,8 @@ pub struct App {
     pub policy_panel: Option<PolicyPanel>,
     /// 统一安全审计面板（`u` 打开）。
     pub audit_panel: Option<AuditPanel>,
+    /// 成果面板（`R` 打开）。
+    pub results_panel: Option<ResultsPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -211,6 +222,7 @@ impl App {
             sync_panel: None,
             policy_panel: None,
             audit_panel: None,
+            results_panel: None,
             running: true,
         }
     }
@@ -519,6 +531,30 @@ impl App {
             .filter(|line| line.to_lowercase().contains(&needle))
             .cloned()
             .collect()
+    }
+
+    /// 打开成果面板。
+    pub fn open_results(&mut self, items: Vec<(bool, String)>) {
+        self.results_panel = Some(ResultsPanel { selected: 0, items });
+        self.status = "成果面板（↑/↓ 选择 · E 导出 · Esc 关闭）".into();
+    }
+
+    /// 关闭成果面板。
+    pub fn close_results(&mut self) {
+        self.results_panel = None;
+        self.status = "已关闭成果面板".into();
+    }
+
+    /// 成果面板选择移动。
+    pub fn results_move(&mut self, delta: isize) {
+        let Some(panel) = &mut self.results_panel else {
+            return;
+        };
+        if panel.items.is_empty() {
+            return;
+        }
+        let next = panel.selected as isize + delta;
+        panel.selected = next.clamp(0, panel.items.len() as isize - 1) as usize;
     }
 
     pub fn open_audit(&mut self, lines: Vec<String>) {
@@ -962,7 +998,29 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.audit_panel {
+        let output_body = if let Some(panel) = &self.results_panel {
+            let mut lines = vec![Line::from(format!(
+                "本次会话成果（{}）：",
+                panel.items.len()
+            ))];
+            if panel.items.is_empty() {
+                lines.push(Line::from(
+                    "（还没有可识别的成果，测试/构建/文档检查完成后自动汇总）",
+                ));
+            }
+            for (index, (ok, title)) in panel.items.iter().enumerate() {
+                let marker = if index == panel.selected { "▶" } else { " " };
+                lines.push(Line::from(format!(
+                    "{marker} {} {title}",
+                    if *ok { "✓" } else { "✗" }
+                )));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from("E 导出 Markdown · Esc 关闭"));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("成果"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.audit_panel {
             let visible = self.visible_audit_lines();
             let title = if panel.filter.is_empty() {
                 "统一安全审计（新的在前）：".to_string()
@@ -1242,6 +1300,25 @@ trait Bold {
 impl Bold for &'static str {
     fn bold(self) -> ratatui::text::Span<'static> {
         ratatui::text::Span::styled(self, Style::default().add_modifier(Modifier::BOLD))
+    }
+}
+
+#[cfg(test)]
+mod results_tests {
+    use super::App;
+
+    #[test]
+    fn results_panel_opens_and_moves() {
+        let mut app = App::new("/tmp/d.sock".into(), Vec::new(), 0);
+        app.open_results(vec![(true, "测试通过".into()), (false, "构建失败".into())]);
+        assert_eq!(app.results_panel.as_ref().map(|p| p.items.len()), Some(2));
+        app.results_move(-1);
+        assert_eq!(app.results_panel.as_ref().map(|p| p.selected), Some(0));
+        app.results_move(1);
+        app.results_move(1);
+        assert_eq!(app.results_panel.as_ref().map(|p| p.selected), Some(1));
+        app.close_results();
+        assert!(app.results_panel.is_none());
     }
 }
 

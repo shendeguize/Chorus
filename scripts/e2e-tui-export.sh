@@ -53,4 +53,11 @@ assert "✅ 测试通过" in text, text[:500]
 print("tui-export-ok")
 PY
 
-echo "e2e-tui-export OK: CLI 与 TUI（E 键）均可导出成果 Markdown"
+# 3) 成果面板（快照 --results）：标题、成果条目、操作提示
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --results >"$tmp/results.txt" 2>&1 || true
+plain=$(tr -d ' ' <"$tmp/results.txt")
+echo "$plain" | grep -q "成果" || { echo "成果面板未显示"; head -6 "$tmp/results.txt"; exit 1; }
+echo "$plain" | grep -q "测试通过" || { echo "成果面板缺少成果条目"; exit 1; }
+echo "$plain" | grep -q "E导出Markdown" || { echo "成果面板缺少操作提示"; exit 1; }
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / TUI 成果面板（--results）均验证通过"

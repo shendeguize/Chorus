@@ -2418,6 +2418,23 @@
   - 全量 `cargo test --workspace` 133 通过；`--cross --spikes --e2e` 全绿（74 组 E2E）
 - 结论：成果解析/导出成为共享能力，桌面/CLI/TUI 同源；下一步把「成果面板」也搬进 TUI
 
+## V-2026-12-10-213 · TUI 成果面板（四端对齐第二步）
+
+- TUI 新增成果面板：`R` 打开当前会话成果清单（✓/✗ + 标题，来自共享 `chorus_core::report`），
+  `↑/↓` 选择、`Esc` 关闭、`E` 导出 Markdown；空态提示「测试/构建/文档检查完成后自动汇总」
+- 快照模式新增 `--results`，便于脚本断言面板内容（与 `--sync-config` 同类思路）
+- 实现中踩坑并修复：
+  - 面板打开代码最初被插到 `if sync_panel` 内 → 不打开同步面板时永远不显示
+  - 又误插到 `selected.is_none()` 的无会话分支 → 有会话时同样不生效；最终落到真实快照路径
+- 验证：
+  - TUI 单测 24 个（新增 results_panel_opens_and_moves）
+  - `e2e-tui-export` 增加面板断言：快照含「成果」「测试通过」「E 导出 Markdown」
+    ```
+    e2e-tui-export OK: CLI 导出 / TUI E 键导出 / TUI 成果面板（--results）均验证通过
+    ```
+  - 全量测试 134 通过
+- 结论：桌面/CLI/TUI 均具备「成果查看 + 导出」，TUI 与桌面能力进一步对齐
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

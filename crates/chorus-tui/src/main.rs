@@ -39,6 +39,7 @@ fn main() {
     let mut audit_filter_arg: Option<String> = None;
     let mut plugin_filter_arg: Option<String> = None;
     let mut sync_config_detail = false;
+    let mut results_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -60,6 +61,7 @@ fn main() {
             "--audit-filter" => audit_filter_arg = args.next(),
             "--plugin-filter" => plugin_filter_arg = args.next(),
             "--sync-config" => sync_config_detail = true,
+            "--results" => results_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -87,6 +89,7 @@ fn main() {
         audit_filter_arg,
         plugin_filter_arg,
         sync_config_detail,
+        results_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -110,6 +113,7 @@ struct RunOptions {
     audit_filter_arg: Option<String>,
     plugin_filter_arg: Option<String>,
     sync_config_detail: bool,
+    results_panel: bool,
 }
 
 /// 快照模式下可选输出启动耗时（`CHORUS_TUI_TIMING=1` 写到 stderr，不污染快照）。
@@ -343,6 +347,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         audit_filter_arg,
         plugin_filter_arg,
         sync_config_detail,
+        results_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -436,6 +441,14 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                         app.toggle_sync_config_detail();
                     }
                 }
+                if results_panel {
+                    let blocks = chorus_core::report::parse_blocks(&app.output_text());
+                    let items = chorus_core::report::collect_results(&blocks)
+                        .into_iter()
+                        .map(|(_, title, ok)| (ok, title))
+                        .collect();
+                    app.open_results(items);
+                }
                 if audit_panel {
                     let lines = audit_lines(&mut client, None, None);
                     app.open_audit(lines);
@@ -521,6 +534,14 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 }
                 app.toggle_sync_config_detail();
             }
+        }
+        if results_panel {
+            let blocks = chorus_core::report::parse_blocks(&app.output_text());
+            let items = chorus_core::report::collect_results(&blocks)
+                .into_iter()
+                .map(|(_, title, ok)| (ok, title))
+                .collect();
+            app.open_results(items);
         }
         if audit_panel {
             let lines = audit_lines(&mut client, None, None);
@@ -821,6 +842,17 @@ fn run_interactive(
                                 }
                             }
                         }
+                    }
+                    KeyCode::Up if app.results_panel.is_some() => app.results_move(-1),
+                    KeyCode::Down if app.results_panel.is_some() => app.results_move(1),
+                    KeyCode::Esc if app.results_panel.is_some() => app.close_results(),
+                    KeyCode::Char('R') => {
+                        let blocks = chorus_core::report::parse_blocks(&app.output_text());
+                        let items = chorus_core::report::collect_results(&blocks)
+                            .into_iter()
+                            .map(|(_, title, ok)| (ok, title))
+                            .collect();
+                        app.open_results(items);
                     }
                     KeyCode::Up if app.plugins.is_some() => app.plugins_move(-1),
                     KeyCode::Down if app.plugins.is_some() => app.plugins_move(1),
