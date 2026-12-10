@@ -11,7 +11,11 @@ CLI=./target/debug/chorus-cli
 DESKTOP=./target/debug/chorus-desktop
 
 tmp="$(mktemp -d /tmp/chorus-e2e-desktop.XXXXXX)"
-cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+cleanup() {
+  { kill "${daemon_pid:-0}" "${daemon_pid2:-0}" "${desktop_pid:-0}" 2>/dev/null; } || true
+  wait 2>/dev/null || true
+  rm -rf "$tmp"
+}
 trap cleanup EXIT
 
 ./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
@@ -69,8 +73,28 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   grep -q "demo approval pending=true cleared=true flow=ok" "$tmp/demo.log" \
     || { echo "桌面 demo 审批闭环失败"; tail -10 "$tmp/demo.log"; exit 1; }
   echo "demo-ok: 实时订阅回显 ${demo_latency}ms，审批请求→批准→清除闭环通过"
+
+  # 3) 断线重连：daemon 重启后自动重连 + resume 原会话 + 继续收发
+  $DESKTOP --socket "$tmp/d.sock" --demo-reconnect >"$tmp/reconnect.log" 2>&1 &
+  desktop_pid=$!
+  for _ in $(seq 1 100); do grep -q "phase1 echo=ok" "$tmp/reconnect.log" 2>/dev/null && break; sleep 0.1; done
+  grep -q "phase1 echo=ok" "$tmp/reconnect.log" \
+    || { echo "重连阶段 1 未通过"; tail -10 "$tmp/reconnect.log"; exit 1; }
+  kill "$daemon_pid" 2>/dev/null; wait "$daemon_pid" 2>/dev/null || true
+  sleep 0.5
+  ./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >>"$tmp/daemon.log" 2>&1 &
+  daemon_pid2=$!
+  for _ in $(seq 1 100); do grep -q "phase2 echo=" "$tmp/reconnect.log" 2>/dev/null && break; sleep 0.1; done
+  set +e
+  wait "$desktop_pid" 2>/dev/null
+  reconnect_status=$?
+  set -e
+  [ "$reconnect_status" -eq 0 ] || { echo "重连阶段 2 失败: $reconnect_status"; tail -10 "$tmp/reconnect.log"; exit 1; }
+  grep -q "phase2 echo=ok" "$tmp/reconnect.log" \
+    || { echo "重连后未恢复收发"; tail -10 "$tmp/reconnect.log"; exit 1; }
+  echo "reconnect-ok: $(grep -o 'phase2 resumed active=[^ ]*' "$tmp/reconnect.log" | head -1)"
 else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时回显与审批闭环验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时回显/审批闭环/断线重连验证通过"

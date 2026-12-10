@@ -2232,6 +2232,19 @@
 - E2E 断言三行输出；连跑 3 次 + 全量 CI 通过
 - 结论：桌面壳具备审批交互，与 TUI/Web/WASM 的审批能力对齐（按钮式交互后续可补）
 
+## V-2026-12-10-202 · 桌面壳断线重连 + 自动 resume
+
+- worker 在连接断开时**保留选中会话**（仅在 `SessionExited` 时清空），重连后对「当前选中且被标记
+  interrupted」的会话调用 `resume`，用新会话 id 重新订阅
+- 关键修复（实测暴露）：
+  1. 退出分支一律 `selected=None` → 重连后无法定位原会话（区分「会话结束」与「连接断开」）
+  2. resume 后同轮继续用旧列表算 active，订阅又指回旧会话 → resume 成功后立即 `continue` 重新 list
+  3. 无条件 resume 所有 interrupted 会话 → 改为只恢复当前选中项（幂等但避免噪音）
+- `--demo-reconnect`：阶段 1 发送并确认回显 → 阶段 2 等 daemon 重启后新会话 id 出现 → 再发送确认回显
+- 实测：`phase1 echo=ok` → `resumed <old> -> <new>` → `phase2 echo=ok`，退出码 0
+- E2E `e2e-desktop` 增加重启 daemon 的重连阶段；连跑 3 次 + 全量 CI 通过
+- 结论：桌面壳具备与 TUI 同级的断线恢复能力，daemon 重启不再导致壳失效
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

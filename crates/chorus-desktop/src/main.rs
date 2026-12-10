@@ -25,6 +25,7 @@ struct Options {
     token: Option<String>,
     probe: bool,
     demo: bool,
+    demo_reconnect: bool,
     tail_bytes: usize,
     auto_quit_ms: u64,
 }
@@ -36,6 +37,7 @@ fn parse_args() -> Options {
         token: None,
         probe: false,
         demo: false,
+        demo_reconnect: false,
         tail_bytes: DEFAULT_TAIL_BYTES,
         auto_quit_ms: 0,
     };
@@ -50,6 +52,7 @@ fn parse_args() -> Options {
             "--token" => options.token = args.next(),
             "--probe" => options.probe = true,
             "--demo" => options.demo = true,
+            "--demo-reconnect" => options.demo_reconnect = true,
             "--tail-bytes" => {
                 options.tail_bytes = args
                     .next()
@@ -268,6 +271,27 @@ fn spawn_worker(
                 if let Some(active_client) = client.as_mut() {
                     match active_client.list() {
                         Ok(sessions) => {
+                            // 重连后 daemon 会把原会话标记为 interrupted：只对「当前选中」的会话
+                            // 自动 resume（避免每次刷新都重复恢复其它历史会话）。
+                            let interrupted = sessions
+                                .iter()
+                                .find(|row| {
+                                    row.interrupted
+                                        && selected.as_ref().is_some_and(|id| &row.id == id)
+                                })
+                                .map(|row| row.id.clone());
+                            if let Some(old) = interrupted {
+                                match active_client.resume(&old) {
+                                    Ok(new_id) => {
+                                        eprintln!("desktop: resumed {old} -> {new_id}");
+                                        selected = Some(new_id);
+                                        needs_refresh = true;
+                                        // 立即重新取列表，让新会话出现在 sessions 里再建订阅
+                                        continue;
+                                    }
+                                    Err(err) => eprintln!("desktop: resume {old} failed: {err}"),
+                                }
+                            }
                             let active = selected
                                 .clone()
                                 .filter(|id| sessions.iter().any(|row| &row.id == id))
@@ -341,6 +365,7 @@ fn spawn_worker(
             if let Some(active) = subscription.as_ref() {
                 let mut changed = false;
                 let mut exited = false;
+                let mut session_ended = false;
                 loop {
                     match active.rx.try_recv() {
                         Ok(record) => match &record.event {
@@ -364,6 +389,7 @@ fn spawn_worker(
                             }
                             chorus_proto::Event::SessionExited { .. } => {
                                 exited = true;
+                                session_ended = true;
                                 break;
                             }
                             _ => {}
@@ -383,7 +409,10 @@ fn spawn_worker(
                     last_snapshot.output = emulator.screen_text();
                     publish(&last_snapshot);
                     subscription = None;
-                    selected = None;
+                    // 会话本身结束才清空选中；连接断开时保留，便于重连后 resume 原会话
+                    if session_ended {
+                        selected = None;
+                    }
                     needs_refresh = true;
                 }
             }
@@ -621,12 +650,14 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let initial = fetch(&options, None)?;
     let shared = Arc::new(Mutex::new(None::<Snapshot>));
     let demo = options.demo;
+    let demo_reconnect = options.demo_reconnect;
     let demo_options = Options {
         socket: options.socket.clone(),
         tcp: options.tcp.clone(),
         token: options.token.clone(),
         probe: false,
         demo: false,
+        demo_reconnect: false,
         tail_bytes: options.tail_bytes,
         auto_quit_ms: 0,
     };
@@ -751,6 +782,94 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 let ok = approval_client && pending && cleared;
                 println!(
                     "desktop: demo approval pending={pending} cleared={cleared} flow={}",
+                    if ok { "ok" } else { "fail" }
+                );
+                std::process::exit(if ok { 0 } else { 3 });
+            });
+        }
+
+        if demo_reconnect {
+            let shared = Arc::clone(&shared);
+            let requests = requests.clone();
+            std::thread::spawn(move || {
+                let read_active = |shared: &Arc<Mutex<Option<Snapshot>>>| {
+                    shared
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.as_ref().and_then(|snapshot| snapshot.active.clone()))
+                };
+                let output_contains = |shared: &Arc<Mutex<Option<Snapshot>>>, needle: &str| {
+                    shared
+                        .lock()
+                        .ok()
+                        .and_then(|slot| {
+                            slot.as_ref()
+                                .map(|snapshot| snapshot.output.contains(needle))
+                        })
+                        .unwrap_or(false)
+                };
+                // 阶段 1：等待订阅建立，发送并确认回显
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                let mut first_active = None;
+                while std::time::Instant::now() < deadline {
+                    first_active = read_active(&shared);
+                    if first_active.is_some() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let Some(first_active) = first_active else {
+                    println!("desktop: reconnect phase1=no-session");
+                    std::process::exit(3);
+                };
+                println!("desktop: reconnect phase1 ready active={first_active}");
+                let _ = requests.send(Request::Send {
+                    session: String::new(),
+                    text: "before-restart\n".into(),
+                });
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while std::time::Instant::now() < deadline
+                    && !output_contains(&shared, "before-restart")
+                {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                if !output_contains(&shared, "before-restart") {
+                    println!("desktop: reconnect phase1 echo=fail");
+                    std::process::exit(3);
+                }
+                println!("desktop: reconnect phase1 echo=ok");
+
+                // 阶段 2：等待 daemon 重启后自动重连 + resume 出新会话
+                let deadline = std::time::Instant::now() + Duration::from_secs(30);
+                let mut second_active = None;
+                while std::time::Instant::now() < deadline {
+                    if let Some(active) = read_active(&shared) {
+                        if active != first_active {
+                            second_active = Some(active);
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let Some(second_active) = second_active else {
+                    println!("desktop: reconnect phase2 no-resume");
+                    std::process::exit(3);
+                };
+                println!("desktop: reconnect phase2 resumed active={second_active}");
+
+                let _ = requests.send(Request::Send {
+                    session: String::new(),
+                    text: "after-restart\n".into(),
+                });
+                let deadline = std::time::Instant::now() + Duration::from_secs(8);
+                while std::time::Instant::now() < deadline
+                    && !output_contains(&shared, "after-restart")
+                {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                let ok = output_contains(&shared, "after-restart");
+                println!(
+                    "desktop: reconnect phase2 echo={}",
                     if ok { "ok" } else { "fail" }
                 );
                 std::process::exit(if ok { 0 } else { 3 });
