@@ -455,6 +455,20 @@ $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "prin
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
+// 运维数据刷新（窗口重新可见时）：避免标签页长时间后台后看到过期信息
+window.opsRefreshes = 0;
+window.refreshOps = () => {
+  if (!ctrl || ctrl.readyState !== 1) return false;
+  send({cmd: "info"});
+  send({cmd: "storage"});
+  send({cmd: "doctor"});
+  send({cmd: "diagnostics"});
+  window.opsRefreshes += 1;
+  return true;
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") window.refreshOps();
+});
 window.auditJsonl = () => auditEntries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 $("audit-export").onclick = () => {
   const blob = new Blob([window.auditJsonl()], {type: "application/x-ndjson"});

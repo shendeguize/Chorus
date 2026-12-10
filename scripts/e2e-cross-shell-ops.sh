@@ -243,6 +243,50 @@ node scripts/cdp-drive.mjs script \
 wasm_version=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-version.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_version" = "ok" ] || { echo "WASM 版本不一致: ${wasm_version}"; exit 1; }
 
+# 窗口重新可见时刷新运维数据（后台标签页回到前台不应看到过期信息）
+web_visibility_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => document.getElementById('endpoints-info')?.textContent.includes('监听:')))) {
+    return 'FAIL not-ready';
+  }
+  const before = window.opsRefreshes || 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  if (!(await wait(() => (window.opsRefreshes || 0) > before))) {
+    return 'FAIL no-refresh; before=' + before + ' now=' + (window.opsRefreshes || 0);
+  }
+  return 'step-web-visibility-refresh';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_visibility_script" "" \
+  "!!document.getElementById('endpoints-info')" >"$tmp/web-vis.out" 2>"$tmp/web-vis.err" \
+  || { echo "Web 可见性刷新失败"; tail -8 "$tmp/web-vis.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/web-vis.out" | tail -1
+
+wasm_visibility_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 100) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(100); }
+    return false;
+  };
+  if (!(await wait(() => window.s7_endpoints_text && window.s7_endpoints_text().includes('监听:')))) {
+    return 'FAIL not-ready';
+  }
+  const before = window.opsRefreshes || 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  if (!(await wait(() => (window.opsRefreshes || 0) > before))) {
+    return 'FAIL no-refresh; before=' + before + ' now=' + (window.opsRefreshes || 0);
+  }
+  return 'step-wasm-visibility-refresh';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_visibility_script" "" "!!window.s7_endpoints_text" >"$tmp/wasm-vis.out" 2>"$tmp/wasm-vis.err" \
+  || { echo "WASM 可见性刷新失败"; tail -8 "$tmp/wasm-vis.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/wasm-vis.out" | tail -1
+
 # 协议不匹配横幅：一致时保持隐藏（Web 期望值来自 daemon 注入，WASM 来自编译常量）
 proto_banner_script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -275,4 +319,4 @@ node scripts/cdp-drive.mjs script \
 wasm_proto=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-proto.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_proto" = "ok" ] || { echo "WASM 协议横幅异常: ${wasm_proto}"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+echo "e2e-cross-shell-ops OK: visibility-refresh 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

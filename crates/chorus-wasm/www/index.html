@@ -305,6 +305,19 @@ window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.ex
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
 window.s7_proto_major = () => instance.exports.proto_major();
+window.opsRefreshes = 0;
+window.refreshOps = () => {
+  if (!instance || instance.exports.authenticated() !== 1) return false;
+  window.s7_info_refresh();
+  window.s7_storage_refresh();
+  window.s7_doctor_refresh();
+  window.s7_diagnostics_refresh();
+  window.opsRefreshes += 1;
+  return true;
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") window.refreshOps();
+});
 window.s7_diagnostics_text = () => read(instance.exports.diagnostics_text_ptr(), instance.exports.diagnostics_text_len());
 window.s7_diagnostics_refresh = () => { instance.exports.diagnostics_refresh(); return true; };
 window.s7_info_refresh = () => { instance.exports.info_refresh(); return true; };

@@ -1858,6 +1858,18 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：CLI/Web/WASM 三端在协议漂移时都会明确告警，而不是出现隐晦解析错误
 
+## V-2026-12-10-169 · 窗口重新可见时刷新运维数据
+
+- Web / WASM：`document.visibilitychange` 回到前台时调用 `refreshOps()`，重新拉取
+  `info/storage/doctor/diagnostics`；`window.opsRefreshes` 计数便于观测/测试
+- 验证（扩展 `e2e-cross-shell-ops`）：派发 `visibilitychange` 后计数必须增加
+  ```
+  CDP-PASS script result="step-web-visibility-refresh"
+  CDP-PASS script result="step-wasm-visibility-refresh"
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：后台标签页回到前台不会停留在过期运维数据上
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
