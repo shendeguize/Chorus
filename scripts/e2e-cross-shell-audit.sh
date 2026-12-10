@@ -106,5 +106,39 @@ node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$filte
   || { echo "Web 审计过滤失败"; tail -8 "$tmp/audit-filter.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/audit-filter.out" | tail -1
 
+# WASM 审计关键字过滤：输入 vault 后只剩 vault 条目
+wasm_filter_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const rows = () => Array.from(document.querySelectorAll('#audit > div[data-filter]'))
+    .map((row) => row.textContent);
+  if (!(await wait(() => rows().some((text) => text.includes('vault'))))) {
+    return 'FAIL audit-rows; ' + JSON.stringify(rows());
+  }
+  const before = rows().length;
+  const input = document.getElementById('audit-filter');
+  if (!input) return 'FAIL no-filter-input';
+  input.value = 'vault';
+  input.dispatchEvent(new Event('input'));
+  if (!(await wait(() => rows().length === before &&
+    Array.from(document.querySelectorAll('#audit > div[data-filter]'))
+      .filter((row) => row.style.display !== 'none').length > 0 &&
+    Array.from(document.querySelectorAll('#audit > div[data-filter]'))
+      .filter((row) => row.style.display !== 'none')
+      .every((row) => (row.dataset.filter || '').includes('vault'))))) {
+    return 'FAIL audit-filter';
+  }
+  return 'step-wasm-audit-filter';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_filter_script" "step-wasm-audit-filter" "!!document.getElementById('audit-filter')" \
+  >"$tmp/audit-wasm-filter.out" 2>"$tmp/audit-wasm-filter.err" \
+  || { echo "WASM 审计过滤失败"; tail -8 "$tmp/audit-wasm-filter.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/audit-wasm-filter.out" | tail -1
+
 expected_text=$(printf '%s ' $expected)
-echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目集合一致（${expected_text}），Web 可按关键字过滤"
+echo "e2e-cross-shell-audit OK: CLI/TUI/Web/WASM 审计条目集合一致（${expected_text}），Web/WASM 可按关键字过滤"

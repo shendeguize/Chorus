@@ -1736,6 +1736,18 @@
 - 连跑 3 次通过
 - 结论：统一审计条目多时可按关键字快速定位（如只看 policy/vault 相关）
 
+## V-2026-12-10-159 · WASM 审计关键字过滤（与 Web 对齐）
+
+- WASM 审计区改为按行渲染（带 `data-filter`），新增关键字输入与 `window.applyAuditFilter()`；
+  与来源/时间窗口过滤叠加
+- 验证（扩展 `e2e-cross-shell-audit`）：输入 `vault` 后仅 vault 条目可见
+  ```
+  CDP-PASS script result="step-wasm-audit-filter"
+  ```
+  `e2e-wasm-audit` 回归通过（来源/时间过滤 + 导出不受影响）
+- 连跑 3 次通过
+- 结论：Web/WASM 审计过滤能力一致
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

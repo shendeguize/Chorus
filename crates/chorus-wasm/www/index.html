@@ -112,6 +112,14 @@ function openChannel(channel) {
   };
 }
 
+function applyAuditFilter() {
+  const filter = (window.auditFilter || "").trim().toLowerCase();
+  document.querySelectorAll("#audit > div[data-filter]").forEach((row) => {
+    row.style.display = !filter || (row.dataset.filter || "").includes(filter) ? "" : "none";
+  });
+}
+window.applyAuditFilter = () => applyAuditFilter();
+
 function applySessionFilter() {
   const filter = (document.getElementById("session-filter")?.value || "").trim().toLowerCase();
   const status = document.getElementById("session-status")?.value || "";
@@ -521,11 +529,32 @@ setInterval(() => {
   }
   const auditText = window.s7_audit_text ? window.s7_audit_text() : "";
   const auditBox = document.getElementById("audit");
-  const auditHtml = auditText ? auditText.split("\n").map((line) => "· " + line).join("<br>") :
-    "安全审计：（暂无记录）";
-  if (auditBox.dataset.rendered !== auditHtml) {
-    auditBox.dataset.rendered = auditHtml;
-    auditBox.innerHTML = auditHtml;
+  const auditLines = auditText ? auditText.split("\n").filter(Boolean) : [];
+  const renderKey = auditText;
+  if (auditBox.dataset.rendered !== renderKey) {
+    auditBox.dataset.rendered = renderKey;
+    auditBox.innerHTML = "";
+    const filterInput = document.createElement("input");
+    filterInput.id = "audit-filter";
+    filterInput.placeholder = "过滤审计（source / action / detail）";
+    filterInput.style.fontSize = "11px";
+    filterInput.value = window.auditFilter || "";
+    filterInput.oninput = () => {
+      window.auditFilter = filterInput.value;
+      window.applyAuditFilter();
+    };
+    auditBox.appendChild(filterInput);
+    if (!auditLines.length) {
+      const empty = document.createElement("div");
+      empty.textContent = "安全审计：（暂无记录）";
+      auditBox.appendChild(empty);
+    }
+    auditLines.forEach((line) => {
+      const row = document.createElement("div");
+      row.dataset.filter = line.toLowerCase();
+      row.textContent = "· " + line;
+      auditBox.appendChild(row);
+    });
     const select = document.createElement("select");
     select.id = "audit-source";
     select.style.fontSize = "11px";
@@ -569,6 +598,7 @@ setInterval(() => {
     auditBox.appendChild(windowSelect);
     auditBox.appendChild(refresh);
     auditBox.appendChild(exportButton);
+    window.applyAuditFilter();
   }
   const policyText = window.s7_policy_text ? window.s7_policy_text() : "";
   const policyBox = document.getElementById("policy");
