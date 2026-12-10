@@ -176,6 +176,10 @@ pub struct App {
     pub session_filter: String,
     /// 输出区搜索串（空表示不搜索）。
     pub search_query: String,
+    /// 当前命中序号（0-based，用于 n/N 跳转）。
+    pub search_hit_index: usize,
+    /// 命中行滚动偏移（行号，0 表示不滚动）。
+    pub search_scroll_line: u16,
     /// 是否处于过滤输入模式（`/` 进入）。
     pub filter_mode: bool,
     /// 待审批的会话 id（收到 ApprovalRequested 后设置，y/n 处理）。
@@ -217,6 +221,8 @@ impl App {
             input_mode: false,
             session_filter: String::new(),
             search_query: String::new(),
+            search_hit_index: 0,
+            search_scroll_line: 0,
             filter_mode: false,
             needs_attention: false,
             pending_approval: None,
@@ -377,19 +383,64 @@ impl App {
         self.search_query = self.input.trim().to_string();
         self.input_mode = false;
         self.input.clear();
+        self.search_hit_index = 0;
+        self.search_scroll_line = 0;
         self.status = if self.search_query.is_empty() {
             "已清除搜索".into()
         } else {
-            format!("搜索: {}（n/N 跳转）", self.search_query)
+            let hits = self.search_hit_indices();
+            format!(
+                "搜索: {}（{} 处 · n/N 跳转）",
+                self.search_query,
+                hits.len()
+            )
         };
     }
 
     /// 关闭搜索。
     pub fn clear_search(&mut self) {
         self.search_query.clear();
+        self.search_hit_index = 0;
+        self.search_scroll_line = 0;
         self.input_mode = false;
         self.input.clear();
         self.status = "已清除搜索".into();
+    }
+
+    /// 命中行在输出文本中的行号列表（按出现顺序）。
+    pub fn search_hit_indices(&self) -> Vec<usize> {
+        if self.search_query.is_empty() {
+            return Vec::new();
+        }
+        let needle = self.search_query.to_lowercase();
+        self.output_text()
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| line.to_lowercase().contains(&needle))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// n/N 跳转：移动命中序号并把该行滚动到视口顶部。
+    pub fn search_jump(&mut self, delta: isize) {
+        let hits = self.search_hit_indices();
+        if hits.is_empty() {
+            self.status = "没有命中".into();
+            return;
+        }
+        let next = self.search_hit_index as isize + delta;
+        self.search_hit_index = if next < 0 {
+            hits.len() - 1
+        } else {
+            (next as usize) % hits.len()
+        };
+        self.search_scroll_line = hits[self.search_hit_index].min(u16::MAX as usize) as u16;
+        self.status = format!(
+            "命中 {}/{}（第 {} 行）",
+            self.search_hit_index + 1,
+            hits.len(),
+            hits[self.search_hit_index] + 1
+        );
     }
 
     /// 当前输出中命中搜索词的行数。
@@ -1209,6 +1260,7 @@ impl App {
                     },
                 ))
                 .wrap(Wrap { trim: false })
+                .scroll((self.search_scroll_line, 0))
         };
         frame.render_widget(output_body, body[1]);
 
@@ -1423,6 +1475,29 @@ mod search_tests {
                 .iter()
                 .all(|span| span.style.bg.is_none())
         );
+    }
+
+    #[test]
+    fn search_jump_cycles_and_sets_scroll() {
+        let mut app = App::new("/tmp/d.sock".into(), Vec::new(), 0);
+        app.apply(&EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: Event::PtyChunk {
+                seq: 1,
+                data: ByteBuf::from(b"hit one\nmiss\nhit two\nmiss\nhit three\n".to_vec()),
+            },
+        });
+        app.search_query = "hit".into();
+        assert_eq!(app.search_hit_indices(), vec![0, 2, 4]);
+        app.search_jump(1);
+        assert_eq!(app.search_hit_index, 1);
+        assert_eq!(app.search_scroll_line, 2);
+        app.search_jump(1);
+        app.search_jump(1);
+        assert_eq!(app.search_hit_index, 0, "越界应回环");
+        app.search_jump(-1);
+        assert_eq!(app.search_hit_index, 2);
     }
 
     #[test]

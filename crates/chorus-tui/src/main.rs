@@ -542,7 +542,9 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         }
         if let Some(query) = search_arg.as_ref() {
             app.search_query = query.clone();
-            app.status = format!("搜索: {query}");
+            app.search_hit_index = 0;
+            app.search_scroll_line = 0;
+            app.search_jump(0);
         }
         if results_panel {
             let blocks = chorus_core::report::parse_blocks(&app.output_text());
@@ -1022,6 +1024,8 @@ fn run_interactive(
                         Err(err) => app.set_sync_message(format!("轮换失败: {err}")),
                     },
                     KeyCode::Esc if !app.search_query.is_empty() => app.clear_search(),
+                    KeyCode::Char('n') if !app.search_query.is_empty() => app.search_jump(1),
+                    KeyCode::Char('N') if !app.search_query.is_empty() => app.search_jump(-1),
                     KeyCode::Esc if app.audit_panel.is_some() => app.close_audit(),
                     KeyCode::Esc if app.policy_panel.is_some() => app.close_policy(),
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),

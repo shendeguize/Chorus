@@ -65,5 +65,6 @@ echo "$plain" | grep -q "E导出Markdown" || { echo "成果面板缺少操作提
 search_plain=$(tr -d ' ' <"$tmp/search.txt")
 echo "$search_plain" | grep -q "搜索:cargotest" || { echo "搜索标题未显示"; head -6 "$tmp/search.txt"; exit 1; }
 echo "$search_plain" | grep -qE "（[0-9]+处）" || { echo "搜索命中行数未显示"; head -6 "$tmp/search.txt"; exit 1; }
+echo "$search_plain" | grep -qE "命中[0-9]+/[0-9]+" || { echo "n/N 跳转状态未显示"; tail -3 "$tmp/search.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮（--search）均验证通过"
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转（--search）均验证通过"
