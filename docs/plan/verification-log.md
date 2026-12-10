@@ -2025,6 +2025,15 @@
 - 验证：`./scripts/check-docs.sh` 通过（测试数/E2E 数/ADR 范围/wasm 体积/页面脚本语法全部一致）
 - 结论：M1 阶段的运维面与验证规模在方案文档中有单一可核对来源
 
+## V-2026-12-10-184 · ADR-0022 可观测与运维面
+
+- 新增 `docs/adr/0022-observability-and-ops.md`：记录 doctor 10 项 / diagnostics 诊断包 /
+  config 快照与 restart_required / 双阈值容量治理 / 版本协商 / 跨壳一致性门禁 六条决策，
+  以及「只清理正常退出会话」「配置要求重启」「单 JSON 落盘」等后果与备选方案
+- `docs/adr/README.md` 索引补 0022；README 与方案文档决策数同步为 22 项（ADR-0001…ADR-0022）
+- 验证：`./scripts/check-docs.sh` 通过（ADR 范围末位 0022、决策数 22 与实际一致）
+- 结论：运维面的设计取舍有正式记录，后续新增运维字段可引用本 ADR 的成本约束
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

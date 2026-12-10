@@ -25,6 +25,7 @@
 | [0019](0019-testing-and-gates.md) | 测试与发布门禁 | Accepted |
 | [0020](0020-process-tree-reaping.md) | 进程树回收语义：进程组 / Job Object | Accepted（Unix + Windows 实现，Windows 待真机） |
 | [0021](0021-pty-dependency-strategy.md) | PTY 依赖策略：vendor vs 替换 | Proposed |
+| [0022](0022-observability-and-ops.md) | 可观测与运维面（doctor/diagnostics/config/容量治理） | Accepted |
 
 ## 约定
 
