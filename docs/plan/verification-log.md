@@ -1516,6 +1516,15 @@
 - 连跑 3 次通过：`e2e-cross-shell-events OK: session=… last_seq=7 两条回显在 CLI/TUI/Web/WASM 一致`
 - 结论：事件流内容在四端一致（跨壳 E2E 已覆盖审计/运维/重连/会话/事件五类）
 
+## V-2026-12-10-142 · 事件序号连续性 E2E
+
+- 新 `./scripts/e2e-event-seq.sh`：普通会话（未压缩）的 `events` 回放应满足
+  - 首条 seq=1
+  - seq 严格从 1 连续递增、无空洞、无重复
+  - `snapshot.last_seq` == 最后一条事件 seq
+- 验证连跑 3 次：`seq-ok: 共 9 条事件，1..9 连续`
+- 结论：断点续传依赖的序号约定有端到端守护（压缩场景由 truncation E2E 覆盖）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
