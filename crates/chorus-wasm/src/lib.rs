@@ -15,6 +15,7 @@ mod wasm_impl {
         fn js_open(url_ptr: *const u8, url_len: usize, channel: i32);
         fn js_send(data_ptr: *const u8, data_len: usize, channel: i32);
         fn js_log(msg_ptr: *const u8, msg_len: usize);
+        fn js_now_ms() -> u64;
     }
 
     const CTRL: i32 = 0;
@@ -47,6 +48,7 @@ mod wasm_impl {
     static mut POLICY_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
+    static mut AUDIT_SINCE_AGO_MS: u64 = 0;
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -91,6 +93,7 @@ mod wasm_impl {
             POLICY_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
+            AUDIT_SINCE_AGO_MS = 0;
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -445,13 +448,29 @@ mod wasm_impl {
     #[no_mangle]
     pub extern "C" fn audit_refresh() {
         let source = unsafe { AUDIT_SOURCE.clone() };
-        let request = if source.is_empty() {
-            json!({"cmd":"audit","limit":20})
-        } else {
-            json!({"cmd":"audit","limit":20,"source":source})
+        let since_ago = unsafe { AUDIT_SINCE_AGO_MS };
+        let mut request = json!({"cmd":"audit","limit":20});
+        if !source.is_empty() {
+            request["source"] = json!(source);
         }
-        .to_string();
-        send(&request, CTRL);
+        if since_ago > 0 {
+            let now_ms = unsafe { js_now_ms() };
+            request["since_ms"] = json!(now_ms.saturating_sub(since_ago));
+        }
+        send(&request.to_string(), CTRL);
+    }
+
+    /// 设置审计时间窗口（距现在毫秒数；0 = 全部），并立即刷新。
+    #[no_mangle]
+    pub extern "C" fn audit_set_window(ago_ms: u32) {
+        unsafe { AUDIT_SINCE_AGO_MS = u64::from(ago_ms) };
+        audit_refresh();
+    }
+
+    /// 当前审计时间窗口（距现在毫秒数；0 = 全部）。
+    #[no_mangle]
+    pub extern "C" fn audit_window_ms() -> u32 {
+        unsafe { AUDIT_SINCE_AGO_MS as u32 }
     }
 
     /// 设置审计来源筛选（空串 = 全部），并立即刷新。
@@ -872,6 +891,7 @@ mod wasm_impl {
                 POLICY_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();
+                AUDIT_SINCE_AGO_MS = 0;
                 EVENT_COUNT += 1;
             },
             _ => {}

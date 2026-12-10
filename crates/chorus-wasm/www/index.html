@@ -112,6 +112,7 @@ const imports = {
       else pendingSends[channel].push(text);
     },
     js_log: (ptr, len) => console.log("wasm:", read(ptr, len)),
+    js_now_ms: () => BigInt(Date.now()),
   },
 };
 
@@ -259,6 +260,8 @@ window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(a
 window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
+window.s7_audit_set_window = (ago_ms) => { instance.exports.audit_set_window(ago_ms | 0); return true; };
+window.s7_audit_window_ms = () => instance.exports.audit_window_ms();
 window.s7_audit_jsonl = () => {
   const text = window.s7_audit_text ? window.s7_audit_text() : "";
   return text.split("\n").filter(Boolean).map((line) => {
@@ -439,6 +442,18 @@ setInterval(() => {
       },
     );
     select.onchange = () => window.s7_audit_set_source(select.value);
+    const windowSelect = document.createElement("select");
+    windowSelect.id = "audit-window";
+    windowSelect.style.fontSize = "11px";
+    [["0", "全部时间"], ["3600000", "最近 1 小时"], ["86400000", "最近 24 小时"], ["604800000", "最近 7 天"]].forEach(
+      ([value, label]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        windowSelect.appendChild(option);
+      },
+    );
+    windowSelect.onchange = () => window.s7_audit_set_window(Number(windowSelect.value));
     const refresh = document.createElement("button");
     refresh.textContent = "刷新审计";
     refresh.style.fontSize = "11px";
@@ -455,6 +470,7 @@ setInterval(() => {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
     auditBox.appendChild(select);
+    auditBox.appendChild(windowSelect);
     auditBox.appendChild(refresh);
     auditBox.appendChild(exportButton);
   }

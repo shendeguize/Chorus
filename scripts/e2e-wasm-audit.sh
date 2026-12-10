@@ -55,17 +55,22 @@ script="(async () => {
   if (!(await wait(() => audit().includes('policy') && audit().includes('vault')))) {
     return 'FAIL filter-all; ' + audit();
   }
+  window.s7_audit_set_window(3600000);
+  if (!(await wait(() => window.s7_audit_window_ms() === 3600000))) return 'FAIL window-set';
+  if (!(await wait(() => audit().includes('policy')))) return 'FAIL window-1h; ' + audit();
+  window.s7_audit_set_window(0);
+  if (!(await wait(() => window.s7_audit_window_ms() === 0))) return 'FAIL window-reset';
   const jsonl = window.s7_audit_jsonl();
   const lines = jsonl.split('\n').filter(Boolean);
   if (!lines.length) return 'FAIL export-empty';
   if (!lines.some((line) => JSON.parse(line).source === 'policy')) return 'FAIL export-policy';
-  return 'step-audit-visible,step-refresh,step-filter,step-export';
+  return 'step-audit-visible,step-refresh,step-filter,step-export,step-window';
 })()"
 node scripts/cdp-drive.mjs script \
   "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-audit-visible|step-refresh|step-filter|step-export" \
+  "$script" "step-audit-visible|step-refresh|step-filter|step-export|step-window" \
   "(window.s7_audit_text ? window.s7_audit_text() : '').includes('policy')" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "WASM 审计场景失败"; tail -8 "$tmp/cdp.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 
-echo "e2e-wasm-audit OK: WASM 展示统一审计、按来源过滤，并可导出 JSONL"
+echo "e2e-wasm-audit OK: WASM 展示统一审计、按来源/时间过滤，并可导出 JSONL"
