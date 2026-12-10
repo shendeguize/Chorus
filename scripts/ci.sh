@@ -144,6 +144,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-wasm-client.sh
   echo "==> e2e: wasm interrupted resume"
   ./scripts/e2e-wasm-resume.sh
+  echo "==> e2e: wasm daemon reconnect"
+  ./scripts/e2e-wasm-reconnect.sh
   echo "==> e2e: wasm resize"
   ./scripts/e2e-wasm-resize.sh
   echo "==> e2e: wasm approval"
