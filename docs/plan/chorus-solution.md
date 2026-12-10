@@ -195,6 +195,26 @@ TUI `f` 切换来源 / `t` 切换时间窗口、Web/WASM 下拉过滤来源与�
   （早期「真实 claude 拒绝按键」的结论已由 V-29 纠正：根因是会话读取线程空闲退出，修复后 TUI 可驱动真实 claude）
 - TUI 会识别 agent 的信任/登录提示并引导用户输入
 
+## 7.7 可观测与运维（M1 持续补齐）
+
+运维能力按「能在出事时快速定位」组织，CLI/TUI/Web/WASM 共用同一数据源：
+
+- `doctor` 自检（10 项）：数据目录可写、存储水位、配置生效、审计上限、磁盘空间（statvfs，
+  <256MiB 告警）、监听端点与 socket 权限（非 0600 告警）、会话日志可解码、插件载荷与**信任根来源细分**
+  （`--plugin-pubkey` / `trusted-keys.txt` 计数）、保险库状态、客户端/daemon 协议兼容；CLI 另含 IPC 往返延迟
+- `diagnostics` 诊断包：`version/proto/uptime_ms/started_ms/endpoints/doctor/storage/`
+  `session_summaries/event_tails/audit/config`，可 `--to <file>` 落盘；TUI 按 `x`、Web 下载按钮、WASM 运维区均可获取
+- `config` 命令与三壳配置摘要/明细：7 个开关的 raw/value/default/min/valid，并标注 `restart_required`
+- 容量治理：`storage` 统计；`prune --keep N` 手动清理；`CHORUS_SESSION_RETENTION` 启动清理；
+  后台线程按 `CHORUS_STORAGE_MAX_BYTES` 或 `CHORUS_DISK_MIN_FREE_MB` 自动清理（日志 `over_bytes/low_disk`），
+  清理后可用 `doctor` 复检
+- 运行信息：`info`/`diagnostics` 提供 uptime 与启动时间；三壳运维区显示监听端点、运行时长、daemon 版本/协议、
+  配置摘要与刷新时间戳；Web/WASM 回到前台自动刷新（2s 节流）
+- 过滤检索：会话按文本+状态（TUI `/`、Web/WASM 输入框+下拉）、审计按来源/时间窗口/关键字、插件按关键字
+- 跨壳一致性 E2E 五类：审计（条目集合+导出内容）、运维（端点/存储/自检/诊断包/版本/uptime/配置）、
+  会话状态、事件内容、重连恢复
+- 当前规模：**117 个测试 / 70 组 E2E（含 4 组真实 claude）/ 6 个 spike / ADR 0001–0021**
+
 ## 8. 风险
 
 GPUI pre-1.0（锁版本 + Slint 兜底）；移动双栈（uniffi 单一契约）；iOS 不能执行本机进程（产品边界）；

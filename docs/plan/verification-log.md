@@ -2016,6 +2016,15 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：改配置的人能明确知道需要重启，而不是误以为热生效
 
+## V-2026-12-10-183 · 运维章节收敛与文档核对
+
+- `docs/plan/chorus-solution.md` 新增 **7.7 可观测与运维**：doctor 10 项检查、diagnostics 字段清单、
+  config（含 restart_required）、容量治理（手动/启动/后台双阈值）、运行信息（uptime/版本/协议/刷新节流）、
+  过滤检索、五类跨壳一致性 E2E、当前规模数字
+- README 首屏补一条运维入口（doctor/diagnostics/config/storage + 四端同源）
+- 验证：`./scripts/check-docs.sh` 通过（测试数/E2E 数/ADR 范围/wasm 体积/页面脚本语法全部一致）
+- 结论：M1 阶段的运维面与验证规模在方案文档中有单一可核对来源
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
