@@ -34,6 +34,7 @@
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="proto-warning" style="display:none;font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="ops-updated" style="font-size:11px;color:#999;margin-bottom:6px"></div>
+<div id="wasm-load" style="font-size:11px;color:#999;margin-bottom:6px"></div>
 <pre id="diagnostics" style="font-size:10px;color:#555;max-height:140px;overflow:auto;background:#f7f7f7;padding:4px"></pre>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
@@ -164,8 +165,10 @@ const imports = {
   },
 };
 
+const wasmLoadStart = performance.now();
 const wasm = await WebAssembly.instantiate(bytes, imports);
 instance = wasm.instance;
+window.wasmInstantiateMs = Math.round(performance.now() - wasmLoadStart);
 
 const token = params.get("token") || "web-token";
 const u = encoder.encode(wsUrl);
@@ -725,6 +728,12 @@ setInterval(() => {
   }
   if (instance.exports.authenticated() === 1 && !sizeSynced) {
     sizeSynced = true;
+    window.wasmLoadMs = Math.round(performance.now() - wasmLoadStart);
+    const loadInfo = document.getElementById("wasm-load");
+    if (loadInfo) {
+      loadInfo.textContent = "wasm 加载: " + window.wasmLoadMs + "ms（实例化 " +
+        window.wasmInstantiateMs + "ms）";
+    }
     setTimeout(() => window.s7_sync_size(), 500);
   }
   const sizeText = window.s7_size_text ? window.s7_size_text() : "";

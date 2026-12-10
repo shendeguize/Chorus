@@ -44,6 +44,12 @@ script="(async () => {
     return 'FAIL no-endpoints; ' + endpoints();
   }
   if (!(await wait(() => endpoints().includes('运行:')))) return 'FAIL no-uptime; ' + endpoints();
+  // 加载耗时指标：实例化 + 首次认证
+  if (!(await wait(() => typeof window.wasmInstantiateMs === 'number'))) return 'FAIL no-instantiate-ms';
+  if (!(await wait(() => typeof window.wasmLoadMs === 'number' && window.wasmLoadMs > 0))) {
+    return 'FAIL no-load-ms';
+  }
+  if (window.wasmLoadMs > 5000) return 'FAIL load-too-slow ' + window.wasmLoadMs;
   if (!(await wait(() => storage().includes('sessions=')))) return 'FAIL no-storage; ' + storage();
   if (!(await wait(() => doctor().includes('data_dir_writable')))) return 'FAIL no-doctor; ' + doctor();
   if (!(await wait(() => doctor().includes('plugin_trust')))) return 'FAIL no-trust';
@@ -51,13 +57,13 @@ script="(async () => {
   window.s7_doctor_refresh();
   if (!(await wait(() => storage().includes('数据目录')))) return 'FAIL refresh-storage';
   if (!(await wait(() => doctor().includes('storage'))) ) return 'FAIL refresh-doctor';
-  return 'step-endpoints-visible,step-storage-visible,step-doctor-visible';
+  return 'step-endpoints-visible,step-storage-visible,step-doctor-visible,step-load-metrics';
 })()"
 node scripts/cdp-drive.mjs script \
   "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-endpoints-visible|step-storage-visible|step-doctor-visible" \
+  "$script" "step-endpoints-visible|step-storage-visible|step-doctor-visible|step-load-metrics" \
   "!!window.s7_storage_text && !!window.s7_doctor_text" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "WASM 运维视图失败"; tail -8 "$tmp/cdp.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 
-echo "e2e-wasm-ops OK: WASM 展示监听端点/运行时长/存储统计/自检结果并可刷新"
+echo "e2e-wasm-ops OK: WASM 展示监听端点/运行时长/存储统计/自检结果、加载耗时并可刷新"

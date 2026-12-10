@@ -2101,6 +2101,17 @@
 - 验证：该用例通过；`check-docs` 通过
 - 结论：微秒级事件路径有分位数守护，稳定性体检入口在 README 可发现
 
+## V-2026-12-10-191 · WASM 加载耗时指标
+
+- 页面记录 `wasmInstantiateMs`（WebAssembly.instantiate 耗时）与 `wasmLoadMs`
+  （从加载开始到首次认证完成），并在运维区显示「wasm 加载: Nms（实例化 Mms）」
+- 验证（扩展 `e2e-wasm-ops`）：两个指标均为正数、`wasmLoadMs < 5000`，步骤含 `step-load-metrics`
+  ```
+  CDP-PASS script result="step-endpoints-visible,step-storage-visible,step-doctor-visible,step-load-metrics"
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：WASM 壳启动性能有可观测基线，体积/初始化回归能及时暴露
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
