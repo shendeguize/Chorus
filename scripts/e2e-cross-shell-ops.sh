@@ -265,6 +265,12 @@ web_visibility_script="(async () => {
   if ((window.opsRefreshes || 0) !== afterFirst) return 'FAIL not-throttled';
   if (!window.refreshOps(true)) return 'FAIL force-refresh';
   if (!(await wait(() => (window.opsRefreshes || 0) > afterFirst))) return 'FAIL force-count';
+  const updatedText = () => (document.getElementById('ops-updated')?.textContent || '');
+  if (!(await wait(() => updatedText().includes('运维数据刷新:')))) return 'FAIL no-updated';
+  const firstStamp = updatedText();
+  await sleep(1100);
+  window.refreshOps(true);
+  if (!(await wait(() => updatedText() !== firstStamp))) return 'FAIL updated-not-changed';
   return 'step-web-visibility-refresh';
 })()"
 node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_visibility_script" "" \
@@ -292,6 +298,12 @@ wasm_visibility_script="(async () => {
   if ((window.opsRefreshes || 0) !== afterFirst) return 'FAIL not-throttled';
   if (!window.refreshOps(true)) return 'FAIL force-refresh';
   if (!(await wait(() => (window.opsRefreshes || 0) > afterFirst))) return 'FAIL force-count';
+  const updatedText = () => (document.getElementById('ops-updated')?.textContent || '');
+  if (!(await wait(() => updatedText().includes('运维数据刷新:')))) return 'FAIL no-updated';
+  const firstStamp = updatedText();
+  await sleep(1100);
+  window.refreshOps(true);
+  if (!(await wait(() => updatedText() !== firstStamp))) return 'FAIL updated-not-changed';
   return 'step-wasm-visibility-refresh';
 })()"
 node scripts/cdp-drive.mjs script \

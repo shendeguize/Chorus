@@ -1884,6 +1884,17 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：频繁切换标签页不会造成运维请求风暴
 
+## V-2026-12-10-171 · 「运维数据刷新」时间戳
+
+- Web/WASM 运维区新增「运维数据刷新: HH:MM:SS」，随 `refreshOps` 更新，便于判断数据新鲜度
+- 验证（扩展 `e2e-cross-shell-ops`）：出现时间戳；间隔 1.1s 再强制刷新后时间戳**变化**
+  ```
+  CDP-PASS script result="step-web-visibility-refresh"
+  CDP-PASS script result="step-wasm-visibility-refresh"
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：界面能自证运维数据新鲜度（配合 V-169/V-170 的可见性刷新与节流）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

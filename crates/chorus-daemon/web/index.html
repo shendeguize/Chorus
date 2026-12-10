@@ -71,6 +71,7 @@
   <div id="storage-info" style="font-size:11px;color:#666;margin-top:4px"></div>
   <div id="endpoints-info" style="font-size:11px;color:#666"></div>
   <div id="proto-warning" style="display:none;font-size:12px;color:#b00"></div>
+  <div id="ops-updated" style="font-size:11px;color:#999"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -468,6 +469,14 @@ window.refreshOps = (force) => {
   send({cmd: "doctor"});
   send({cmd: "diagnostics"});
   window.opsRefreshes += 1;
+  window.lastOpsRefreshMs = now;
+  const updated = document.getElementById("ops-updated");
+  if (updated) {
+    const stamp = new Date(now);
+    const pad = (value) => String(value).padStart(2, "0");
+    updated.textContent = "运维数据刷新: " + pad(stamp.getHours()) + ":" +
+      pad(stamp.getMinutes()) + ":" + pad(stamp.getSeconds());
+  }
   return true;
 };
 document.addEventListener("visibilitychange", () => {
