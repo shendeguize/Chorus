@@ -126,6 +126,13 @@ pub enum Event {
 }
 
 impl Event {
+    /// 去掉 PTY 负载（大日志仅需元信息回放时使用，避免 JSON 行过大）。
+    pub fn strip_payload(&mut self) {
+        if let Event::PtyChunk { data, .. } = self {
+            *data = serde_bytes::ByteBuf::new();
+        }
+    }
+
     /// 事件所属会话（`PtyChunk` 不携带 session，由所在会话流决定）。
     pub fn session(&self) -> Option<&str> {
         match self {
@@ -329,6 +336,22 @@ mod tests {
                 code: 0,
             },
         ]
+    }
+
+    #[test]
+    fn strip_payload_clears_pty_chunk_data() {
+        let mut event = Event::PtyChunk {
+            seq: 7,
+            data: ByteBuf::from(b"payload".to_vec()),
+        };
+        event.strip_payload();
+        match event {
+            Event::PtyChunk { seq, data } => {
+                assert_eq!(seq, 7);
+                assert!(data.is_empty(), "meta 回放不应携带 PTY 负载");
+            }
+            other => panic!("事件类型不应改变: {other:?}"),
+        }
     }
 
     #[test]

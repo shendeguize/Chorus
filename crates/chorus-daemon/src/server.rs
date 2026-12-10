@@ -736,8 +736,21 @@ pub(crate) fn execute(
         "events" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let from = request.get("from").and_then(Value::as_u64).unwrap_or(0);
+            // meta=true 时去掉 PTY 负载：大日志的完整回放 JSON 可能超过行长度上限，
+            // 逐条展示/校验用法只需要序号与事件类型。
+            let meta = request
+                .get("meta")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             Outcome::Reply(match manager.log().replay(session, from) {
-                Ok(records) => json!({"ok": true, "records": records}),
+                Ok(mut records) => {
+                    if meta {
+                        for record in &mut records {
+                            record.event.strip_payload();
+                        }
+                    }
+                    json!({"ok": true, "records": records})
+                }
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }

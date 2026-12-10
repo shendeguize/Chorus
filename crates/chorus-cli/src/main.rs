@@ -314,7 +314,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "events" => {
             let session = cmd_args.first().ok_or("events 需要 <session-id>")?;
-            for record in client.replay(session, 0)? {
+            for record in client.replay_meta(session, 0)? {
                 let value = serde_json::to_value(&record.event)?;
                 let name = value
                     .as_object()

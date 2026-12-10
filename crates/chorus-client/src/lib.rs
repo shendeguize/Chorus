@@ -427,6 +427,24 @@ impl DaemonClient {
     }
 
     /// 回放会话事件（调试/审计用）。
+    pub fn replay_meta(
+        &mut self,
+        session: &str,
+        from: u64,
+    ) -> std::io::Result<Vec<chorus_proto::EventRecord>> {
+        let reply = self.call(json!({"cmd":"events","session":session,"from":from,"meta":true}))?;
+        ensure_ok(&reply)?;
+        let records = reply["records"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(records)
+    }
+
+    /// 回放事件（含 PTY 负载；大日志可能超出单行长度限制）。
     pub fn replay(
         &mut self,
         session: &str,
