@@ -50,6 +50,10 @@ mod theme {
     pub const USER_BUBBLE: u32 = 0x1c2634;
     /// 代码/命令块背景。
     pub const CODE_BG: u32 = 0x0b0e13;
+    /// 成果卡（成功）背景。
+    pub const RESULT_OK_BG: u32 = 0x142219;
+    /// 成果卡（失败）背景。
+    pub const RESULT_ERR_BG: u32 = 0x27161b;
 }
 
 /// 会话输出解析出的内容块：对话优先，代码/命令默认折叠。
@@ -65,6 +69,56 @@ enum Block {
         output: Vec<String>,
         ok: Option<bool>,
     },
+    /// 最终态成果卡（测试通过/构建成功/失败等），比普通消息更醒目。
+    Result {
+        title: String,
+        detail: String,
+        ok: bool,
+    },
+}
+
+/// 从一段 agent 文本中识别「最终成果」：只在短段落且含明确结果关键词时升级为成果卡。
+fn classify_result(lines: &[String]) -> Option<(String, String, bool)> {
+    if lines.len() > 3 {
+        return None;
+    }
+    let joined = lines.join(" ").trim().to_string();
+    if joined.is_empty() {
+        return None;
+    }
+    if let Some(index) = joined.find("test result: ok") {
+        let tail = joined[index + "test result: ok".len()..].trim();
+        let passed = tail
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('.')
+            .trim()
+            .to_string();
+        let title = if passed.is_empty() {
+            "测试通过".to_string()
+        } else {
+            format!("测试通过 · {passed}")
+        };
+        return Some((title, joined, true));
+    }
+    if joined.contains("test result: FAILED") || joined.contains("FAILED") {
+        return Some(("测试失败".into(), joined, false));
+    }
+    if joined.contains("check-docs OK") {
+        return Some(("文档一致性检查通过".into(), joined, true));
+    }
+    if joined.contains("build-wasm OK") {
+        return Some(("WASM 构建成功".into(), joined, true));
+    }
+    if joined.contains("全部通过") || joined.starts_with("✓") {
+        return Some(("全部通过".into(), joined, true));
+    }
+    if joined.contains("error:") && joined.len() < 160 {
+        return Some(("执行失败".into(), joined, false));
+    }
+    None
 }
 
 /// 把终端屏幕文本解析成对话块（纯文本启发式，不依赖具体 agent）。
@@ -91,6 +145,11 @@ fn parse_blocks(text: &str) -> Vec<Block> {
                 return;
             }
             let joined = paragraph.join("\n");
+            if let Some((title, detail, ok)) = classify_result(paragraph) {
+                blocks.push(Block::Result { title, detail, ok });
+                paragraph.clear();
+                return;
+            }
             let success = joined.contains("test result: ok")
                 || joined.contains("✓")
                 || joined.contains("全部通过")
@@ -151,11 +210,16 @@ fn parse_blocks(text: &str) -> Vec<Block> {
             } else {
                 None
             };
+            let command_output = output.clone();
             blocks.push(Block::Command {
                 cmd: cmd.to_string(),
                 output,
                 ok,
             });
+            // 命令结果若命中「成果」关键词，再补一张成果卡（细节仍在折叠命令卡里）
+            if let Some((title, detail, ok)) = classify_result(&command_output) {
+                blocks.push(Block::Result { title, detail, ok });
+            }
         } else if trimmed.starts_with("> ") || trimmed.starts_with("› ") {
             flush_text(&mut blocks, &mut text_lines);
             let prefix = if trimmed.starts_with("> ") { 2 } else { 4 };
@@ -178,7 +242,7 @@ mod block_tests {
     fn parses_agent_text_and_commands() {
         let text = "开始分析需求\n\n第二段说明\n$ cargo test --workspace\n\n test result: ok. 118 passed\n";
         let blocks = parse_blocks(text);
-        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        assert_eq!(blocks.len(), 4, "{blocks:?}");
         assert!(matches!(&blocks[0], Block::Agent { lines, .. } if lines[0] == "开始分析需求"));
         assert!(matches!(&blocks[1], Block::Agent { lines, .. } if lines[0] == "第二段说明"));
         match &blocks[2] {
@@ -209,6 +273,43 @@ mod block_tests {
             }
             other => panic!("expected command, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn upgrades_test_success_to_result_card() {
+        // 命令块保留细节，同时补一张成果卡
+        let blocks =
+            parse_blocks("$ cargo test --workspace\ntest result: ok. 122 passed; 0 failed\n");
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        assert!(matches!(&blocks[0], Block::Command { ok: Some(true), .. }));
+        assert!(matches!(&blocks[1], Block::Result { ok: true, .. }));
+
+        let blocks = parse_blocks("test result: ok. 122 passed; 0 failed\n");
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        match &blocks[0] {
+            Block::Result { title, ok, detail } => {
+                assert!(*ok);
+                assert!(title.contains("测试通过"), "{title}");
+                assert!(detail.contains("122 passed"), "{detail}");
+            }
+            other => panic!("expected result, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn detects_failures_and_doc_checks_as_results() {
+        assert!(matches!(
+            &parse_blocks("test result: FAILED. 2 passed; 1 failed\n")[0],
+            Block::Result { ok: false, .. }
+        ));
+        assert!(matches!(
+            &parse_blocks("build-wasm OK: 244790 bytes\n")[0],
+            Block::Result { ok: true, title, .. } if title.contains("WASM")
+        ));
+        assert!(matches!(
+            &parse_blocks("error: missing toolchain\n")[0],
+            Block::Result { ok: false, .. }
+        ));
     }
 
     #[test]
@@ -387,6 +488,11 @@ fn probe(options: &Options) -> std::io::Result<()> {
                     "cmd": cmd,
                     "ok": ok,
                     "output_lines": output.len(),
+                }),
+                Block::Result { title, ok, .. } => serde_json::json!({
+                    "kind": "result",
+                    "title": title,
+                    "ok": ok,
                 }),
             })
             .collect::<Vec<_>>();
@@ -567,6 +673,14 @@ fn spawn_worker(
                                         .map(|row| row.id.clone())
                                 });
                             let switched = active != selected || subscription.is_none();
+                            if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                eprintln!(
+                                    "desktop: list active={:?} selected={:?} switched={switched} sub={}",
+                                    active,
+                                    selected,
+                                    subscription.is_some()
+                                );
+                            }
                             selected = active.clone();
                             if switched {
                                 subscription = None;
@@ -586,6 +700,9 @@ fn spawn_worker(
                                                 .saturating_add(1);
                                         }
                                     }
+                                    if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                        eprintln!("desktop: before subscribe {id} from={from}");
+                                    }
                                     match active_client.subscribe(id, from) {
                                         Ok((replay, event_rx)) => {
                                             for record in &replay {
@@ -596,10 +713,20 @@ fn spawn_worker(
                                                     let _ = emulator.feed(data);
                                                 }
                                             }
+                                            if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                                eprintln!(
+                                                    "desktop: subscribed {id} replay={} screen_len={}",
+                                                    replay.len(),
+                                                    emulator.screen_text().len()
+                                                );
+                                            }
                                             subscription = Some(Subscription {
                                                 session: id.clone(),
                                                 rx: event_rx,
                                             });
+                                            // 回放已喂给仿真器：立即发布首屏，避免安静会话一直空白
+                                            last_snapshot.output = emulator.screen_text();
+                                            publish(&last_snapshot);
                                         }
                                         Err(err) => {
                                             eprintln!("desktop worker subscribe failed: {err}")
@@ -697,6 +824,7 @@ struct Desktop {
     sessions: Vec<SessionRow>,
     selected: usize,
     blocks: Vec<Block>,
+    scroll: gpui::ScrollHandle,
     expanded: std::collections::HashSet<usize>,
     output_raw: String,
     active: Option<String>,
@@ -749,7 +877,12 @@ impl Desktop {
                 || self.blocks.is_empty()
             {
                 self.output_raw = snapshot.output;
+                let previous = self.blocks.len();
                 self.blocks = parse_blocks(&self.output_raw);
+                if self.blocks.len() != previous {
+                    // 有新内容时贴底，符合对话阅读习惯
+                    self.scroll.scroll_to_bottom();
+                }
             }
             if self.sessions.is_empty() {
                 self.selected = 0;
@@ -855,6 +988,10 @@ impl Desktop {
             "j" | "down" => self.select(1),
             "k" | "up" => self.select(-1),
             "r" => self.refresh(),
+            "g" => self
+                .scroll
+                .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
+            "G" => self.scroll.scroll_to_bottom(),
             "enter" => self.send(),
             "y" => self.resolve_approval(true),
             "n" => self.resolve_approval(false),
@@ -1087,6 +1224,52 @@ impl gpui::Render for Desktop {
                                         })),
                                 )
                             })
+                            .into_any_element()
+                    }
+                    Block::Result { title, detail, ok } => {
+                        let (bg, accent, icon) = if *ok {
+                            (theme::RESULT_OK_BG, theme::SUCCESS, "✓")
+                        } else {
+                            (theme::RESULT_ERR_BG, theme::DANGER, "✗")
+                        };
+                        div()
+                            .rounded_lg()
+                            .bg(c(bg))
+                            .border_l_2()
+                            .border_color(c(accent))
+                            .px_4()
+                            .py_3()
+                            .flex()
+                            .items_start()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(c(accent))
+                                    .child(icon),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(c(theme::TEXT))
+                                            .child(title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family("Menlo")
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child(detail.clone()),
+                                    ),
+                            )
                             .into_any_element()
                     }
                 })
@@ -1349,8 +1532,10 @@ impl gpui::Render for Desktop {
                             })
                             .child(
                                 div()
+                                    .id("conversation")
                                     .flex_1()
-                                    .overflow_hidden()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.scroll)
                                     .px_6()
                                     .py_4()
                                     .flex()
@@ -1412,7 +1597,7 @@ impl gpui::Render for Desktop {
                     .border_t_1()
                     .border_color(c(theme::BORDER))
                     .child(div().text_xs().text_color(c(theme::FAINT)).child(
-                        "j/k 切换 · Enter 发送 · 点命令卡展开输出 · y/n 审批 · r 刷新 · q 退出",
+                        "j/k 切换 · Enter 发送 · 滚轮/点卡片查看输出 · g/G 顶部/底部 · y/n 审批 · q 退出",
                     ))
                     .child(
                         div()
@@ -1447,6 +1632,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         sessions: initial.sessions,
         selected: 0,
         blocks: Vec::new(),
+        scroll: gpui::ScrollHandle::new(),
         expanded: std::collections::HashSet::new(),
         output_raw: String::new(),
         active: initial.active,
@@ -1458,6 +1644,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let started = std::time::Instant::now();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1180.), gpui::px(780.)), cx);
+        let desktop_entity = cx.new(|_| desktop);
+        let poll_view = desktop_entity.clone();
         cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
@@ -1468,9 +1656,28 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| desktop),
+            move |_, _| poll_view,
         )
         .expect("open_window");
+        // 单一轮询循环：读取后台线程发布的快照并重绘（150ms 足够顺滑，避免空转）
+        let weak = desktop_entity.downgrade();
+        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let alive = weak
+                    .update(cx, |state, cx| {
+                        state.poll();
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
         println!("desktop: window opened in {:?}", started.elapsed());
         cx.activate(true);
         if auto_quit_ms > 0 {
