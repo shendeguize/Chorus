@@ -88,6 +88,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/stress-sessions.sh 4
   echo "==> e2e: exit latency"
   ./scripts/e2e-exit-latency.sh
+  echo "==> e2e: cross-shell health consistency"
+  ./scripts/e2e-cross-shell-health.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
   echo "==> e2e: shell results (web+wasm)"
@@ -200,6 +202,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-wasm-reconnect.sh
   echo "==> e2e: wasm resize"
   ./scripts/e2e-wasm-resize.sh
+  echo "==> e2e: cross-shell health consistency"
+  ./scripts/e2e-cross-shell-health.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
 fi

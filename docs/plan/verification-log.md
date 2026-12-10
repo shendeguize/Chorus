@@ -2594,6 +2594,20 @@
 - 接入常规 E2E（76 组）
 - 结论：桌面/TUI/Web/WASM 四端审批交互均有真实闭环验证
 
+## V-2026-12-10-225 · 跨壳一致性 E2E（成果数/审批/健康徽章五端对照）
+
+- 新增 `e2e-cross-shell-health`：同一会话同时产出「2 项成果 + 1 个审批请求」，
+  在五个壳分别断言一致：
+  - CLI `export-results`：成果小节 2 条
+  - 桌面 `--probe`：`results_count == 2`
+  - TUI 快照：会话行 `✓2`、成果面板 `成果（2）`
+  - Web：会话行 `✓2`、成果列表含「测试通过」、状态含「需审批」
+  - WASM：会话行 `✓2`、成果摘要含「测试通过」、审批提示存在
+- 实测：`desktop-health-ok: results=2` / `web-health` / `wasm-health` 全通过
+- 接入常规 E2E（77 组）
+- 结论：五端对同一会话的「有没有成果、要不要审批」判断完全一致，可作为后续改动的
+  一致性守护用例
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
