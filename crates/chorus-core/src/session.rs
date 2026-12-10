@@ -167,6 +167,13 @@ impl SessionManager {
         manager.load_approval_policy()?;
         manager.recover_interrupted()?;
         manager.cleanup_stale_resume_mappings();
+        if let Ok(keep) = std::env::var("CHORUS_SESSION_RETENTION")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .ok_or(())
+        {
+            let _ = manager.prune_exited_sessions(keep);
+        }
         Ok(manager)
     }
 
@@ -339,6 +346,57 @@ impl SessionManager {
                 }
             }
         }
+    }
+
+    /// 清理已退出会话的日志/元数据，保留最近 `keep` 个（不触碰运行中与可恢复会话）。
+    pub fn prune_exited_sessions(&self, keep: usize) -> Result<usize, CoreError> {
+        let mut exited: Vec<(u64, String)> = Vec::new();
+        let interrupted = self.interrupted.lock().map_err(|_| CoreError::Poisoned)?;
+        for id in self.log.session_ids() {
+            // 仅跳过仍在运行的会话；已退出的会话即使还在内存/列表中也可清理
+            let running = self
+                .get(&id)
+                .ok()
+                .and_then(|session| session.exit.lock().ok().map(|exit| exit.is_none()))
+                .unwrap_or(false);
+            if running || interrupted.contains_key(&id) {
+                continue;
+            }
+            let records = match self.log.replay(&id, 0) {
+                Ok(records) => records,
+                Err(_) => continue,
+            };
+            let exited_normally = records
+                .iter()
+                .any(|record| matches!(record.event, Event::SessionExited { .. }));
+            if !exited_normally {
+                continue;
+            }
+            let mtime_ms = std::fs::metadata(self.log.dir().join(format!("{id}.log")))
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_millis() as u64)
+                .unwrap_or(0);
+            exited.push((mtime_ms, id));
+        }
+        drop(interrupted);
+        // 新的在前，删除超出 keep 的旧会话
+        exited.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+        let mut removed_ids = Vec::new();
+        for (_, id) in exited.into_iter().skip(keep) {
+            let dir = self.log.dir();
+            let _ = std::fs::remove_file(dir.join(format!("{id}.log")));
+            let _ = std::fs::remove_file(dir.join(format!("{id}.meta.json")));
+            let _ = std::fs::remove_file(dir.join(format!("{id}.resumed")));
+            removed_ids.push(id);
+        }
+        if !removed_ids.is_empty() {
+            // 同时从内存会话表中移除，避免 list/snapshot 继续看到已被清理的会话
+            let mut sessions = self.sessions.lock().map_err(|_| CoreError::Poisoned)?;
+            sessions.retain(|id, _| !removed_ids.contains(id));
+        }
+        Ok(removed_ids.len())
     }
 
     /// 事件日志句柄。

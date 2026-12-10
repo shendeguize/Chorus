@@ -431,6 +431,13 @@ pub(crate) fn execute(
                 },
             })
         }
+        "prune" => {
+            let keep = request.get("keep").and_then(Value::as_u64).unwrap_or(100) as usize;
+            Outcome::Reply(match manager.prune_exited_sessions(keep) {
+                Ok(removed) => json!({"ok": true, "removed": removed, "keep": keep}),
+                Err(err) => error_json(&err),
+            })
+        }
         "policy-history" => Outcome::Reply(json!({
             "ok": true,
             "history": manager.approval_policy_history(),

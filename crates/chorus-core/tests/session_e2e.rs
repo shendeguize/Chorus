@@ -633,3 +633,50 @@ fn resume_mapping_is_cleaned_when_resumed_session_exits() {
     assert!(!dir.join("bogus.resumed").exists(), "启动时应清理失效映射");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn prune_exited_sessions_keeps_newest_and_spares_resumable() {
+    let dir = tmp_dir("prune");
+    let manager = SessionManager::new(&dir).expect("manager");
+    let mut exited_ids = Vec::new();
+    for index in 0..3 {
+        let id = manager
+            .create(
+                PtySpawn::new("sh", ["-c", &format!("printf 'old-{index}\n'")]),
+                "shell",
+                "/tmp",
+            )
+            .expect("create");
+        manager
+            .wait_exit(&id, std::time::Duration::from_secs(10))
+            .expect("wait");
+        exited_ids.push(id);
+    }
+    // 一个可恢复会话：crash 模拟后重新打开
+    let resumable = {
+        let crash = SessionManager::new(&dir).expect("crash manager");
+        let id = crash
+            .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
+            .expect("create");
+        std::mem::forget(crash);
+        id
+    };
+    let manager = SessionManager::new(&dir).expect("manager2");
+    assert!(
+        manager
+            .interrupted()
+            .expect("list")
+            .iter()
+            .any(|s| s.id == resumable)
+    );
+
+    let removed = manager.prune_exited_sessions(1).expect("prune");
+    assert_eq!(removed, 2, "应删除 2 个旧退出会话");
+
+    // 最新退出会话仍可快照；旧会话已被删除
+    assert!(manager.snapshot(&exited_ids[2], 64).is_ok());
+    assert!(manager.snapshot(&exited_ids[0], 64).is_err());
+    // 可恢复会话不被清理
+    assert!(manager.resume(&resumable).is_ok());
+    std::fs::remove_dir_all(dir).ok();
+}

@@ -393,6 +393,13 @@ impl DaemonClient {
             .collect())
     }
 
+    /// 清理已退出会话日志，保留最近 `keep` 个。
+    pub fn prune_sessions(&mut self, keep: usize) -> std::io::Result<usize> {
+        let reply = self.call(json!({"cmd":"prune","keep":keep}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["removed"].as_u64().unwrap_or(0) as usize)
+    }
+
     /// 审批策略变更历史（JSONL 行）。
     pub fn approval_policy_history(&mut self) -> std::io::Result<Vec<String>> {
         let reply = self.call(json!({"cmd":"policy-history"}))?;

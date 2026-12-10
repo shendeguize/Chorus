@@ -203,6 +203,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let sealed = client.vault_export(&to)?;
             outln!("{sealed}");
         }
+        "prune" => {
+            let keep = flag(cmd_args, "--keep")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(100);
+            let removed = client.prune_sessions(keep)?;
+            outln!("removed={removed} keep={keep}");
+        }
         "policy" => {
             let action = cmd_args.first().map(String::as_str).unwrap_or("list");
             let policy = match action {
@@ -609,6 +616,7 @@ fn print_help() {
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
+         prune [--keep N]             清理已退出会话日志\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
          policy-audit                 策略变更历史\n  \
          audit [--unified] [--source s] [--since t] [--until t]\n  \
