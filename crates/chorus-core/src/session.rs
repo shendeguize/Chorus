@@ -90,6 +90,10 @@ struct Session {
     reader_done: std::sync::atomic::AtomicBool,
     /// 是否已有未处理的审批请求（避免同一提示重复发事件）。
     approval_pending: std::sync::atomic::AtomicBool,
+    /// 已写入日志的输出总字节数（用于判断 resolve 之后是否有新输出）。
+    output_bytes: AtomicU64,
+    /// 最近一次审批 resolve 时的输出字节位置（相同尾部不再重复触发）。
+    approval_resolved_at_bytes: AtomicU64,
 }
 
 /// 会话快照：用于「日志压缩后」的 UI 恢复（元信息 + 最近输出）。
@@ -484,6 +488,8 @@ impl SessionManager {
             exit_cv: Condvar::new(),
             reader_done: std::sync::atomic::AtomicBool::new(false),
             approval_pending: std::sync::atomic::AtomicBool::new(false),
+            output_bytes: AtomicU64::new(0),
+            approval_resolved_at_bytes: AtomicU64::new(0),
         });
 
         emit(
@@ -526,7 +532,24 @@ impl SessionManager {
                     Ok(chunk) => chunk,
                     // 空闲（超过 200ms 无输出）必须继续等，不能退出：
                     // 否则会话在空闲后既丢输出也丢输入回显（回归测试 input_after_idle）。
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    // 空闲时顺便扫描审批提示（覆盖只有一行提示的低吞吐场景）。
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        if detect_and_emit_approval(
+                            &reader_log,
+                            &reader_session,
+                            &detected_tail,
+                            &reader_policy,
+                            &reader_workspace,
+                        )
+                        .is_err()
+                        {
+                            reader_session
+                                .reader_done
+                                .store(true, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                        continue;
+                    }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 };
                 if chunk.is_empty() {
@@ -551,6 +574,9 @@ impl SessionManager {
                             .store(true, std::sync::atomic::Ordering::SeqCst);
                         return;
                     }
+                    reader_session
+                        .output_bytes
+                        .fetch_add(slice.len() as u64, std::sync::atomic::Ordering::SeqCst);
                     detected_tail.push_str(&String::from_utf8_lossy(slice));
                     if detected_tail.len() > 4 * 1024 {
                         let cut = detected_tail.len() - 4 * 1024;
@@ -558,55 +584,22 @@ impl SessionManager {
                     }
                     chunks += 1;
                 }
-                // 通用审批/信任提示探测：扫描最近 4 KiB 尾部（开销恒定），
-                // 命中后只发一次 ApprovalRequested（直到被 resolve）
-                if !reader_session
-                    .approval_pending
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    && let Some(reason) = detect_approval_hint(&detected_tail)
-                {
-                    reader_session
-                        .approval_pending
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
-                    if emit(
+                // 通用审批/信任提示探测：每 8 个分片扫描一次尾部（高吞吐时避免逐块开销），
+                // 空闲时（超时分支）也会扫描一次，保证单行提示也能被捕获。
+                if chunks % 8 == 0
+                    && detect_and_emit_approval(
                         &reader_log,
                         &reader_session,
-                        Event::ApprovalRequested {
-                            session: reader_session.id.clone(),
-                            reason,
-                        },
-                        true,
+                        &detected_tail,
+                        &reader_policy,
+                        &reader_workspace,
                     )
                     .is_err()
-                    {
-                        reader_session
-                            .reader_done
-                            .store(true, std::sync::atomic::Ordering::SeqCst);
-                        return;
-                    }
-                    // 命中「自动通过」策略：request 之后立即 auto-approve，保留审计链路
-                    let auto_allowed = reader_policy
-                        .lock()
-                        .map(|patterns| {
-                            patterns.iter().any(|prefix| {
-                                prefix.is_empty() || reader_workspace.starts_with(prefix)
-                            })
-                        })
-                        .unwrap_or(false);
-                    if auto_allowed {
-                        reader_session
-                            .approval_pending
-                            .store(false, std::sync::atomic::Ordering::SeqCst);
-                        let _ = emit(
-                            &reader_log,
-                            &reader_session,
-                            Event::ApprovalResolved {
-                                session: reader_session.id.clone(),
-                                approved: true,
-                            },
-                            true,
-                        );
-                    }
+                {
+                    reader_session
+                        .reader_done
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                    return;
                 }
                 // 每 32 个分片检查一次日志体积，超阈值就压缩（保留尾部）
                 // 分片大小取决于 PTY 读取，256 在高吞吐短会话里可能一次都不触发
@@ -880,6 +873,12 @@ impl SessionManager {
         session
             .approval_pending
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        session.approval_resolved_at_bytes.store(
+            session
+                .output_bytes
+                .load(std::sync::atomic::Ordering::SeqCst),
+            std::sync::atomic::Ordering::SeqCst,
+        );
         emit(
             &self.log,
             &session,
@@ -1100,6 +1099,82 @@ fn strip_ansi(text: &str) -> String {
         }
     }
     out
+}
+
+/// 扫描尾部并（必要时）写一次 ApprovalRequested；命中白名单则立即 auto-approve。
+fn detect_and_emit_approval(
+    log: &EventLog,
+    session: &Session,
+    tail: &str,
+    policy: &Mutex<Vec<String>>,
+    workspace: &str,
+) -> Result<(), CoreError> {
+    if session
+        .approval_pending
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    // resolve 之后没有新输出时，不再对同一尾部重复触发
+    let output_bytes = session
+        .output_bytes
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let resolved_at = session
+        .approval_resolved_at_bytes
+        .load(std::sync::atomic::Ordering::SeqCst);
+    if output_bytes <= resolved_at {
+        return Ok(());
+    }
+    let Some(reason) = detect_approval_hint(tail) else {
+        return Ok(());
+    };
+    session
+        .approval_pending
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    emit(
+        log,
+        session,
+        Event::ApprovalRequested {
+            session: session.id.clone(),
+            reason,
+        },
+        true,
+    )?;
+    let auto_allowed = policy
+        .lock()
+        .map(|patterns| {
+            patterns
+                .iter()
+                .any(|prefix| prefix.is_empty() || workspace.starts_with(prefix))
+        })
+        .unwrap_or(false);
+    if auto_allowed {
+        session
+            .approval_pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        session.approval_resolved_at_bytes.store(
+            session
+                .output_bytes
+                .load(std::sync::atomic::Ordering::SeqCst),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        session.approval_resolved_at_bytes.store(
+            session
+                .output_bytes
+                .load(std::sync::atomic::Ordering::SeqCst),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        emit(
+            log,
+            session,
+            Event::ApprovalResolved {
+                session: session.id.clone(),
+                approved: true,
+            },
+            true,
+        )?;
+    }
+    Ok(())
 }
 
 /// 通用审批/信任提示探测（大小写不敏感，去空白与 ANSI 控制码）。

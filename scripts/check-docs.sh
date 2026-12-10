@@ -30,6 +30,26 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 页面内嵌 JS 语法检查（防止模板/替换把脚本改坏）
+if command -v node >/dev/null 2>&1; then
+  for page in crates/chorus-wasm/www/index.html crates/chorus-daemon/web/index.html; do
+    tmpjs=$(mktemp /tmp/chorus-page.XXXXXX.mjs)
+    python3 - "$page" "$tmpjs" <<'PY' || true
+import re, sys, pathlib
+page, out = sys.argv[1], sys.argv[2]
+text = pathlib.Path(page).read_text()
+blocks = re.findall(r'<script[^>]*>(.*?)</script>', text, re.S)
+pathlib.Path(out).write_text("\n".join(blocks))
+PY
+    if node --check "$tmpjs" >/dev/null 2>&1; then
+      echo "ok   页面脚本语法: $page"
+    else
+      echo "FAIL 页面脚本语法: $page"; fail=1
+    fi
+    rm -f "$tmpjs"
+  done
+fi
+
 limit=$(grep -oE 'WASM_SIZE_LIMIT:-[0-9]+' crates/chorus-wasm/build.sh | grep -oE '[0-9]+' || true)
 limit=${limit:-280000}
 size=$(wc -c < crates/chorus-wasm/www/chorus_wasm.wasm 2>/dev/null | tr -d ' ' || true)
