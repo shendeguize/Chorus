@@ -1418,6 +1418,16 @@
   历史文件共 2 行 JSONL
 - 结论：性能数据可跨运行对比，退化趋势在 CI 输出里直接可见
 
+## V-2026-12-10-133 · 延迟退化告警
+
+- 趋势对比时若某指标较上次超过 `LATENCY_MAX_REGRESSION`（默认 x3）→ 输出 `WARN latency 明显退化…`；
+  设置 `LATENCY_STRICT=1` 时直接失败退出（非零）
+- 验证（构造 1ms 的历史基线）：
+  - 默认模式：打印 `WARN latency 明显退化（阈值 x3.0）: …`，整体退出 0
+  - `LATENCY_STRICT=1`：WARN + `FAIL latency 退化超过 LATENCY_MAX_REGRESSION`，退出 1
+  - 正常历史：无告警，首次记录正常写入
+- 结论：性能退化在 CI 中既可见（默认）也可强制阻断（strict 模式）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
