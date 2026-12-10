@@ -1040,6 +1040,17 @@
   ```
 - 结论：策略变更不仅在文件里可审计，也能在 TUI/Web 直接看到
 
+## V-2026-12-10-100 · 统一安全审计时间线
+
+- daemon `audit` 响应扩展 `unified` 字段：合并**策略变更**（approval-policy.log）、
+  **主密钥轮换**（rotation.log）、**插件加载/运行**（audit.log）为统一条目
+  `{ts_ms, source, action, detail}`，按时间倒序并按 limit 截断（原 `entries` 保持不变，向后兼容）
+- `Secrets::rotation_history()`（daemon）读取轮换历史
+- client `audit_unified(limit)`；CLI `audit --unified [--limit N]`
+- 验证 `./scripts/e2e-audit-unified.sh`：allow → rotate → deny 后，
+  `audit --unified` 同时出现 policy allow/deny 与 vault rotate，且 deny 排在 allow 前（倒序），`--limit` 生效
+- 结论：安全相关操作有统一审计视图，便于排查与合规检查
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
