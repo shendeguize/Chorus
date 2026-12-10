@@ -742,6 +742,35 @@ pub(crate) fn execute(
                     })
                 }));
             }
+            // 每个会话最近 20 条事件的序号与类型（不含负载）：用于快速判断卡在哪一步
+            let mut tails: Vec<Value> = Vec::new();
+            for id in manager.log().session_ids().into_iter().take(20) {
+                let Ok(records) = manager.log().replay(&id, 0) else {
+                    continue;
+                };
+                let last_seq = records.last().map(|r| r.seq).unwrap_or(0);
+                let start = records.len().saturating_sub(20);
+                let events: Vec<Value> = records[start..]
+                    .iter()
+                    .map(|record| {
+                        let mut event = record.event.clone();
+                        event.strip_payload();
+                        let kind = serde_json::to_value(&event)
+                            .ok()
+                            .and_then(|value| {
+                                value.as_object().and_then(|obj| obj.keys().next().cloned())
+                            })
+                            .unwrap_or_else(|| "?".into());
+                        json!({"seq": record.seq, "kind": kind})
+                    })
+                    .collect();
+                tails.push(json!({
+                    "session": id,
+                    "last_seq": last_seq,
+                    "events": events,
+                }));
+            }
+            let event_tails = tails;
             Outcome::Reply(json!({
                 "ok": true,
                 "generated_ms": server_now_ms(),
@@ -755,6 +784,7 @@ pub(crate) fn execute(
                 "storage": storage,
                 "session_summaries": session_summaries,
                 "audit": audit,
+                "event_tails": event_tails,
             }))
         }
         "storage" => {

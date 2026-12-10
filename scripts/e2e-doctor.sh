@@ -70,21 +70,29 @@ perm_out=$(cli doctor)
 printf '%s\n' "$perm_out" | grep -q "\[warn\] server" || { echo "socket 权限非 0600 应 warn: $perm_out"; exit 1; }
 chmod 600 "$tmp/d.sock"
 
-# 诊断包：聚合 doctor/info/storage/sessions/audit，写入文件
+# 诊断包：聚合 doctor/info/storage/sessions/audit/事件尾部，写入文件
+cli create --program sh --arg -c --arg "printf 'diag-session\n'; sleep 0.3" --agent diag-session --workspace /tmp >/dev/null
+sleep 0.6
 cli diagnostics --to "$tmp/diag.json" >/dev/null
 python3 - "$tmp/diag.json" "$tmp/d.sock" <<'PY'
 import json, sys
 
 path, socket_path = sys.argv[1], sys.argv[2]
 data = json.load(open(path, encoding="utf-8"))
-for key in ["doctor", "storage", "session_summaries", "audit", "endpoints", "version", "proto", "generated_ms"]:
+for key in ["doctor", "storage", "session_summaries", "audit", "event_tails", "endpoints", "version", "proto", "generated_ms"]:
     assert key in data, f"诊断包缺少 {key}"
 assert data["endpoints"]["socket"] == socket_path, "诊断包 socket 路径不一致"
 assert isinstance(data["doctor"]["checks"], list) and data["doctor"]["checks"], "诊断包缺少 doctor 检查项"
 assert any(c["name"] == "session_logs" for c in data["doctor"]["checks"]), "诊断包缺少 session_logs"
 assert isinstance(data["audit"].get("entries"), list), "诊断包缺少审计条目"
 assert data["version"] and data["proto"] >= 1, "诊断包版本信息异常"
-print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}")
+tails = data["event_tails"]
+assert isinstance(tails, list) and tails, "诊断包应包含 event_tails"
+tail = tails[0]
+assert tail["session"] and tail["last_seq"] >= 1, "event_tails 条目缺少会话/序号"
+kinds = [event["kind"] for event in tail["events"]]
+assert "SessionCreated" in kinds and "AgentSpawned" in kinds, f"事件尾部缺少关键事件: {kinds}"
+print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}, tails={len(tails)}")
 PY
 
 # Web/WASM 诊断包展示

@@ -1634,6 +1634,19 @@
 - 验证：修复后 `e2e-wasm-reconnect` 重新通过（`step-reconnected, step-interrupted-visible, step-state-refresh, step-resumed, step-echo`）
 - 结论：诊断包在 CLI / Web / WASM 三处可获取，且不与既有回复字段冲突
 
+## V-2026-12-10-151 · 诊断包增加事件尾部（event_tails）
+
+- `diagnostics.event_tails`：最多 20 个会话，各给 `last_seq` 与最近 20 条事件的 `{seq, kind}`
+  （`strip_payload` 去负载，仅元信息）
+- 用途：排障时快速看出会话卡在 `AgentSpawned` / `PtyChunk` / `SessionExited` 哪一步，
+  不必导出完整日志
+- 验证（扩展 `e2e-doctor`）：诊断包含 `event_tails`，条目有会话 id 与序号，事件类型含
+  `SessionCreated` / `AgentSpawned`
+  ```
+  diagnostics-ok: keys=[... event_tails ...], checks=8, audit=0, tails=1
+  ```
+- 结论：诊断包信息量足够定位「会话没起来/没退出/卡审批」类问题
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
