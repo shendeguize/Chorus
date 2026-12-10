@@ -976,6 +976,19 @@
     重启 daemon 规则仍在 → `policy deny` 后恢复人工审批（只有 request 无 resolved）
 - 结论：审批不再只有「人工处理」一种模式，可对可信工作区配置自动通过，审计记录完整
 
+## V-2026-12-10-95 · 审批策略的 TUI/Web 管理界面
+
+- TUI：新面板 `o`（`--policy` 快照模式）：列出工作区白名单；`a` 添加当前会话工作区、`d` 删除选中
+- Web：同步区新增「审批自动通过」列表 + 输入框「添加」、每条「移除」按钮
+- 验证：
+  - TUI 单测：`policy_panel_lists_and_selects_rules`
+  - `./scripts/e2e-approval-policy-ui.sh`：CLI 加规则 → TUI 快照可见 → Web 添加 `/tmp/other` →
+    列表出现 → 点击移除 → 列表消失（CDP 真实交互）
+  ```
+  CDP-PASS script result="step-tui-visible,step-web-add,step-web-remove"
+  ```
+- 结论：审批自动通过策略在 TUI/Web 均可直接管理，无需命令行
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
