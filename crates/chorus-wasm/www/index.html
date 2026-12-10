@@ -28,6 +28,7 @@
 <div class="row">
   <button id="config-detail-toggle" style="font-size:11px">配置明细</button>
 </div>
+<div id="results" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="config-detail" style="display:none;font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
@@ -179,6 +180,7 @@ instance.exports.start(up, u.length, tp, tk.length);
 
 // 通道按需建立/重建：控制通道负责自动重连，事件通道负责切换/重新订阅
 setInterval(() => {
+  if (window.s7_results_refresh) window.s7_results_refresh();
   if (!instance) return;
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
@@ -315,6 +317,8 @@ window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true;
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
 window.s7_proto_major = () => instance.exports.proto_major();
 window.s7_config_text = () => read(instance.exports.config_text_ptr(), instance.exports.config_text_len());
+window.s7_results_text = () => read(instance.exports.results_text_ptr(), instance.exports.results_text_len());
+window.s7_results_refresh = () => { instance.exports.results_refresh(); return true; };
 window.s7_config_json = () => read(instance.exports.config_json_ptr(), instance.exports.config_json_len());
 window.s7_config_entries = () => {
   const raw = window.s7_config_json ? window.s7_config_json() : "";
@@ -356,6 +360,7 @@ window.refreshOps = (force) => {
   lastOpsRefreshMs = now;
   window.s7_info_refresh();
   window.s7_config_refresh();
+  window.s7_results_refresh();
   window.s7_storage_refresh();
   window.s7_doctor_refresh();
   window.s7_diagnostics_refresh();
@@ -559,6 +564,7 @@ setInterval(() => {
     window.s7_diagnostics_refresh();
     window.s7_plugins_refresh();
     window.s7_config_refresh();
+    window.s7_results_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
   }
@@ -577,6 +583,20 @@ setInterval(() => {
   if (endpointsBox.dataset.rendered !== endpointsText) {
     endpointsBox.dataset.rendered = endpointsText;
     endpointsBox.textContent = endpointsText;
+  }
+  const resultsText = window.s7_results_text ? window.s7_results_text() : "";
+  const resultsBox = document.getElementById("results");
+  if (resultsBox && resultsBox.dataset.rendered !== resultsText) {
+    resultsBox.dataset.rendered = resultsText;
+    resultsBox.innerHTML = "";
+    resultsText.split("\n").forEach((line) => {
+      if (!line) return;
+      const row = document.createElement("div");
+      row.textContent = line;
+      if (line.startsWith("✓")) row.style.color = "#2a7a3b";
+      else if (line.startsWith("✗")) row.style.color = "#b00";
+      resultsBox.appendChild(row);
+    });
   }
   const configText = window.s7_config_text ? window.s7_config_text() : "";
   const configBox = document.getElementById("config-summary");

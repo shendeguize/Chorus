@@ -2435,6 +2435,27 @@
   - 全量测试 134 通过
 - 结论：桌面/CLI/TUI 均具备「成果查看 + 导出」，TUI 与桌面能力进一步对齐
 
+## V-2026-12-10-214 · Web/WASM 成果面板（四端齐平）
+
+- daemon 新增 `results` 命令：`snapshot` 尾部 → `chorus_term` 仿真 → `chorus_core::report::parse_blocks`
+  → 返回 `{results:[{title,ok}], command_count}`（解析逻辑单源，客户端不重复实现）
+- client 新增 `results(session)`
+- Web：运维区新增「成果」列表，订阅会话/收到事件（1.2s 节流）/运维刷新时更新
+- WASM：新增 `results_refresh` / `results_text_*` 导出与页面成果区，1.5s 周期刷新
+- 实现中修掉四个坑（含一次回归）：
+  1. WASM 的 results 处理分支最初被嵌在 `if config` 里（只有配置回复才触发）→ 移到同级
+  2. WASM 未显式选会话时 `current_session_id` 为空 → 依次回退 CURRENT_ID / LAST_SESSION / 列表首个
+  3. 调试脚本 readiness 判断把 `http` 当成了 grep 的文件名
+  4. **Web 回归**：把成果刷新调用挂进 `subscribeSession` 后，`e2e-events` 失败
+     （订阅 WS 立即断开、审批状态不再出现）。定位后把页面改动收敛为「末尾定义 + ctrl 回复钩子 +
+     1.5s 定时刷新」，不再干预订阅流程，回归消失
+- 验证（新增 `e2e-shell-results`，接入常规 E2E）：
+  ```
+  web-results-ok: 成果面板显示测试通过/文档一致性检查通过
+  wasm-results-ok: ok:✓ 测试通过 · 134 passed | ✓ 文档一致性检查通过 | 命令 2 条 · 共 2 项成果
+  ```
+- 结论：桌面/TUI/CLI/Web/WASM 现在都能查看成果（四端能力齐平）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

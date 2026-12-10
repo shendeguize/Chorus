@@ -9,6 +9,7 @@ authors.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 chorus-core = { path = "../chorus-core" }
+chorus-term = { path = "../chorus-term" }
 chorus-host = { path = "../chorus-host" }
 chorus-proto = { path = "../chorus-proto" }
 chorus-plugin-host = { path = "../chorus-plugin-host" }

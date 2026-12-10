@@ -88,6 +88,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/stress-sessions.sh 4
   echo "==> e2e: exit latency"
   ./scripts/e2e-exit-latency.sh
+  echo "==> e2e: shell results (web+wasm)"
+  ./scripts/e2e-shell-results.sh
   echo "==> e2e: result export (cli+tui)"
   ./scripts/e2e-tui-export.sh
   echo "==> e2e: desktop shell"

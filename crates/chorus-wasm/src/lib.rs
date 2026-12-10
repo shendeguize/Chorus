@@ -50,6 +50,8 @@ mod wasm_impl {
     static mut DOCTOR_TEXT: String = String::new();
     static mut ENDPOINTS_TEXT: String = String::new();
     static mut CONFIG_TEXT: String = String::new();
+    static mut RESULTS_TEXT: String = String::new();
+    static mut RESULTS_REFRESH_AT: u64 = 0;
     static mut CONFIG_JSON: String = String::new();
     static mut DIAGNOSTICS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
@@ -102,6 +104,7 @@ mod wasm_impl {
             DOCTOR_TEXT.clear();
             ENDPOINTS_TEXT.clear();
             CONFIG_TEXT.clear();
+            RESULTS_TEXT.clear();
             CONFIG_JSON.clear();
             DIAGNOSTICS_TEXT.clear();
             AUDIT_TEXT.clear();
@@ -609,6 +612,27 @@ mod wasm_impl {
         unsafe { CONFIG_JSON.len() }
     }
 
+    /// 拉取当前会话成果。
+    #[no_mangle]
+    pub extern "C" fn results_refresh() {
+        let Some(session) = current_session_id() else {
+            return;
+        };
+        let payload = json!({"cmd":"results","session":session}).to_string();
+        send(&payload, CTRL);
+    }
+
+    /// 成果摘要文本。
+    #[no_mangle]
+    pub extern "C" fn results_text_ptr() -> *const u8 {
+        unsafe { RESULTS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn results_text_len() -> usize {
+        unsafe { RESULTS_TEXT.len() }
+    }
+
     /// 本 wasm 客户端编译时使用的协议主版本。
     #[no_mangle]
     pub extern "C" fn proto_major() -> u32 {
@@ -871,6 +895,26 @@ mod wasm_impl {
                     .unwrap_or_else(|_| "diagnostics: (序列化失败)".to_string());
                 unsafe { DIAGNOSTICS_TEXT = text };
             }
+            if let Some(results) = value.get("results").and_then(Value::as_array) {
+                let mut text = String::new();
+                if results.is_empty() {
+                    text.push_str("（暂无成果 · 测试/构建/文档检查完成后自动汇总）");
+                } else {
+                    for item in results {
+                        let ok = item.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                        let title = item.get("title").and_then(Value::as_str).unwrap_or("?");
+                        text.push_str(if ok { "✓ " } else { "✗ " });
+                        text.push_str(title);
+                        text.push('\n');
+                    }
+                    let count = value
+                        .get("command_count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    text.push_str(&format!("命令 {count} 条 · 共 {} 项成果", results.len()));
+                }
+                unsafe { RESULTS_TEXT = text };
+            }
             if let Some(config) = value
                 .get("config")
                 .and_then(|c| c.get("entries"))
@@ -895,6 +939,7 @@ mod wasm_impl {
                 };
                 let _ = config;
                 unsafe { CONFIG_TEXT = format!("配置: {summary}") };
+
                 if let Some(raw_config) = value.get("config") {
                     if let Ok(json) = serde_json::to_string(raw_config) {
                         unsafe { CONFIG_JSON = json };
@@ -1128,6 +1173,7 @@ mod wasm_impl {
                 DOCTOR_TEXT.clear();
                 ENDPOINTS_TEXT.clear();
                 CONFIG_TEXT.clear();
+                RESULTS_TEXT.clear();
                 CONFIG_JSON.clear();
                 DIAGNOSTICS_TEXT.clear();
                 AUDIT_TEXT.clear();
@@ -1142,7 +1188,19 @@ mod wasm_impl {
     fn current_session_id() -> Option<String> {
         let index = unsafe { CURRENT };
         let ids = unsafe { SESSION_IDS.clone() };
-        ids.get(index).cloned()
+        if let Some(id) = ids.get(index) {
+            return Some(id.clone());
+        }
+        let current_id = unsafe { CURRENT_ID.clone() };
+        if !current_id.is_empty() {
+            return Some(current_id);
+        }
+        let last = unsafe { LAST_SESSION.clone() };
+        if !last.is_empty() {
+            return Some(last);
+        }
+        // 尚未显式选择会话时，退回列表第一个，保证成果面板/导出等只读能力可用
+        ids.first().cloned()
     }
 
     fn send_hello(channel: i32) {

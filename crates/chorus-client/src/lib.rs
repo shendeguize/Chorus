@@ -472,6 +472,13 @@ impl DaemonClient {
         Ok(records)
     }
 
+    /// 会话成果（由 daemon 用共享 report 逻辑解析）。
+    pub fn results(&mut self, session: &str) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"results","session":session}))?;
+        ensure_ok(&reply)?;
+        Ok(reply)
+    }
+
     /// 配置快照（含默认值与合法性）。
     pub fn config(&mut self) -> std::io::Result<Value> {
         let reply = self.call(json!({"cmd":"config"}))?;

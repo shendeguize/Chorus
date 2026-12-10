@@ -1224,6 +1224,36 @@ pub(crate) fn execute(
                 Err(err) => Outcome::Reply(error_json(&err)),
             }
         }
+        "results" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let tail_bytes = request
+                .get("tail_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(64 * 1024) as usize;
+            match manager.snapshot(session, tail_bytes) {
+                Ok(snap) => {
+                    let mut emulator = chorus_term::Emulator::new(40, 160);
+                    let _ = emulator.feed(snap.tail.as_bytes());
+                    let text = emulator.screen_text();
+                    let blocks = chorus_core::report::parse_blocks(&text);
+                    let results: Vec<Value> = chorus_core::report::collect_results(&blocks)
+                        .into_iter()
+                        .map(|(_, title, ok)| json!({"title": title, "ok": ok}))
+                        .collect();
+                    let command_count = blocks
+                        .iter()
+                        .filter(|block| matches!(block, chorus_core::report::Block::Command { .. }))
+                        .count();
+                    Outcome::Reply(json!({
+                        "ok": true,
+                        "session": snap.id,
+                        "results": results,
+                        "command_count": command_count,
+                    }))
+                }
+                Err(err) => Outcome::Reply(error_json(&err)),
+            }
+        }
         "info" => Outcome::Reply(json!({
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),

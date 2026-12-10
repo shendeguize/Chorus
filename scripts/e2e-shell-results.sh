@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Web / WASM 成果面板：daemon 的 results 命令 + 两壳渲染一致性。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+
+cargo build --quiet -p chorus-daemon -p chorus-cli
+tmp="$(mktemp -d /tmp/chorus-e2e-shell-results.XXXXXX)"
+cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 100); do grep -q "READY http" "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+grep -q "READY http" "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
+http=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+ws=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf '\$ cargo test --workspace\ntest result: ok. 134 passed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 120" \
+  --agent claude --workspace /tmp)
+sleep 1
+
+web_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (document.getElementById('results-list')?.textContent || '');
+  for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
+  return text().includes('测试通过') && text().includes('文档一致性检查通过')
+    ? 'ok:' + text()
+    : 'FAIL:' + text();
+})()"
+node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" "$web_script" "" \
+  "!!document.getElementById('results-list')" >"$tmp/web.out" 2>"$tmp/web.err" \
+  || { echo "Web 成果面板失败"; tail -8 "$tmp/web.err"; exit 1; }
+web=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web.out" | sed 's/.*result="//;s/"$//')
+case "$web" in ok:*) ;; *) echo "Web 成果面板内容异常: $web"; exit 1 ;; esac
+echo "web-results-ok: 成果面板显示测试通过/文档一致性检查通过"
+
+wasm_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (window.s7_results_text ? window.s7_results_text() : '');
+  for (let i = 0; i < 80 && !text().includes('测试通过'); i++) await sleep(300);
+  return text().includes('测试通过') ? 'ok:' + text().replace(/\n/g, ' | ') : 'FAIL:' + text();
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http}/static/index.html?ws=ws://${ws}&token=web-token" \
+  "$wasm_script" "" "!!window.s7_results_text" >"$tmp/wasm.out" 2>"$tmp/wasm.err" \
+  || { echo "WASM 成果面板失败"; tail -8 "$tmp/wasm.err"; exit 1; }
+wasm=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm.out" | sed 's/.*result="//;s/"$//')
+case "$wasm" in ok:*) ;; *) echo "WASM 成果面板内容异常: $wasm"; exit 1 ;; esac
+echo "wasm-results-ok: $wasm"
+
+echo "e2e-shell-results OK: Web/WASM 成果面板均从 daemon results 命令渲染，内容一致"

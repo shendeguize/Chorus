@@ -75,6 +75,8 @@
   <div id="web-load" style="font-size:11px;color:#999"></div>
   <div class="row"><button id="config-detail-toggle" style="font-size:11px">配置明细</button></div>
   <div id="config-detail" style="display:none;font-size:11px;color:#666"></div>
+  <h4 style="margin:14px 0 6px">成果</h4>
+  <div id="results-list" style="font-size:12px;color:#444">（暂无成果）</div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -273,6 +275,7 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.results && Array.isArray(msg.results) && window.__resultsHandler) window.__resultsHandler(msg);
     if (msg.authenticated) {
       log("已连接");
       window.webConnectMs = Math.round(performance.now() - pageStartMs);
@@ -596,6 +599,45 @@ if ($("token").value) connect();
 setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list"}); }, 2000);
 $("token").addEventListener("change", () => localStorage.setItem("chorus-token", $("token").value.trim()));
 window.addEventListener("resize", () => { syncPtySize(); });
+
+// 成果面板：从 daemon 的 results 命令渲染（解析逻辑在 daemon 侧，前端只负责展示）
+window.resultsData = null;
+window.lastResultsRefreshMs = 0;
+window.__resultsHandler = (msg) => {
+  window.resultsData = msg.results;
+  window.resultsCommandCount = msg.command_count || 0;
+  window.renderResults();
+};
+window.renderResults = () => {
+  const box = document.getElementById("results-list");
+  if (!box) return;
+  const results = window.resultsData || [];
+  if (!results.length) {
+    box.textContent = "（暂无成果 · 测试/构建/文档检查完成后自动汇总）";
+    return;
+  }
+  box.innerHTML = "";
+  results.forEach((item) => {
+    const row = document.createElement("div");
+    row.textContent = (item.ok ? "✓ " : "✗ ") + item.title;
+    row.style.color = item.ok ? "#2a7a3b" : "#b00";
+    box.appendChild(row);
+  });
+  const meta = document.createElement("div");
+  meta.style.fontSize = "11px";
+  meta.style.color = "#999";
+  meta.textContent = "命令 " + (window.resultsCommandCount || 0) + " 条 · 共 " + results.length + " 项成果";
+  box.appendChild(meta);
+};
+window.refreshResults = (force) => {
+  if (!ctrl || ctrl.readyState !== 1 || !session) return false;
+  const now = Date.now();
+  if (!force && now - window.lastResultsRefreshMs < 1500) return false;
+  window.lastResultsRefreshMs = now;
+  send({cmd: "results", session});
+  return true;
+};
+setInterval(() => { if (window.refreshResults) window.refreshResults(false); }, 1500);
 </script>
 </body>
 </html>
