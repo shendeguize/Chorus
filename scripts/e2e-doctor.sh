@@ -34,6 +34,8 @@ printf '%s\n' "$out" | grep -q "\[ok\] storage" || { echo "存储检查缺失: $
 printf '%s\n' "$out" | grep -q "\[ok\] vault" || { echo "保险库检查缺失: $out"; exit 1; }
 cli doctor >/dev/null || { echo "正常环境 doctor 不应失败"; exit 1; }
 printf '%s\n' "$out" | grep -q "ipc_rtt" || { echo "缺少 IPC 延迟检查: $out"; exit 1; }
+printf '%s\n' "$out" | grep -q "\[ok\] proto_match: client=1 daemon=1" \
+  || { echo "缺少协议兼容检查: $out"; exit 1; }
 rtt=$(printf '%s\n' "$out" | sed -n 's/.*ipc_rtt: avg=\([0-9]*\)ms.*/\1/p')
 [ -n "$rtt" ] && [ "$rtt" -lt 100 ] || { echo "IPC 延迟异常: $out"; exit 1; }
 
@@ -197,4 +199,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、配置漂移检查、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、配置漂移检查、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、协议兼容、IPC 延迟 ${rtt}ms"

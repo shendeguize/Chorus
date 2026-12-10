@@ -43,6 +43,10 @@ pub struct DaemonClient {
     stream: Box<dyn Transport>,
     buf: Vec<u8>,
     token: Option<String>,
+    /// 从回复中学习到的 daemon 协议主版本。
+    remote_proto: Option<u16>,
+    /// 从回复中学习到的 daemon 版本号。
+    remote_version: Option<String>,
 }
 
 impl DaemonClient {
@@ -80,6 +84,8 @@ impl DaemonClient {
             stream,
             buf: Vec::with_capacity(256),
             token: None,
+            remote_proto: None,
+            remote_version: None,
         }
     }
 
@@ -93,8 +99,30 @@ impl DaemonClient {
         writeln!(self.stream, "{request}")?;
         self.stream.flush()?;
         let line = self.read_line()?;
-        serde_json::from_str(&line)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        let reply: Value = serde_json::from_str(&line)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        if let Some(proto) = reply.get("proto").and_then(Value::as_u64) {
+            self.remote_proto = Some(proto as u16);
+        }
+        if let Some(version) = reply.get("version").and_then(Value::as_str) {
+            self.remote_version = Some(version.to_string());
+        }
+        Ok(reply)
+    }
+
+    /// 从回复中学习到的 daemon 协议主版本（尚未通信则为 None）。
+    pub fn remote_proto(&self) -> Option<u16> {
+        self.remote_proto
+    }
+
+    /// 从回复中学习到的 daemon 版本号。
+    pub fn remote_version(&self) -> Option<&str> {
+        self.remote_version.as_deref()
+    }
+
+    /// 协议是否不兼容（daemon 主版本与客户端不一致）。
+    pub fn protocol_mismatch(&self) -> bool {
+        matches!(self.remote_proto, Some(proto) if proto != chorus_proto::PROTO_MAJOR)
     }
 
     /// 用已有 token 认证（TCP 连接必须调用）。

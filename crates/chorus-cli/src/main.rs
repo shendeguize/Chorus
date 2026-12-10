@@ -258,6 +258,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     failed = true;
                 }
+                // 客户端/daemon 协议兼容性
+                match client.remote_proto() {
+                    Some(proto) if proto == chorus_proto::PROTO_MAJOR => outln!(
+                        "[ok] proto_match: client={} daemon={proto}",
+                        chorus_proto::PROTO_MAJOR
+                    ),
+                    Some(proto) => outln!(
+                        "[warn] proto_match: client={} daemon={proto}（建议升级）",
+                        chorus_proto::PROTO_MAJOR
+                    ),
+                    None => outln!("[warn] proto_match: 未获得 daemon 协议版本"),
+                }
                 if failed {
                     return Err("doctor 检测到失败项".into());
                 }
@@ -501,6 +513,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
+            if client.protocol_mismatch() {
+                eprintln!(
+                    "警告: daemon 协议 v{} 与本客户端 v{} 不兼容，请升级一端",
+                    client.remote_proto().unwrap_or(0),
+                    chorus_proto::PROTO_MAJOR
+                );
+            }
             if json_out {
                 outln!("{}", serde_json::to_string_pretty(&reply)?);
             } else {

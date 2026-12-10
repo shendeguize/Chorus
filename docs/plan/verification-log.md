@@ -1822,6 +1822,17 @@
 - 连跑 3 次通过：`uptime=5s … 在 CLI/TUI/Web/WASM 一致`
 - 结论：运行时长三壳同源且随 daemon 运行递增
 
+## V-2026-12-10-166 · 协议版本协商与兼容告警
+
+- 客户端 `DaemonClient` 从回复中学习 `proto`/`version`（`remote_proto/remote_version/protocol_mismatch`）
+- CLI `info`：主版本不一致时向 stderr 打印「daemon 协议 vX 与本客户端 vY 不兼容，请升级一端」
+- CLI `doctor`：新增 `[ok|warn] proto_match: client=1 daemon=N`
+- 验证：
+  - 新增集成测试 `crates/chorus-client/tests/proto_handshake.rs`：
+    同版本不告警；stub daemon 返回 proto=99 时 `protocol_mismatch()` 为真（2 个用例）
+  - `e2e-doctor` 断言 `[ok] proto_match: client=1 daemon=1`
+- 结论：daemon/客户端版本漂移时能被发现，而不是出现难解释的解析错误
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
