@@ -572,7 +572,6 @@ impl SessionManager {
     }
 
     fn append_policy_audit(&self, action: &str, workspace: &str) -> Result<(), CoreError> {
-        use std::io::Write;
         let ts_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
@@ -583,19 +582,14 @@ impl SessionManager {
             "workspace": workspace,
         })
         .to_string();
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.policy_audit_path())
-            .map_err(|_| CoreError::NotFound("open policy audit".into()))?;
-        writeln!(file, "{line}").map_err(|_| CoreError::NotFound("write policy audit".into()))
+        crate::audit::append_line(&self.policy_audit_path(), &line)
+            .map_err(|_| CoreError::NotFound("write policy audit".into()))?;
+        Ok(())
     }
 
     /// 审批策略变更历史（JSONL 原文行）。
     pub fn approval_policy_history(&self) -> Vec<String> {
-        std::fs::read_to_string(self.policy_audit_path())
-            .map(|raw| raw.lines().map(str::to_string).collect())
-            .unwrap_or_default()
+        crate::audit::read_lines(&self.policy_audit_path())
     }
 
     fn save_approval_policy(&self) -> Result<(), CoreError> {

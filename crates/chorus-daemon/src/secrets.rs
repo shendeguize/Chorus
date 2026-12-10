@@ -531,43 +531,20 @@ impl Secrets {
         self.dir.join("vault-audit.log")
     }
 
-    /// 记录一条凭据操作审计（不含敏感值；超过 512 KiB 时只保留最近一半）。
+    /// 记录一条凭据操作审计（不含敏感值；统一保留策略，默认 1 MiB 上限）。
     fn append_vault_audit(&self, action: &str, detail: &str) {
-        use std::io::Write;
         let ts_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let line =
             serde_json::json!({"ts_ms": ts_ms, "action": action, "detail": detail}).to_string();
-        let path = self.vault_audit_path();
-        if let Ok(meta) = std::fs::metadata(&path)
-            && meta.len() > 512 * 1024
-            && let Ok(raw) = std::fs::read_to_string(&path)
-        {
-            let lines: Vec<&str> = raw.lines().collect();
-            let keep = lines.len() / 2;
-            let keep: Vec<&str> = lines[lines.len().saturating_sub(keep)..].to_vec();
-            let _ = std::fs::write(&path, keep.join("\n") + "\n");
-        }
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let _ = writeln!(file, "{line}");
-        }
+        let _ = chorus_core::audit::append_line(&self.vault_audit_path(), &line);
     }
 
     /// 凭据操作审计历史。
     pub fn vault_audit_history(&self) -> Vec<serde_json::Value> {
-        std::fs::read_to_string(self.vault_audit_path())
-            .map(|raw| {
-                raw.lines()
-                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                    .collect()
-            })
-            .unwrap_or_default()
+        chorus_core::audit::read_json(&self.vault_audit_path())
     }
 
     /// 主密钥轮换历史（rotation.log 的 JSON 行）。

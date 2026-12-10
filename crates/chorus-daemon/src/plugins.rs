@@ -236,11 +236,7 @@ fn describe_plugin_error(err: PluginError) -> String {
 /// 追加审计行；超过阈值（默认 1 MiB，可用 CHORUS_AUDIT_MAX_BYTES 覆盖）时轮转为 `audit.log.1`。
 fn append_audit(path: &Path, records: &[Value]) {
     use std::io::Write;
-    let max_bytes = std::env::var("CHORUS_AUDIT_MAX_BYTES")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(1024 * 1024);
+    let max_bytes = chorus_core::audit::max_bytes();
     if let Ok(meta) = std::fs::metadata(path)
         && meta.len() >= max_bytes
     {
