@@ -202,8 +202,20 @@ function drawSessions(rows) {
       ? "interrupted（点击恢复）"
       : (s.exit_code === null || s.exit_code === undefined ? "running" : ("exit=" + s.exit_code));
     div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent + " · " + state : "");
+    if (s.results_count) {
+      const badge = document.createElement("span");
+      badge.textContent = " ✓" + s.results_count;
+      badge.style.color = "#2a7a3b";
+      div.appendChild(badge);
+    }
+    if (s.approval_pending) {
+      const urgent = document.createElement("span");
+      urgent.textContent = " 需审批";
+      urgent.style.color = "#b00";
+      div.appendChild(urgent);
+    }
     div.onclick = () => {
-      if (s.interrupted) { send({cmd: "resume", session: s.id}); setTimeout(() => send({cmd: "list"}), 400); }
+      if (s.interrupted) { send({cmd: "resume", session: s.id}); setTimeout(() => send({cmd: "list", health: true}), 400); }
       else subscribeSession(s.id);
     };
     box.appendChild(div);
@@ -332,7 +344,7 @@ function connect() {
       log("已连接");
       window.webConnectMs = Math.round(performance.now() - pageStartMs);
       send({cmd: "info"});
-      send({cmd: "list"});
+      send({cmd: "list", health: true});
       send({cmd: "plugins"});
       send({cmd: "device-pubkey"});
       send({cmd: "vault-list"});
@@ -526,12 +538,12 @@ function connect() {
         send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
       }
     }
-    if (msg.session) { log("已创建 " + msg.session); send({cmd: "list"}); subscribeSession(msg.session); }
+    if (msg.session) { log("已创建 " + msg.session); send({cmd: "list", health: true}); subscribeSession(msg.session); }
   };
   ctrl.onclose = () => { log("控制连接断开，1s 后重连"); setTimeout(() => { if (token) connect(); }, 1000); };
 }
 $("connect").onclick = connect;
-$("refresh").onclick = () => send({cmd: "list"});
+$("refresh").onclick = () => send({cmd: "list", health: true});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
@@ -648,7 +660,7 @@ $("vault-save").onclick = () => {
 };
 $("token").value = params.get("token") || localStorage.getItem("chorus-token") || "";
 if ($("token").value) connect();
-setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list"}); }, 2000);
+setInterval(() => { if (ctrl && ctrl.readyState === 1) send({cmd: "list", health: true}); }, 2000);
 $("token").addEventListener("change", () => localStorage.setItem("chorus-token", $("token").value.trim()));
 window.addEventListener("resize", () => { syncPtySize(); });
 

@@ -158,6 +158,8 @@ pub struct App {
     pub sessions: Vec<SessionRow>,
     /// 当前选中会话下标。
     pub selected: usize,
+    /// 会话健康信息：id → (成果数, 待审批)。
+    pub health: std::collections::HashMap<String, (usize, bool)>,
     /// 当前会话 id（用于订阅）。
     pub active: Option<String>,
     /// 原始输出缓冲（保留用于边界/审计；渲染走屏幕状态）。
@@ -212,6 +214,7 @@ impl App {
             socket,
             sessions,
             selected,
+            health: std::collections::HashMap::new(),
             active,
             output: Vec::new(),
             emulator: Emulator::new(40, 120),
@@ -350,6 +353,28 @@ impl App {
             .get(self.selected)
             .map(|session| session.interrupted)
             .unwrap_or(false)
+    }
+
+    /// 更新会话健康信息（来自 `list health=1`）。
+    pub fn set_health(&mut self, rows: &[serde_json::Value]) {
+        let mut health = std::collections::HashMap::new();
+        for row in rows {
+            let Some(id) = row.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            health.insert(
+                id.to_string(),
+                (
+                    row.get("results_count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize,
+                    row.get("approval_pending")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                ),
+            );
+        }
+        self.health = health;
     }
 
     /// 用最新列表刷新会话并选中指定 id（resume 后使用）。
@@ -1079,9 +1104,17 @@ impl App {
                     None if s.interrupted => "interrupted".to_string(),
                     None => "running".to_string(),
                 };
+                let (results, pending) = self.health.get(&s.id).copied().unwrap_or_default();
+                let mut extra = String::new();
+                if results > 0 {
+                    extra.push_str(&format!(" ✓{results}"));
+                }
+                if pending {
+                    extra.push_str(" 需审批");
+                }
                 ListItem::new(vec![
                     Line::from(s.id.clone()),
-                    Line::from(format!("  {} · {state}", s.agent)),
+                    Line::from(format!("  {} · {state}{extra}", s.agent)),
                 ])
             })
             .collect();

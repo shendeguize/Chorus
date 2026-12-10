@@ -655,7 +655,7 @@ mod wasm_impl {
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
-        send("{\"cmd\":\"list\"}", CTRL);
+        send("{\"cmd\":\"list\",\"health\":true}", CTRL);
     }
 
     /// 恢复中断会话（daemon `resume`）。
@@ -1031,7 +1031,7 @@ mod wasm_impl {
                 if value.get("resumed_from").is_some() {
                     unsafe { PENDING_SELECT = session.to_string() };
                 }
-                send("{\"cmd\":\"list\"}", CTRL);
+                send("{\"cmd\":\"list\",\"health\":true}", CTRL);
             }
             if value.get("ok").and_then(Value::as_bool) == Some(false) {
                 if let Some(error) = value.get("error").and_then(Value::as_str) {
@@ -1066,7 +1066,7 @@ mod wasm_impl {
         }
         if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
             unsafe { AUTHED = true };
-            send("{\"cmd\":\"list\"}", CTRL);
+            send("{\"cmd\":\"list\",\"health\":true}", CTRL);
         }
         if channel == CTRL {
             if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
@@ -1091,10 +1091,23 @@ mod wasm_impl {
                             "running"
                         };
                         let exit = row.get("exit_code").and_then(Value::as_i64);
-                        match (state, exit) {
+                        let mut text = match (state, exit) {
                             ("exit", Some(code)) => format!("{id}|{agent}|exit={code}"),
                             _ => format!("{id}|{agent}|{state}"),
+                        };
+                        if let Some(count) = row.get("results_count").and_then(Value::as_u64) {
+                            if count > 0 {
+                                text.push_str(&format!("| ✓{count}"));
+                            }
                         }
+                        if row
+                            .get("approval_pending")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                        {
+                            text.push_str("| 需审批");
+                        }
+                        text
                     })
                     .collect::<Vec<_>>()
                     .join("\n");

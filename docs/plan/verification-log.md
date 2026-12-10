@@ -2570,6 +2570,19 @@
   - `e2e-desktop` 全通过（含新增健康断言）
 - 结论：会话列表不再只有运行状态，能一眼看出「哪个会话已产出成果/等待审批」
 
+## V-2026-12-10-223 · 健康徽章铺到 Web/WASM/TUI
+
+- Web：会话列表请求带 `health:true`，行尾渲染 `✓N`（绿）与「需审批」（红）
+- WASM：`sessions_refresh` 请求健康信息，`SESSIONS_TEXT` 每行追加 `| ✓N` / `| 需审批`
+- TUI：`App.health` 映射 + 会话行显示 `✓N`，启动/定时刷新时更新
+- 验证（实测）：
+  - Web：`… · running ✓1`
+  - WASM：`s18f…|claude|running| ✓1`
+  - TUI 快照：`claude · running ✓2`
+  - E2E 断言：Web/WASM 会话列表含 `✓`；TUI 快照含 `✓[0-9]+`
+- 全量测试 139 通过、全量 CI 全绿
+- 结论：四端会话列表都能直接看出「谁已产出成果 / 谁在等审批」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

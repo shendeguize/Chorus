@@ -67,4 +67,8 @@ echo "$search_plain" | grep -q "搜索:cargotest" || { echo "搜索标题未显�
 echo "$search_plain" | grep -qE "（[0-9]+处）" || { echo "搜索命中行数未显示"; head -6 "$tmp/search.txt"; exit 1; }
 echo "$search_plain" | grep -qE "命中[0-9]+/[0-9]+" || { echo "n/N 跳转状态未显示"; tail -3 "$tmp/search.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转（--search）均验证通过"
+# 5) 会话健康徽章（会话行显示 ✓N）
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 >"$tmp/health.txt" 2>&1 || true
+tr -d ' ' <"$tmp/health.txt" | grep -qE "✓[0-9]+" || { echo "TUI 会话健康徽章缺失"; head -6 "$tmp/health.txt"; exit 1; }
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 均验证通过"

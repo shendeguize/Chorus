@@ -141,6 +141,12 @@ fn current_session_row(
         .ok_or_else(|| "没有可导出的会话".to_string())
 }
 
+fn refresh_health(client: &mut DaemonClient, app: &mut App) {
+    if let Ok(rows) = client.list_health() {
+        app.set_health(&rows);
+    }
+}
+
 fn audit_lines(
     client: &mut DaemonClient,
     source: Option<&str>,
@@ -495,6 +501,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
 
     let session_id = sessions[index].id.clone();
     let mut app = App::new(target, sessions, index);
+    refresh_health(&mut client, &mut app);
     let rx = subscribe_session(&mut client, &mut app, &session_id)?;
 
     if snapshot {
@@ -673,6 +680,7 @@ fn run_interactive(
                                     });
                                     if active_live {
                                         app.replace_sessions(sessions, &old_active);
+                                        refresh_health(client, app);
                                         app.status = "已重新连接 daemon".into();
                                     } else if sessions.iter().any(|session| {
                                         session.id == old_active && session.interrupted
@@ -682,6 +690,7 @@ fn run_interactive(
                                             Ok(new_id) => match client.list() {
                                                 Ok(list) => {
                                                     app.replace_sessions(list, &new_id);
+                                                    refresh_health(client, app);
                                                     app.status = format!(
                                                         "已重新连接，会话已恢复（{old_active} → {new_id}）"
                                                     );
@@ -698,9 +707,11 @@ fn run_interactive(
                                         .map(|session| session.id.clone())
                                     {
                                         app.replace_sessions(sessions, &first);
+                                        refresh_health(client, app);
                                         app.status = "已重新连接 daemon（切换可用会话）".into();
                                     } else {
                                         app.replace_sessions(sessions, &old_active);
+                                        refresh_health(client, app);
                                         app.status = "已重新连接 daemon（无可用会话）".into();
                                     }
                                 }

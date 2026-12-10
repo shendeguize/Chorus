@@ -35,6 +35,8 @@ web_script="(async () => {
   search.value = '测试通过';
   search.dispatchEvent(new Event('input'));
   await sleep(400);
+  const sessionsText = document.getElementById('sessions')?.textContent || '';
+  if (!sessionsText.includes('✓')) return 'FAIL session-badge:' + sessionsText.slice(0, 80);
   const marks = document.querySelectorAll('#output mark').length;
   const hits = document.getElementById('output-hits')?.textContent || '';
   if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
@@ -63,6 +65,8 @@ wasm_script="(async () => {
   search.value = '测试通过';
   search.dispatchEvent(new Event('input'));
   await sleep(400);
+  const sessionsText = window.s7_sessions_text ? window.s7_sessions_text() : '';
+  if (!sessionsText.includes('✓')) return 'FAIL session-badge:' + sessionsText.slice(0, 80);
   const marks = window.s7_terminal_hits ? window.s7_terminal_hits() : 0;
   const hits = document.getElementById('terminal-hits')?.textContent || '';
   if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
