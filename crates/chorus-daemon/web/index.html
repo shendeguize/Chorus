@@ -70,6 +70,12 @@
       <option value="vault">vault</option>
       <option value="plugin">plugin</option>
     </select>
+    <select id="audit-window">
+      <option value="">全部时间</option>
+      <option value="3600000">最近 1 小时</option>
+      <option value="86400000">最近 24 小时</option>
+      <option value="604800000">最近 7 天</option>
+    </select>
     <button id="audit-refresh">刷新审计</button>
   </div>
   <div id="audit-list" style="font-size:11px;color:#666"></div>
@@ -334,9 +340,17 @@ $("audit-export").onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
+window.auditWindowSinceMs = () => {
+  const ago = Number($("audit-window").value || 0);
+  return ago > 0 ? Date.now() - ago : 0;
+};
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
-  send(source ? {cmd: "audit", limit: 20, source} : {cmd: "audit", limit: 20});
+  const since = window.auditWindowSinceMs();
+  const request = {cmd: "audit", limit: 20};
+  if (source) request.source = source;
+  if (since) request.since_ms = since;
+  send(request);
 };
 $("policy-add").onclick = () => {
   const workspace = ($("policy-input").value || "").trim();
