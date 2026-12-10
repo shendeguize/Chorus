@@ -203,6 +203,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let sealed = client.vault_export(&to)?;
             outln!("{sealed}");
         }
+        "diagnostics" => {
+            let value = client.diagnostics()?;
+            let text = serde_json::to_string_pretty(&value)?;
+            if let Some(pos) = cmd_args.iter().position(|arg| arg == "--to") {
+                let path = cmd_args.get(pos + 1).ok_or("--to 需要文件路径")?;
+                std::fs::write(path, format!("{text}\n"))?;
+                outln!("diagnostics 已写入 {path}");
+            } else {
+                outln!("{text}");
+            }
+        }
         "doctor" => {
             let value = client.doctor()?;
             if json_out {
@@ -718,6 +729,7 @@ fn print_help() {
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \
          events <id>                  回放事件类型\n  \
          doctor                      运行时自检（目录/存储/审计/插件/保险库）\n  \
+         diagnostics [--to F]        诊断包（doctor/storage/sessions/audit 聚合）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \

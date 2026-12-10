@@ -444,6 +444,13 @@ impl DaemonClient {
         Ok(records)
     }
 
+    /// 诊断包（doctor/info/storage/sessions/audit 聚合）。
+    pub fn diagnostics(&mut self) -> std::io::Result<Value> {
+        let reply = self.call(json!({"cmd":"diagnostics"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply)
+    }
+
     /// 分页回放事件：返回本页记录与下一页起点（None 表示结束）。
     pub fn replay_page(
         &mut self,

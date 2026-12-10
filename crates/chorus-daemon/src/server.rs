@@ -23,6 +23,13 @@ fn server_info() -> &'static std::sync::Mutex<serde_json::Value> {
     SERVER_INFO.get_or_init(|| std::sync::Mutex::new(serde_json::json!({})))
 }
 
+fn server_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn update_server_info(key: &str, value: serde_json::Value) {
     if let Ok(mut info) = server_info().lock() {
         info[key] = value;
@@ -376,6 +383,184 @@ pub(crate) enum Outcome {
     },
 }
 /// 执行一条命令（socket 与 WebSocket 共用）。
+fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Secrets) -> Value {
+    let data_dir = manager.log().dir().to_path_buf();
+    let mut checks: Vec<Value> = Vec::new();
+    let mut push = |name: &str, status: &str, detail: String| {
+        checks.push(json!({"name": name, "status": status, "detail": detail}));
+    };
+
+    // 数据目录可写
+    let probe = data_dir.join(".doctor-write-test");
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            push("data_dir_writable", "ok", data_dir.display().to_string());
+        }
+        Err(err) => push("data_dir_writable", "fail", err.to_string()),
+    }
+
+    // 存储水位
+    match manager.storage_stats() {
+        Ok(stats) => {
+            let limit = std::env::var("CHORUS_STORAGE_MAX_BYTES")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            let detail = format!(
+                "sessions={} bytes={} live={} exited={}",
+                stats.sessions, stats.total_bytes, stats.live, stats.exited
+            );
+            if limit > 0 && stats.total_bytes > limit {
+                push("storage", "warn", format!("{detail} 超过上限 {limit}"));
+            } else {
+                push("storage", "ok", detail);
+            }
+        }
+        Err(err) => push("storage", "fail", err.to_string()),
+    }
+
+    // 审计上限配置
+    let audit_limit = std::env::var("CHORUS_AUDIT_MAX_BYTES")
+        .ok()
+        .map(|value| value.parse::<u64>())
+        .transpose();
+    match audit_limit {
+        Ok(value) => push(
+            "audit_limit",
+            "ok",
+            format!("{}", value.unwrap_or(chorus_core::audit::DEFAULT_MAX_BYTES)),
+        ),
+        Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
+    }
+
+    // 监听端点与 socket 权限
+    let info = server_info()
+        .lock()
+        .map(|info| info.clone())
+        .unwrap_or_else(|_| json!({}));
+    let endpoints: Vec<String> = ["socket", "tcp", "http", "ws"]
+        .iter()
+        .filter_map(|key| {
+            info.get(*key)
+                .and_then(Value::as_str)
+                .map(|value| format!("{key}={value}"))
+        })
+        .collect();
+    #[cfg(unix)]
+    let mut socket_mode_warn = false;
+    #[cfg(unix)]
+    if let Some(socket_path) = info.get("socket").and_then(Value::as_str) {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::metadata(socket_path) {
+            Ok(meta) => {
+                let mode = meta.permissions().mode() & 0o777;
+                if mode != 0o600 {
+                    socket_mode_warn = true;
+                }
+            }
+            Err(err) => push("server", "warn", format!("socket 不可访问: {err}")),
+        }
+    }
+    #[cfg(unix)]
+    if socket_mode_warn {
+        push(
+            "server",
+            "warn",
+            format!("监听端点: {}（socket 权限非 0600）", endpoints.join(" ")),
+        );
+    } else {
+        push(
+            "server",
+            if endpoints.is_empty() { "warn" } else { "ok" },
+            if endpoints.is_empty() {
+                "未记录监听端点".to_string()
+            } else {
+                format!("监听端点: {}", endpoints.join(" "))
+            },
+        );
+    }
+    #[cfg(not(unix))]
+    push(
+        "server",
+        if endpoints.is_empty() { "warn" } else { "ok" },
+        format!("监听端点: {}", endpoints.join(" ")),
+    );
+
+    // 会话日志健康：逐个回放，检测损坏帧（尾部残帧可容忍）
+    let log_ids = manager.log().session_ids();
+    let mut corrupt: Vec<String> = Vec::new();
+    let mut decoded = 0usize;
+    for id in log_ids.iter().take(200) {
+        match manager.log().replay(id, 0) {
+            Ok(_) => decoded += 1,
+            Err(_) => corrupt.push(id.clone()),
+        }
+    }
+    if corrupt.is_empty() {
+        push(
+            "session_logs",
+            "ok",
+            format!("logs={} decoded={decoded}", log_ids.len()),
+        );
+    } else {
+        push(
+            "session_logs",
+            "warn",
+            format!(
+                "logs={} decoded={decoded} corrupt={} ({})",
+                log_ids.len(),
+                corrupt.len(),
+                corrupt.join(",")
+            ),
+        );
+    }
+
+    // 插件：信任根数量与审计条目
+    let plugin_count = plugins.audit(usize::MAX).len();
+    let trust_roots = plugins.trust_roots();
+    push(
+        "plugins",
+        if plugin_count == 0 { "warn" } else { "ok" },
+        format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
+    );
+    push(
+        "plugin_trust",
+        if trust_roots == 0 { "warn" } else { "ok" },
+        if trust_roots == 0 {
+            "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
+        } else {
+            format!("trust_roots={trust_roots}")
+        },
+    );
+
+    // 保险库
+    match secrets.status() {
+        Ok((version, count)) => {
+            let conflicts = secrets.conflicts();
+            push(
+                "vault",
+                if conflicts > 0 { "warn" } else { "ok" },
+                format!(
+                    "version={version} count={count} conflicts={conflicts} epoch={}",
+                    secrets.key_epoch()
+                ),
+            );
+        }
+        Err(err) => push("vault", "fail", err.to_string()),
+    }
+
+    let failed = checks
+        .iter()
+        .any(|check| check.get("status").and_then(Value::as_str) == Some("fail"));
+    json!({
+        "ok": !failed,
+        "version": env!("CARGO_PKG_VERSION"),
+        "proto": chorus_proto::PROTO_MAJOR,
+        "checks": checks,
+    })
+}
+
 pub(crate) fn execute(
     request: &Value,
     manager: &SessionManager,
@@ -501,181 +686,59 @@ pub(crate) fn execute(
                 },
             })
         }
-        "doctor" => {
-            let data_dir = manager.log().dir().to_path_buf();
-            let mut checks: Vec<Value> = Vec::new();
-            let mut push = |name: &str, status: &str, detail: String| {
-                checks.push(json!({"name": name, "status": status, "detail": detail}));
+        "doctor" => Outcome::Reply(doctor_report(manager, plugins, secrets)),
+        "diagnostics" => {
+            // 诊断包：聚合 doctor/info/storage/sessions/audit，便于排障时一次性收集
+            let mut authed_flag = true;
+            let audit = match execute(
+                &json!({"cmd":"audit","limit":50,"unified":true}),
+                manager,
+                auth,
+                plugins,
+                secrets,
+                &mut authed_flag,
+                false,
+            ) {
+                Outcome::Reply(reply) => reply,
+                Outcome::Stream { reply, .. } => reply,
             };
-
-            // 数据目录可写
-            let probe = data_dir.join(".doctor-write-test");
-            match std::fs::write(&probe, b"ok") {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(&probe);
-                    push("data_dir_writable", "ok", data_dir.display().to_string());
-                }
-                Err(err) => push("data_dir_writable", "fail", err.to_string()),
-            }
-
-            // 存储水位
-            match manager.storage_stats() {
-                Ok(stats) => {
-                    let limit = std::env::var("CHORUS_STORAGE_MAX_BYTES")
-                        .ok()
-                        .and_then(|value| value.parse::<u64>().ok())
-                        .unwrap_or(0);
-                    let detail = format!(
-                        "sessions={} bytes={} live={} exited={}",
-                        stats.sessions, stats.total_bytes, stats.live, stats.exited
-                    );
-                    if limit > 0 && stats.total_bytes > limit {
-                        push("storage", "warn", format!("{detail} 超过上限 {limit}"));
-                    } else {
-                        push("storage", "ok", detail);
-                    }
-                }
-                Err(err) => push("storage", "fail", err.to_string()),
-            }
-
-            // 审计上限配置
-            let audit_limit = std::env::var("CHORUS_AUDIT_MAX_BYTES")
-                .ok()
-                .map(|value| value.parse::<u64>())
-                .transpose();
-            match audit_limit {
-                Ok(value) => push(
-                    "audit_limit",
-                    "ok",
-                    format!("{}", value.unwrap_or(chorus_core::audit::DEFAULT_MAX_BYTES)),
-                ),
-                Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
-            }
-
-            // 监听端点与 socket 权限
-            let info = server_info()
-                .lock()
-                .map(|info| info.clone())
-                .unwrap_or_else(|_| json!({}));
-            let endpoints: Vec<String> = ["socket", "tcp", "http", "ws"]
-                .iter()
-                .filter_map(|key| {
-                    info.get(*key)
-                        .and_then(Value::as_str)
-                        .map(|value| format!("{key}={value}"))
-                })
-                .collect();
-            #[cfg(unix)]
-            let mut socket_mode_warn = false;
-            #[cfg(unix)]
-            if let Some(socket_path) = info.get("socket").and_then(Value::as_str) {
-                use std::os::unix::fs::PermissionsExt;
-                match std::fs::metadata(socket_path) {
-                    Ok(meta) => {
-                        let mode = meta.permissions().mode() & 0o777;
-                        if mode != 0o600 {
-                            socket_mode_warn = true;
-                        }
-                    }
-                    Err(err) => push("server", "warn", format!("socket 不可访问: {err}")),
-                }
-            }
-            #[cfg(unix)]
-            if socket_mode_warn {
-                push(
-                    "server",
-                    "warn",
-                    format!("监听端点: {}（socket 权限非 0600）", endpoints.join(" ")),
-                );
-            } else {
-                push(
-                    "server",
-                    if endpoints.is_empty() { "warn" } else { "ok" },
-                    if endpoints.is_empty() {
-                        "未记录监听端点".to_string()
-                    } else {
-                        format!("监听端点: {}", endpoints.join(" "))
-                    },
-                );
-            }
-            #[cfg(not(unix))]
-            push(
-                "server",
-                if endpoints.is_empty() { "warn" } else { "ok" },
-                format!("监听端点: {}", endpoints.join(" ")),
-            );
-
-            // 会话日志健康：逐个回放，检测损坏帧（尾部残帧可容忍）
-            let log_ids = manager.log().session_ids();
-            let mut corrupt: Vec<String> = Vec::new();
-            let mut decoded = 0usize;
-            for id in log_ids.iter().take(200) {
-                match manager.log().replay(id, 0) {
-                    Ok(_) => decoded += 1,
-                    Err(_) => corrupt.push(id.clone()),
-                }
-            }
-            if corrupt.is_empty() {
-                push(
-                    "session_logs",
-                    "ok",
-                    format!("logs={} decoded={decoded}", log_ids.len()),
-                );
-            } else {
-                push(
-                    "session_logs",
-                    "warn",
-                    format!(
-                        "logs={} decoded={decoded} corrupt={} ({})",
-                        log_ids.len(),
-                        corrupt.len(),
-                        corrupt.join(",")
-                    ),
-                );
-            }
-
-            // 插件：信任根数量与审计条目
-            let plugin_count = plugins.audit(usize::MAX).len();
-            let trust_roots = plugins.trust_roots();
-            push(
-                "plugins",
-                if plugin_count == 0 { "warn" } else { "ok" },
-                format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
-            );
-            push(
-                "plugin_trust",
-                if trust_roots == 0 { "warn" } else { "ok" },
-                if trust_roots == 0 {
-                    "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
-                } else {
-                    format!("trust_roots={trust_roots}")
-                },
-            );
-
-            // 保险库
-            match secrets.status() {
-                Ok((version, count)) => {
-                    let conflicts = secrets.conflicts();
-                    push(
-                        "vault",
-                        if conflicts > 0 { "warn" } else { "ok" },
-                        format!(
-                            "version={version} count={count} conflicts={conflicts} epoch={}",
-                            secrets.key_epoch()
-                        ),
-                    );
-                }
-                Err(err) => push("vault", "fail", err.to_string()),
-            }
-
-            let failed = checks
-                .iter()
-                .any(|check| check.get("status").and_then(Value::as_str) == Some("fail"));
+            let storage = match execute(
+                &json!({"cmd":"storage"}),
+                manager,
+                auth,
+                plugins,
+                secrets,
+                &mut authed_flag,
+                false,
+            ) {
+                Outcome::Reply(reply) => reply,
+                Outcome::Stream { reply, .. } => reply,
+            };
             Outcome::Reply(json!({
-                "ok": !failed,
+                "ok": true,
+                "generated_ms": server_now_ms(),
                 "version": env!("CARGO_PKG_VERSION"),
                 "proto": chorus_proto::PROTO_MAJOR,
-                "checks": checks,
+                "endpoints": server_info()
+                    .lock()
+                    .map(|info| info.clone())
+                    .unwrap_or_else(|_| json!({})),
+                "doctor": doctor_report(manager, plugins, secrets),
+                "storage": storage,
+                "sessions": manager
+                    .list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|s| json!({
+                        "id": s.id,
+                        "agent": s.agent,
+                        "workspace": s.workspace,
+                        "pid": s.pid,
+                        "exit_code": s.exit_code,
+                        "interrupted": s.interrupted,
+                    }))
+                    .collect::<Vec<_>>(),
+                "audit": audit,
             }))
         }
         "storage" => {

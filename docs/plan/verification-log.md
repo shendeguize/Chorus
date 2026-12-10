@@ -1599,6 +1599,18 @@
   ```
 - 结论：需要完整事件（含输出内容）时不再受行长度限制，可安全用于诊断/归档
 
+## V-2026-12-10-149 · 诊断包 diagnostics
+
+- daemon 新命令 `diagnostics`：一次返回 `version/proto/generated_ms/endpoints/
+  doctor/storage/sessions/audit(统一,最近50条)`；doctor 逻辑抽成 `doctor_report()` 复用
+- client `diagnostics()`；CLI `diagnostics [--to <file>]`（写文件或打印）
+- 验证（扩展 `e2e-doctor`）：诊断包键齐全、socket 路径一致、doctor 含 `session_logs`、
+  audit.entries 为数组
+  ```
+  diagnostics-ok: keys=[...], checks=8, audit=0
+  ```
+- 结论：排障时一条命令即可收集完整上下文（不包含保险库明文等敏感值）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

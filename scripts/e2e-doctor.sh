@@ -69,6 +69,23 @@ perm_out=$(cli doctor)
 printf '%s\n' "$perm_out" | grep -q "\[warn\] server" || { echo "socket 权限非 0600 应 warn: $perm_out"; exit 1; }
 chmod 600 "$tmp/d.sock"
 
+# 诊断包：聚合 doctor/info/storage/sessions/audit，写入文件
+cli diagnostics --to "$tmp/diag.json" >/dev/null
+python3 - "$tmp/diag.json" "$tmp/d.sock" <<'PY'
+import json, sys
+
+path, socket_path = sys.argv[1], sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+for key in ["doctor", "storage", "sessions", "audit", "endpoints", "version", "proto", "generated_ms"]:
+    assert key in data, f"诊断包缺少 {key}"
+assert data["endpoints"]["socket"] == socket_path, "诊断包 socket 路径不一致"
+assert isinstance(data["doctor"]["checks"], list) and data["doctor"]["checks"], "诊断包缺少 doctor 检查项"
+assert any(c["name"] == "session_logs" for c in data["doctor"]["checks"]), "诊断包缺少 session_logs"
+assert isinstance(data["audit"].get("entries"), list), "诊断包缺少审计条目"
+assert data["version"] and data["proto"] >= 1, "诊断包版本信息异常"
+print(f"diagnostics-ok: keys={sorted(data.keys())}, checks={len(data['doctor']['checks'])}, audit={len(data['audit']['entries'])}")
+PY
+
 # 会话日志健康：损坏帧应告警，移除后恢复 ok
 printf '%s\n' "$out" | grep -q "\[ok\] session_logs" || { echo "缺少 session_logs ok 检查: $out"; exit 1; }
 printf 'garbage-not-a-frame' > "$tmp/data/s0000000000000000a.log"
@@ -112,4 +129,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、诊断包完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
