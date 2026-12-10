@@ -1386,6 +1386,16 @@
 - 验证：`cargo test -p chorus-core default_limits` → 通过（~4s，留有 2.5x 余量，兼顾 CI 负载）
 - 结论：以后若审批/日志路径再引入逐块重开销，测试会直接以耗时失败暴露，而不是绕成压缩问题
 
+## V-2026-12-10-130 · 端到端性能基线（latency E2E）
+
+- 新 `./scripts/e2e-latency.sh`：对真实 daemon 测三项指标并设阈值
+  1. 命令 RTT（含 CLI 进程启动）：10 次平均 **< 300ms**（实测 ~26–38ms）
+  2. 输入→回显延迟：`send` 到 snapshot 可见回显 **< 3000ms**（实测 ~22–29ms）
+  3. 5MB 输出读取+退出压缩：`truncated=true` 出现 **< 20000ms**（实测 ~3.4–3.7s）
+- 输出示例：`e2e-latency OK: rtt_avg=38ms echo=22ms 5MB+compact=3561ms session_bytes=1483380`
+- 连跑 3 次稳定
+- 结论：除了单测级吞吐门禁（V-129），端到端链路也有可执行的性能基线
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

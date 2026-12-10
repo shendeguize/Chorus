@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# 端到端性能基线：命令 RTT、输入→回显延迟、5MB 输出读取+压缩耗时。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+cd "$(dirname "$0")/.."
+
+cargo build --quiet -p chorus-daemon -p chorus-cli
+CLI=./target/debug/chorus-cli
+
+tmp="$(mktemp -d /tmp/chorus-e2e-latency.XXXXXX)"
+cleanup() { { kill "${daemon_pid:-0}"; wait "${daemon_pid:-0}"; } 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 60); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
+
+cli() { $CLI --socket "$tmp/d.sock" "$@"; }
+now_ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+
+# 1) 命令 RTT（含 CLI 进程启动）
+start=$(now_ms)
+for _ in $(seq 1 10); do cli info >/dev/null; done
+end=$(now_ms)
+rtt_avg=$(( (end - start) / 10 ))
+[ "$rtt_avg" -lt 300 ] || { echo "命令平均 RTT 过高: ${rtt_avg}ms (阈值 300ms)"; exit 1; }
+
+# 2) 输入 → 回显延迟
+session=$(cli create --program sh --arg -c \
+  --arg "printf 'ready\n'; while read line; do printf 'echo:%s\n' \"\$line\"; done" \
+  --agent latency --workspace /tmp)
+[ -n "$session" ] || { echo "创建会话失败"; exit 1; }
+sleep 0.5
+start=$(now_ms)
+cli send "$session" $'ping-latency\n' >/dev/null
+seen=0
+for _ in $(seq 1 200); do
+  snapshot=$(cli snapshot "$session" 2>/dev/null || true)
+  if printf '%s' "$snapshot" | grep -q "echo:ping-latency"; then seen=1; break; fi
+  sleep 0.02
+done
+end=$(now_ms)
+echo_latency=$(( end - start ))
+[ "$seen" = 1 ] || { echo "未收到回显"; exit 1; }
+[ "$echo_latency" -lt 3000 ] || { echo "输入→回显延迟过高: ${echo_latency}ms (阈值 3000ms)"; exit 1; }
+
+# 3) 5MB 输出：读取 + 退出压缩耗时
+start=$(now_ms)
+bulk=$(cli create --program sh --arg -c --arg "yes bulk-marker | head -c 5000000" --agent bulk --workspace /tmp)
+[ -n "$bulk" ] || { echo "创建 bulk 会话失败"; exit 1; }
+truncated=0
+for _ in $(seq 1 400); do
+  state=$(cli snapshot "$bulk" 2>/dev/null || true)
+  if printf '%s' "$state" | grep -q '"truncated": true'; then truncated=1; break; fi
+  sleep 0.05
+done
+end=$(now_ms)
+bulk_ms=$(( end - start ))
+[ "$truncated" = 1 ] || { echo "5MB 会话未在时限内完成压缩"; exit 1; }
+[ "$bulk_ms" -lt 20000 ] || { echo "5MB 读取+压缩耗时过高: ${bulk_ms}ms (阈值 20000ms)"; exit 1; }
+
+size=$(cli storage | sed -n 's/^session_bytes=//p')
+echo "e2e-latency OK: rtt_avg=${rtt_avg}ms echo=${echo_latency}ms 5MB+compact=${bulk_ms}ms session_bytes=${size}"
