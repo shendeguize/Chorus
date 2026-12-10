@@ -1452,6 +1452,16 @@
     （趋势 rtt 28→35、echo 24→18、stream 11→22、bulk 1806→2612）
 - 结论：CI 可选用严格性能门禁且不会被毫秒级抖动误杀
 
+## V-2026-12-10-136 · doctor 检查监听端点与 socket 权限
+
+- daemon 记录实际监听信息（`socket/tcp/http/ws` + `data_dir`，随绑定逐个更新到进程内注册表）
+- doctor 新增 `server` 检查：列出监听端点；Unix socket 权限非 `0600` 时 **warn**（本地可信边界）
+- 验证（扩展 `e2e-doctor`）：
+  - `[ok] server: 监听端点: socket=/tmp/…/d.sock`
+  - `chmod 644` socket → `[warn] server …（socket 权限非 0600）`
+  - 全部断言通过：`e2e-doctor OK: … socket 权限 warn …`
+- 结论：部署后可确认「监听在哪、本地 socket 是否仍只允许属主读写」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

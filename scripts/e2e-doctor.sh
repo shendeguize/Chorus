@@ -55,6 +55,14 @@ warn=$($CLI --socket "$tmp/d2.sock" doctor)
 printf '%s\n' "$warn" | grep -q "\[warn\] audit_limit" || { echo "非法审计上限应 warn: $warn"; exit 1; }
 kill "$daemon2" 2>/dev/null || true
 
+# 监听端点与 socket 权限
+printf '%s\n' "$out" | grep -q "\[ok\] server" || { echo "缺少 server 检查: $out"; exit 1; }
+printf '%s\n' "$out" | grep -q "$tmp/d.sock" || { echo "server 检查未包含 socket 路径: $out"; exit 1; }
+chmod 644 "$tmp/d.sock"
+perm_out=$(cli doctor)
+printf '%s\n' "$perm_out" | grep -q "\[warn\] server" || { echo "socket 权限非 0600 应 warn: $perm_out"; exit 1; }
+chmod 600 "$tmp/d.sock"
+
 # 信任根检查项
 printf '%s\n' "$out" | grep -q "plugin_trust" || { echo "缺少 plugin_trust 检查: $out"; exit 1; }
 
@@ -85,4 +93,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、TUI/Web 可展示自检、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、TUI/Web 可展示自检、IPC 延迟 ${rtt}ms"

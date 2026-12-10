@@ -15,6 +15,20 @@ use crate::auth::Auth;
 use crate::plugins::PluginManager;
 use crate::secrets::Secrets;
 
+/// 监听端点信息（供 doctor 展示/校验）；随监听器逐个绑定更新。
+static SERVER_INFO: std::sync::OnceLock<std::sync::Mutex<serde_json::Value>> =
+    std::sync::OnceLock::new();
+
+fn server_info() -> &'static std::sync::Mutex<serde_json::Value> {
+    SERVER_INFO.get_or_init(|| std::sync::Mutex::new(serde_json::json!({})))
+}
+
+fn update_server_info(key: &str, value: serde_json::Value) {
+    if let Ok(mut info) = server_info().lock() {
+        info[key] = value;
+    }
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut socket: Option<PathBuf> = None;
     let mut tcp: Option<String> = None;
@@ -48,6 +62,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if socket.is_none() && tcp.is_none() && http.is_none() && ws.is_none() {
         return Err("至少需要 --socket / --tcp / --http / --ws 之一".into());
+    }
+    update_server_info(
+        "data_dir",
+        serde_json::json!(data_dir.display().to_string()),
+    );
+    if let Some(path) = &socket {
+        update_server_info("socket", serde_json::json!(path.display().to_string()));
+    }
+    if let Some(addr) = &tcp {
+        update_server_info("tcp", serde_json::json!(addr));
+    }
+    if let Some(addr) = &http {
+        update_server_info("http", serde_json::json!(addr));
+    }
+    if let Some(addr) = &ws {
+        update_server_info("ws", serde_json::json!(addr));
     }
 
     let manager = Arc::new(SessionManager::new(&data_dir)?);
@@ -206,6 +236,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         // 启动行用容错写：父进程若不再读 stdout，不能让 daemon 因 EPIPE 退出
         let mut stdout = std::io::stdout();
         let _ = writeln!(stdout, "READY {local}");
+        update_server_info("tcp", serde_json::json!(local.to_string()));
         let code = auth.new_pairing_code()?;
         let _ = writeln!(stdout, "PAIRING {code}");
         let _ = writeln!(
@@ -244,6 +275,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let listener = TcpListener::bind(&addr)?;
         let local = listener.local_addr()?;
         ws_url = format!("ws://{local}");
+        update_server_info("ws", serde_json::json!(ws_url.clone()));
         let mut stdout = std::io::stdout();
         let _ = writeln!(stdout, "READY {ws_url}");
         let _ = stdout.flush();
@@ -274,6 +306,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let local = listener.local_addr()?;
         let mut stdout = std::io::stdout();
         let _ = writeln!(stdout, "READY http://{local}/");
+        update_server_info("http", serde_json::json!(format!("http://{local}/")));
         let _ = stdout.flush();
         let ws_url = ws_url.clone();
         let secrets_http = Arc::clone(&secrets);
@@ -518,6 +551,59 @@ pub(crate) fn execute(
                 ),
                 Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
             }
+
+            // 监听端点与 socket 权限
+            let info = server_info()
+                .lock()
+                .map(|info| info.clone())
+                .unwrap_or_else(|_| json!({}));
+            let endpoints: Vec<String> = ["socket", "tcp", "http", "ws"]
+                .iter()
+                .filter_map(|key| {
+                    info.get(*key)
+                        .and_then(Value::as_str)
+                        .map(|value| format!("{key}={value}"))
+                })
+                .collect();
+            #[cfg(unix)]
+            let mut socket_mode_warn = false;
+            #[cfg(unix)]
+            if let Some(socket_path) = info.get("socket").and_then(Value::as_str) {
+                use std::os::unix::fs::PermissionsExt;
+                match std::fs::metadata(socket_path) {
+                    Ok(meta) => {
+                        let mode = meta.permissions().mode() & 0o777;
+                        if mode != 0o600 {
+                            socket_mode_warn = true;
+                        }
+                    }
+                    Err(err) => push("server", "warn", format!("socket 不可访问: {err}")),
+                }
+            }
+            #[cfg(unix)]
+            if socket_mode_warn {
+                push(
+                    "server",
+                    "warn",
+                    format!("监听端点: {}（socket 权限非 0600）", endpoints.join(" ")),
+                );
+            } else {
+                push(
+                    "server",
+                    if endpoints.is_empty() { "warn" } else { "ok" },
+                    if endpoints.is_empty() {
+                        "未记录监听端点".to_string()
+                    } else {
+                        format!("监听端点: {}", endpoints.join(" "))
+                    },
+                );
+            }
+            #[cfg(not(unix))]
+            push(
+                "server",
+                if endpoints.is_empty() { "warn" } else { "ok" },
+                format!("监听端点: {}", endpoints.join(" ")),
+            );
 
             // 插件：信任根数量与审计条目
             let plugin_count = plugins.audit(usize::MAX).len();
