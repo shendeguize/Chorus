@@ -29,7 +29,15 @@
   <div class="row"><input id="token" placeholder="pairing token" style="flex:1"></div>
   <div class="row"><button id="connect">连接</button><button id="refresh">刷新</button></div>
   <div class="row"><button id="demo">新建演示会话</button></div>
-  <div class="row"><input id="session-filter" placeholder="过滤会话（id / agent / 状态）" style="width:100%"></div>
+  <div class="row">
+    <input id="session-filter" placeholder="过滤会话（id / agent / 状态）" style="flex:1">
+    <select id="session-status">
+      <option value="">全部状态</option>
+      <option value="running">running</option>
+      <option value="interrupted">interrupted</option>
+      <option value="exit">exit</option>
+    </select>
+  </div>
   <div id="sessions"></div>
   <h4 style="margin:14px 0 6px">插件</h4>
   <div id="plugins" style="font-size:13px;color:#444"></div>
@@ -119,13 +127,15 @@ function drawSessions(rows) {
   sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
   const filter = ($("session-filter")?.value || "").trim().toLowerCase();
-  const visible = filter
-    ? rows.filter((s) => {
-        const state = s.interrupted ? "interrupted"
-          : (s.exit_code === null || s.exit_code === undefined ? "running" : "exit=" + s.exit_code);
-        return ((s.id || "") + " " + (s.agent || "") + " " + state).toLowerCase().includes(filter);
-      })
-    : rows;
+  const status = $("session-status")?.value || "";
+  const stateOf = (s) => s.interrupted ? "interrupted"
+    : (s.exit_code === null || s.exit_code === undefined ? "running" : "exit");
+  const visible = rows.filter((s) => {
+    const state = stateOf(s);
+    if (status && state !== status) return false;
+    if (!filter) return true;
+    return ((s.id || "") + " " + (s.agent || "") + " " + state).toLowerCase().includes(filter);
+  });
   visible.forEach((s) => {
     const div = document.createElement("div");
     div.className = "session";
@@ -407,6 +417,7 @@ window.auditWindowSinceMs = () => {
 $("doctor-refresh").onclick = () => send({cmd: "doctor"});
 $("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("session-filter").oninput = () => drawSessions(sessionsCache);
+$("session-status").onchange = () => drawSessions(sessionsCache);
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   const since = window.auditWindowSinceMs();

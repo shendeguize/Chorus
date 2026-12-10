@@ -135,6 +135,20 @@ web_filter_script="(async () => {
   input.value = '';
   input.dispatchEvent(new Event('input'));
   if (!(await wait(() => visible().length >= 2))) return 'FAIL filter-clear; ' + visible().length;
+  // 状态快捷筛选：exit 只显示已退出，running 只显示运行中
+  const status = document.getElementById('session-status');
+  status.value = 'exit';
+  status.dispatchEvent(new Event('change'));
+  if (!(await wait(() => visible().length === 1 && visible()[0].includes('exit=0')))) {
+    return 'FAIL status-exit; ' + JSON.stringify(visible());
+  }
+  status.value = 'running';
+  status.dispatchEvent(new Event('change'));
+  if (!(await wait(() => visible().length >= 1 && visible().every((text) => text.includes('running'))))) {
+    return 'FAIL status-running; ' + JSON.stringify(visible());
+  }
+  status.value = '';
+  status.dispatchEvent(new Event('change'));
   return 'step-web-filter';
 })()"
 node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_filter_script" \
@@ -163,6 +177,17 @@ wasm_filter_script="(async () => {
   if (!(await wait(() => visible().length > 0 && visible().every((text) => text.includes('filter-target'))))) {
     return 'FAIL filter-apply; ' + JSON.stringify(visible());
   }
+  // 状态快捷筛选
+  const status = document.getElementById('session-status');
+  status.value = 'running';
+  window.s7_apply_session_filter();
+  if (!(await wait(() => visible().length >= 1 && visible().every((text) => text.includes('running'))))) {
+    return 'FAIL status-running; ' + JSON.stringify(visible());
+  }
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  status.value = '';
+  window.s7_apply_session_filter();
   return 'step-wasm-filter';
 })()"
 node scripts/cdp-drive.mjs script \
@@ -172,4 +197,4 @@ node scripts/cdp-drive.mjs script \
   || { echo "WASM 会话过滤失败"; tail -8 "$tmp/wasm-filter.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/wasm-filter.out" | tail -1
 
-echo "e2e-cross-shell-sessions OK: running=$running exit=$exited 状态一致，Web/WASM 可过滤会话"
+echo "e2e-cross-shell-sessions OK: running=$running exit=$exited 状态一致，Web/WASM 支持文本+状态过滤"

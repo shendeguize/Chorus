@@ -1712,6 +1712,19 @@
 - 修正：过滤键位最初放在 `q/Esc` 之后导致 Esc 不可达（编译器 unreachable 警告），已前移到普通快捷键之前
 - 结论：三壳（TUI/Web/WASM）都支持会话过滤，CLI 用 grep 等价
 
+## V-2026-12-10-157 · Web/WASM 状态快捷筛选
+
+- 会话区新增状态下拉（全部 / running / interrupted / exit），与文本过滤**叠加生效**
+- Web：状态由 `interrupted` / `exit_code` 推导；WASM：行上记录 `dataset.state` 后统一过滤
+- 验证（扩展 `e2e-cross-shell-sessions`）：
+  - Web：选 `exit` 只剩已退出行（`exit=0`）；选 `running` 只剩运行行；清空恢复
+  - WASM：`running` 筛选中只剩运行行
+  ```
+  CDP-PASS script result="step-web-filter"
+  CDP-PASS script result="step-wasm-filter"
+  ```
+- 结论：多会话排障时可按状态一键缩小范围（Live/已退出/待恢复）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

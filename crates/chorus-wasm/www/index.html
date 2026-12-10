@@ -10,7 +10,15 @@
   <input id="input" placeholder="发送到会话"><button id="send">发送</button>
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
-<div class="row"><input id="session-filter" placeholder="过滤会话（id / agent / 状态）"></div>
+<div class="row">
+  <input id="session-filter" placeholder="过滤会话（id / agent / 状态）">
+  <select id="session-status">
+    <option value="">全部状态</option>
+    <option value="running">running</option>
+    <option value="interrupted">interrupted</option>
+    <option value="exit">exit</option>
+  </select>
+</div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
@@ -106,9 +114,12 @@ function openChannel(channel) {
 
 function applySessionFilter() {
   const filter = (document.getElementById("session-filter")?.value || "").trim().toLowerCase();
+  const status = document.getElementById("session-status")?.value || "";
   const rows = document.querySelectorAll("#session-list > div");
   rows.forEach((row) => {
-    row.style.display = !filter || (row.dataset.filter || "").includes(filter) ? "" : "none";
+    const matchesText = !filter || (row.dataset.filter || "").includes(filter);
+    const matchesStatus = !status || (row.dataset.state || "") === status;
+    row.style.display = matchesText && matchesStatus ? "" : "none";
   });
 }
 
@@ -623,6 +634,7 @@ setInterval(() => {
         const [id, agent, state] = line.split("|");
         const row = document.createElement("div");
         row.dataset.filter = `${id} ${agent} ${state}`.toLowerCase();
+        row.dataset.state = state.startsWith("exit") ? "exit" : state;
         row.textContent = `${id} · ${agent} · ${state} `;
         if (state === "interrupted") {
           const button = document.createElement("button");
@@ -643,6 +655,8 @@ setInterval(() => {
   const sessionFilter = document.getElementById("session-filter");
   if (sessionFilter) {
     sessionFilter.oninput = () => applySessionFilter();
+    const sessionStatus = document.getElementById("session-status");
+    if (sessionStatus) sessionStatus.onchange = () => applySessionFilter();
     applySessionFilter();
   }
   if (sealed && sealedBox.value !== sealed) sealedBox.value = sealed;
