@@ -73,9 +73,9 @@ sleep 0.8
 start=$(now_ms)
 cli send "$stream_session" $'probe-stream\n' >/dev/null
 stream_seen=0
-for _ in $(seq 1 200); do
+for _ in $(seq 1 400); do
   if grep -q "stream:probe-stream" "$tmp/tail.txt" 2>/dev/null; then stream_seen=1; break; fi
-  sleep 0.01
+  sleep 0.002
 done
 end=$(now_ms)
 stream_latency=$(( end - start ))

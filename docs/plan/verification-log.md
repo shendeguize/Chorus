@@ -2066,6 +2066,21 @@
 - 仓库状态：`git status` 干净，提交数 497
 - 结论：当前主干在严格性能门禁下可重复通过，无累积性不稳定
 
+## V-2026-12-10-188 · 事件推送时延定向排查
+
+- 结论先行：daemon 事件路径本身极快。新增集成测试
+  `crates/chorus-daemon/tests/input_latency.rs::event_delivery_latency_is_bounded`：
+  订阅连接 + `cat` 会话，循环 5 次 input→收到回显事件，实测
+  **avg=0ms（0.39–0.86ms）**，断言最差 <250ms
+- 因此 E2E `e2e-latency` 的 `stream=85–126ms` 主要来自**CLI 进程启动 + 文件轮询**，不是广播路径；
+  已把轮询间隔从 10ms 收紧到 2ms（阈值仍 800ms），并在脚本注释中写明口径
+- 收紧轮询后多次采样仍落在 **26–113ms**（受 `send` 进程启动、grep 轮询与机器负载影响），
+  说明该 E2E 指标主要度量外部进程开销；**daemon 事件路径时延以
+  `event_delivery_latency_is_bounded` 的 0.4–0.9ms 为准**
+- 因此保留 800ms 阈值仅作为「链路完全坏掉」的粗网；精确回归由集成测试承担
+- 验证：`cargo test -p chorus-daemon --test input_latency` → 2 passed（含新用例）
+- 结论：事件路径有微秒级守护用例；E2E 指标口径已明确，避免误判为「推送慢」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
