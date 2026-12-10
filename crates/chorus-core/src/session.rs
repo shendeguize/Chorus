@@ -166,6 +166,7 @@ impl SessionManager {
         };
         manager.load_approval_policy()?;
         manager.recover_interrupted()?;
+        manager.cleanup_stale_resume_mappings();
         Ok(manager)
     }
 
@@ -273,6 +274,71 @@ impl SessionManager {
         // 记录映射，供重复 resume 幂等返回
         let _ = std::fs::write(mapping_path, format!("{new_id}\n"));
         Ok(new_id)
+    }
+
+    /// 删除指向某会话的 `<old>.resumed` 映射（会话退出/终止后调用）。
+    fn cleanup_resume_mappings(log_dir: &std::path::Path, target: &str) {
+        let Ok(entries) = std::fs::read_dir(log_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("resumed") {
+                continue;
+            }
+            if let Ok(raw) = std::fs::read_to_string(&path) {
+                if raw.trim() == target {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+
+    /// 启动时清理无效映射：目标会话不存在或已正常退出。
+    fn cleanup_stale_resume_mappings(&self) {
+        let log_dir = self.log.dir();
+        let Ok(entries) = std::fs::read_dir(log_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("resumed") {
+                continue;
+            }
+            let Ok(raw) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let target = raw.trim().to_string();
+            if target.is_empty() {
+                let _ = std::fs::remove_file(&path);
+                continue;
+            }
+            let live = self
+                .get(&target)
+                .map(|session| session.id == target)
+                .unwrap_or(false);
+            let interrupted = self
+                .interrupted
+                .lock()
+                .map(|map| map.contains_key(&target))
+                .unwrap_or(false);
+            if !live && !interrupted {
+                // 目标已正常退出或日志不存在：映射失效
+                let exited = self
+                    .log
+                    .replay(&target, 0)
+                    .map(|records| {
+                        records.is_empty()
+                            || records
+                                .iter()
+                                .any(|r| matches!(r.event, Event::SessionExited { .. }))
+                    })
+                    .unwrap_or(true);
+                if exited {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
     }
 
     /// 事件日志句柄。
@@ -463,6 +529,7 @@ impl SessionManager {
         let monitor_log = Arc::clone(&self.log);
         let monitor_compact_at = self.compact_at_bytes;
         let monitor_keep_bytes = self.keep_bytes;
+        let monitor_log_dir = self.log.dir().to_path_buf();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(30));
@@ -504,6 +571,7 @@ impl SessionManager {
                         *slot = Some(code);
                     }
                     monitor_session.exit_cv.notify_all();
+                    Self::cleanup_resume_mappings(&monitor_log_dir, &monitor_session.id);
                     return;
                 }
             }

@@ -596,3 +596,40 @@ fn approval_policy_auto_approves_and_persists() {
     assert_eq!(manager.approval_policy_history().len(), 2);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn resume_mapping_is_cleaned_when_resumed_session_exits() {
+    let dir = tmp_dir("resume-cleanup");
+    let old_id = {
+        let manager = SessionManager::new(&dir).expect("manager");
+        let id = manager
+            .create(PtySpawn::new("sh", ["-c", "sleep 30"]), "shell", "/tmp")
+            .expect("create");
+        std::mem::forget(manager);
+        id
+    };
+    let manager = SessionManager::new(&dir).expect("manager2");
+    let new_id = manager.resume(&old_id).expect("resume");
+    let mapping = dir.join(format!("{old_id}.resumed"));
+    assert!(mapping.exists(), "resume 后应有映射文件");
+
+    manager.terminate(&new_id).expect("terminate");
+    manager
+        .wait_exit(&new_id, std::time::Duration::from_secs(10))
+        .expect("wait exit");
+    let mut removed = false;
+    for _ in 0..50 {
+        if !mapping.exists() {
+            removed = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(removed, "恢复会话退出后映射应被清理");
+
+    // 启动时应清理失效映射（目标不存在）
+    std::fs::write(dir.join("bogus.resumed"), "s-does-not-exist\n").expect("write mapping");
+    let _manager = SessionManager::new(&dir).expect("manager3");
+    assert!(!dir.join("bogus.resumed").exists(), "启动时应清理失效映射");
+    std::fs::remove_dir_all(dir).ok();
+}
