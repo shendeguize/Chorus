@@ -92,6 +92,15 @@ struct RunOptions {
     audit_panel: bool,
 }
 
+fn audit_lines(client: &mut DaemonClient, source: Option<&str>) -> Vec<String> {
+    client
+        .audit_unified_filtered(50, source)
+        .unwrap_or_default()
+        .iter()
+        .map(format_audit_entry)
+        .collect()
+}
+
 fn plugin_rows(list: Vec<serde_json::Value>) -> Vec<PluginRow> {
     list.into_iter()
         .map(|entry| PluginRow {
@@ -216,12 +225,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     app.open_sync(sync_status_text(&status), peer_lines(&peers));
                 }
                 if audit_panel {
-                    let lines = client
-                        .audit_unified(50)
-                        .unwrap_or_default()
-                        .iter()
-                        .map(format_audit_entry)
-                        .collect();
+                    let lines = audit_lines(&mut client, None);
                     app.open_audit(lines);
                 }
                 if policy_panel {
@@ -276,12 +280,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             app.open_sync(sync_status_text(&status), peer_lines(&peers));
         }
         if audit_panel {
-            let lines = client
-                .audit_unified(50)
-                .unwrap_or_default()
-                .iter()
-                .map(format_audit_entry)
-                .collect();
+            let lines = audit_lines(&mut client, None);
             app.open_audit(lines);
         }
         if policy_panel {
@@ -563,24 +562,25 @@ fn run_interactive(
                         if app.audit_panel.is_some() {
                             app.close_audit();
                         } else {
-                            let lines = client
-                                .audit_unified(50)
-                                .unwrap_or_default()
-                                .iter()
-                                .map(format_audit_entry)
-                                .collect();
+                            let lines = audit_lines(client, None);
                             app.open_audit(lines);
                         }
                     }
                     KeyCode::Char('r') if app.audit_panel.is_some() => {
-                        let lines = client
-                            .audit_unified(50)
-                            .unwrap_or_default()
-                            .iter()
-                            .map(format_audit_entry)
-                            .collect();
+                        let source = app
+                            .audit_panel
+                            .as_ref()
+                            .and_then(|panel| panel.source.clone());
+                        let lines = audit_lines(client, source.as_deref());
                         app.update_audit(lines);
                         app.status = "审计已刷新".into();
+                    }
+                    KeyCode::Char('f') if app.audit_panel.is_some() => {
+                        let source = app.cycle_audit_source();
+                        let lines = audit_lines(client, source.as_deref());
+                        app.update_audit(lines);
+                        app.status =
+                            format!("审计来源: {}", source.unwrap_or_else(|| "全部".into()));
                     }
                     KeyCode::Char('o') => {
                         if app.policy_panel.is_some() {

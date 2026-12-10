@@ -80,6 +80,8 @@ pub struct AuditPanel {
     pub lines: Vec<String>,
     /// 提示信息。
     pub message: String,
+    /// 当前来源过滤（None 表示全部）。
+    pub source: Option<String>,
 }
 
 /// 插件面板状态。
@@ -428,15 +430,40 @@ impl App {
     pub fn open_audit(&mut self, lines: Vec<String>) {
         self.audit_panel = Some(AuditPanel {
             lines,
-            message: "r 刷新 · Esc 关闭".to_string(),
+            message: Self::audit_message(None),
+            source: None,
         });
+    }
+
+    fn audit_message(source: Option<&str>) -> String {
+        format!(
+            "来源: {} · f 切换来源 · r 刷新 · Esc 关闭",
+            source.unwrap_or("全部")
+        )
     }
 
     /// 更新审计面板内容。
     pub fn update_audit(&mut self, lines: Vec<String>) {
         if let Some(panel) = &mut self.audit_panel {
             panel.lines = lines;
+            panel.message = Self::audit_message(panel.source.as_deref());
         }
+    }
+
+    /// 切换来源过滤（None → policy → vault → plugin → None），返回新来源。
+    pub fn cycle_audit_source(&mut self) -> Option<String> {
+        let Some(panel) = &mut self.audit_panel else {
+            return None;
+        };
+        let next = match panel.source.as_deref() {
+            None => Some("policy".to_string()),
+            Some("policy") => Some("vault".to_string()),
+            Some("vault") => Some("plugin".to_string()),
+            Some(_) => None,
+        };
+        panel.source = next.clone();
+        panel.message = Self::audit_message(next.as_deref());
+        next
     }
 
     /// 关闭统一审计面板。
@@ -1079,6 +1106,22 @@ mod tests {
         assert!(app.audit_panel.as_ref().is_some_and(|p| p.lines.is_empty()));
         app.close_audit();
         assert!(app.audit_panel.is_none());
+    }
+
+    #[test]
+    fn audit_panel_cycles_source_filter() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.open_audit(vec![]);
+        assert_eq!(app.cycle_audit_source().as_deref(), Some("policy"));
+        assert_eq!(app.cycle_audit_source().as_deref(), Some("vault"));
+        assert_eq!(app.cycle_audit_source().as_deref(), Some("plugin"));
+        assert_eq!(app.cycle_audit_source(), None);
+        let rendered = app
+            .snapshot_lines(120, 20)
+            .expect("snapshot")
+            .join("")
+            .replace(' ', "");
+        assert!(rendered.contains("来源:全部"), "rendered={rendered}");
     }
 
     #[test]
