@@ -274,6 +274,7 @@ fn default_limits_bound_log_size_for_high_throughput_session() {
     let mgr = SessionManager::new(&dir).expect("manager");
     let spec = PtySpawn::new("sh", ["-c", "yes bound-marker | head -c 5000000"]);
     let id = mgr.create(spec, "shell", "/tmp").expect("create");
+    let started = std::time::Instant::now();
     mgr.wait_exit(&id, Duration::from_secs(30)).expect("wait");
     // 退出后的压缩是异步收尾：轮询等待（最多 10s）
     let mut truncated = false;
@@ -293,6 +294,12 @@ fn default_limits_bound_log_size_for_high_throughput_session() {
     }
     assert!(truncated, "应发生压缩");
     assert!(size < 2 * 1024 * 1024, "压缩后日志应 <2MiB，实际 {size}");
+    // 性能门禁：读取线程曾因逐块审批扫描退化到 26s+（导致压缩失效），此处兜住吞吐退化
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "5MB 高吞吐会话应在 10s 内完成读取与压缩，实际 {elapsed:?}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

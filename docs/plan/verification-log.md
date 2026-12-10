@@ -1378,6 +1378,14 @@
   → 增加 `output_bytes / approval_resolved_at_bytes`：resolve 后**没有新输出**时不再重复触发
 - 结论：探测开销与吞吐解耦；空闲扫描保证提示不漏，且同一提示不会在 resolve 后重复上报
 
+## V-2026-12-10-129 · 读取吞吐性能门禁
+
+- 上一轮回归（逐块审批扫描使 5MB 读取从 ~4s 退化到 26s，进而导致退出压缩失效）此前只会表现为
+  「日志未压缩」的间接失败；本轮在 core 高吞吐测试中加入**显式时间门禁**：
+  `5MB 会话读取 + 压缩必须在 10s 内完成`，超时即失败并打印实际耗时
+- 验证：`cargo test -p chorus-core default_limits` → 通过（~4s，留有 2.5x 余量，兼顾 CI 负载）
+- 结论：以后若审批/日志路径再引入逐块重开销，测试会直接以耗时失败暴露，而不是绕成压缩问题
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
