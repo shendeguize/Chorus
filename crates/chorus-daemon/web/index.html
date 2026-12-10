@@ -59,6 +59,9 @@
   </div>
   <div id="peers-list" style="font-size:11px;color:#666"></div>
   <div id="storage-info" style="font-size:11px;color:#666;margin-top:4px"></div>
+  <h4 style="margin:14px 0 6px">运行时自检</h4>
+  <div class="row"><button id="doctor-refresh">运行 doctor</button></div>
+  <div id="doctor-list" style="font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">审批自动通过</h4>
   <div id="policy-list" style="font-size:12px;color:#444"></div>
   <div id="policy-history" style="font-size:11px;color:#888"></div>
@@ -214,6 +217,15 @@ function connect() {
         "保险库版本 " + msg.version + " · 凭据 " + msg.count + " 条 · 冲突 " +
         (msg.conflicts || 0) + " · 密钥 epoch " + msg.key_epoch;
     }
+    if (msg.checks && Array.isArray(msg.checks)) {
+      const box = $("doctor-list");
+      box.innerHTML = "";
+      msg.checks.forEach((check) => {
+        const row = document.createElement("div");
+        row.textContent = "[" + check.status + "] " + check.name + " " + (check.detail || "");
+        box.appendChild(row);
+      });
+    }
     if (msg.session_bytes !== undefined && msg.ok) {
       const human = (bytes) => bytes < 1024 ? bytes + " B"
         : bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KiB"
@@ -356,6 +368,7 @@ window.auditWindowSinceMs = () => {
   const ago = Number($("audit-window").value || 0);
   return ago > 0 ? Date.now() - ago : 0;
 };
+$("doctor-refresh").onclick = () => send({cmd: "doctor"});
 $("audit-refresh").onclick = () => {
   const source = $("audit-source").value;
   const since = window.auditWindowSinceMs();
