@@ -1225,6 +1225,19 @@
 - 关键点：daemon 重启必须复用原端口（`--http/--ws` 用首次解析出的地址），否则页面无法重连
 - 结论：Web 壳断线恢复路径经过真实验证（与 TUI 的自动 resume 不同，Web 采用「点击恢复」交互）
 
+## V-2026-12-10-116 · WASM 断线重连 E2E（三壳重连验证齐备）
+
+- 新 `./scripts/e2e-wasm-reconnect.sh`：页面加载 → 外部杀 daemon（断开 2.5s）→ 同端口重启 →
+  - 页面自动重连（`reconnect_count > 0`）
+  - 会话列表出现 `interrupted`
+  - 重连后状态刷新（审计请求次数增加）
+  - `s7_resume` 恢复旧会话；**按 `|running` 行选择索引**（不能用 select_last，列表顺序不保证）
+  - 输入 `hi-wasm-reconnect` 收到回显
+  ```
+  CDP-PASS script result="step-reconnected,step-interrupted-visible,step-state-refresh,step-resumed,step-echo"
+  ```
+- 结论：TUI（自动 resume）/ Web（点击恢复）/ WASM（自动重连+resume）三壳的 daemon 重启恢复路径均有 E2E
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
