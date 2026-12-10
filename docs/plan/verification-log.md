@@ -1660,6 +1660,20 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：三壳（CLI/TUI/Web/WASM）均可在本地一键拿到诊断包
 
+## V-2026-12-10-153 · doctor 配置生效检查
+
+- 新增 `config` 检查：读取 6 个环境变量（`CHORUS_SESSION_RETENTION / CHORUS_AUDIT_MAX_BYTES /
+  CHORUS_STORAGE_MAX_BYTES / CHORUS_STORAGE_KEEP / CHORUS_STORAGE_INTERVAL_MS /
+  CHORUS_NET_SYNC_INTERVAL_MS`），
+  - 全部未设置 → `ok: 全部使用默认值`
+  - 已设置且合法 → `ok: 已设置: NAME=value …`
+  - 非法/越界 → `warn: 非法配置: NAME="abc" NAME=10 (<50)`
+- 验证（扩展 `e2e-doctor`）：
+  - 默认：`[ok] config: 全部使用默认值`
+  - `CHORUS_SESSION_RETENTION=abc CHORUS_STORAGE_INTERVAL_MS=10` → `[warn] config: 非法配置 …`
+  - 合法单值：`[ok] config: 已设置: CHORUS_SESSION_RETENTION=3`
+- 结论：部署时可发现拼写错误/越界配置，而不是静默忽略
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

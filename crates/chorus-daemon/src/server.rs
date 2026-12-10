@@ -420,6 +420,40 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
         Err(err) => push("storage", "fail", err.to_string()),
     }
 
+    // 配置项生效情况：合法值与非法值一并报告，便于发现拼写/范围错误
+    {
+        let mut effective: Vec<String> = Vec::new();
+        let mut invalid: Vec<String> = Vec::new();
+        let mut check_env = |name: &str, min: u64| {
+            if let Ok(raw) = std::env::var(name) {
+                match raw.trim().parse::<u64>() {
+                    Ok(value) if value >= min => effective.push(format!("{name}={value}")),
+                    Ok(value) => invalid.push(format!("{name}={value} (<{min})")),
+                    Err(_) => invalid.push(format!("{name}={raw:?}")),
+                }
+            }
+        };
+        check_env("CHORUS_SESSION_RETENTION", 0);
+        check_env("CHORUS_AUDIT_MAX_BYTES", 1);
+        check_env("CHORUS_STORAGE_MAX_BYTES", 1);
+        check_env("CHORUS_STORAGE_KEEP", 0);
+        check_env("CHORUS_STORAGE_INTERVAL_MS", 50);
+        check_env("CHORUS_NET_SYNC_INTERVAL_MS", 100);
+        if invalid.is_empty() {
+            push(
+                "config",
+                "ok",
+                if effective.is_empty() {
+                    "全部使用默认值".to_string()
+                } else {
+                    format!("已设置: {}", effective.join(" "))
+                },
+            );
+        } else {
+            push("config", "warn", format!("非法配置: {}", invalid.join(" ")));
+        }
+    }
+
     // 审计上限配置
     let audit_limit = std::env::var("CHORUS_AUDIT_MAX_BYTES")
         .ok()

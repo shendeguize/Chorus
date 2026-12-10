@@ -140,6 +140,18 @@ fi
 
 # 会话日志健康：损坏帧应告警，移除后恢复 ok
 printf '%s\n' "$out" | grep -q "\[ok\] session_logs" || { echo "缺少 session_logs ok 检查: $out"; exit 1; }
+# 配置检查：默认 ok；非法/越界配置 warn
+printf '%s\n' "$out" | grep -q "\[ok\] config" || { echo "缺少 config ok 检查: $out"; exit 1; }
+CHORUS_SESSION_RETENTION=abc CHORUS_STORAGE_INTERVAL_MS=10 \
+  ./target/debug/chorus-daemon --socket "$tmp/d3.sock" --data-dir "$tmp/data3" >"$tmp/daemon3.log" 2>&1 &
+daemon3=$!
+for _ in $(seq 1 60); do grep -q READY "$tmp/daemon3.log" 2>/dev/null && break; sleep 0.1; done
+bad_cfg=$($CLI --socket "$tmp/d3.sock" doctor)
+printf '%s\n' "$bad_cfg" | grep -q "\[warn\] config.*非法配置" \
+  || { echo "非法配置未告警: $bad_cfg"; kill "$daemon3" 2>/dev/null || true; exit 1; }
+kill "$daemon3" 2>/dev/null || true
+wait "$daemon3" 2>/dev/null || true
+
 printf 'garbage-not-a-frame' > "$tmp/data/s0000000000000000a.log"
 corrupt_out=$(cli doctor)
 printf '%s\n' "$corrupt_out" | grep -q "\[warn\] session_logs.*corrupt=1" \
@@ -181,4 +193,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、配置漂移检查、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"
