@@ -1257,6 +1257,22 @@
 - 已知边界：映射会话若也已中断（再次 daemon 重启），再次 resume 会从原 meta 新建并覆盖映射
 - 结论：多壳并发恢复同一会话时不会再重复创建
 
+## V-2026-12-10-119 · 跨壳重连一致性 E2E（单次重启，三壳同时恢复）
+
+- 在 resume 幂等（V-118）基础上重做上一轮放弃的并发场景：
+  - 同一 daemon 上 TUI/Web/WASM 各持有自己的会话（三个 agent：tui/web/wasm）
+  - 杀 daemon → 2.5s → **同端口**重启
+  - TUI 自动 resume；Web 点击自己那条 interrupted 行再订阅；WASM 按 agent 选中自己的会话后 resume
+  - 三个壳各自输入 `x-<agent>`，CLI `tail` 验证各自会话收到 `echo-<agent>:x-<agent>`
+  ```
+  CDP-PASS script result="web-ok"
+  CDP-PASS script result="wasm-ok"
+  e2e-cross-shell-reconnect OK: 单次 daemon 重启后 TUI/Web/WASM 各自恢复会话并继续输入
+  ```
+- 稳定性：连跑 3 次均通过
+- 关键修正：各壳必须**按 agent 定位自己的会话**（多会话列表下不能取首个/最后一个）；并发 resume 依赖幂等语义
+- 结论：三壳在真实 daemon 重启下可同时恢复并继续工作
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
