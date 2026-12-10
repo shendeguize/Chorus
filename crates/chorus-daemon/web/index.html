@@ -59,6 +59,7 @@
   </div>
   <div id="peers-list" style="font-size:11px;color:#666"></div>
   <div id="storage-info" style="font-size:11px;color:#666;margin-top:4px"></div>
+  <div id="endpoints-info" style="font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row"><button id="doctor-refresh">运行 doctor</button></div>
   <div id="doctor-list" style="font-size:11px;color:#666"></div>
@@ -216,6 +217,13 @@ function connect() {
       $("vault-status").textContent =
         "保险库版本 " + msg.version + " · 凭据 " + msg.count + " 条 · 冲突 " +
         (msg.conflicts || 0) + " · 密钥 epoch " + msg.key_epoch;
+    }
+    if (msg.endpoints && typeof msg.endpoints === "object") {
+      const parts = [];
+      ["socket", "tcp", "http", "ws"].forEach((key) => {
+        if (msg.endpoints[key]) parts.push(key + "=" + msg.endpoints[key]);
+      });
+      $("endpoints-info").textContent = parts.length ? "监听: " + parts.join(" ") : "";
     }
     if (msg.checks && Array.isArray(msg.checks)) {
       const box = $("doctor-list");

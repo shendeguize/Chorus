@@ -55,6 +55,12 @@ warn=$($CLI --socket "$tmp/d2.sock" doctor)
 printf '%s\n' "$warn" | grep -q "\[warn\] audit_limit" || { echo "非法审计上限应 warn: $warn"; exit 1; }
 kill "$daemon2" 2>/dev/null || true
 
+# info 透出监听端点 + TUI/Web 展示
+cli --json info | grep -q '"endpoints"' || { echo "info 缺少 endpoints"; exit 1; }
+cli --json info | grep -q "$tmp/d.sock" || { echo "endpoints 缺少 socket 路径"; exit 1; }
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 >"$tmp/tui-sync.txt" 2>&1 || true
+tr -d ' ' <"$tmp/tui-sync.txt" | grep -q "监听:socket=" || { echo "TUI 未显示监听端点"; head -10 "$tmp/tui-sync.txt"; exit 1; }
+
 # 监听端点与 socket 权限
 printf '%s\n' "$out" | grep -q "\[ok\] server" || { echo "缺少 server 检查: $out"; exit 1; }
 printf '%s\n' "$out" | grep -q "$tmp/d.sock" || { echo "server 检查未包含 socket 路径: $out"; exit 1; }
@@ -85,6 +91,10 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
     }
     if (!rows().includes('data_dir_writable')) return 'FAIL no-doctor; ' + rows();
     if (!(await wait(() => rows().includes('plugin_trust')))) return 'FAIL no-trust; ' + rows();
+    const endpoints = () => (document.getElementById('endpoints-info')?.textContent || '');
+    if (!(await wait(() => endpoints().includes('监听:') && endpoints().includes('socket=')))) {
+      return 'FAIL no-endpoints; ' + endpoints();
+    }
     return 'step-web-doctor';
   })()"
   node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$script" \
@@ -93,4 +103,4 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、TUI/Web 可展示自检、IPC 延迟 ${rtt}ms"
+echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、socket 权限 warn、端点/自检在 TUI/Web 可见、IPC 延迟 ${rtt}ms"

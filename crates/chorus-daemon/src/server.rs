@@ -906,6 +906,10 @@ pub(crate) fn execute(
             "session_count": manager.list().map(|s| s.len()).unwrap_or(0),
             "plugins": plugins.ready_count(),
             "devices": auth.device_count(),
+            "endpoints": server_info()
+                .lock()
+                .map(|info| info.clone())
+                .unwrap_or_else(|_| json!({})),
         })),
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
         "audit" => {

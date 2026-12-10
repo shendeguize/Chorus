@@ -1462,6 +1462,18 @@
   - 全部断言通过：`e2e-doctor OK: … socket 权限 warn …`
 - 结论：部署后可确认「监听在哪、本地 socket 是否仍只允许属主读写」
 
+## V-2026-12-10-137 · 监听端点透出到 info / TUI / Web
+
+- daemon `info` 新增 `endpoints`（socket/tcp/http/ws + data_dir）
+- TUI 同步面板新增「监听: …」一行（由 info 渲染）
+- Web 同步区新增监听端点行（info 回复渲染）
+- 验证（扩展 `e2e-doctor`）：
+  - `cli --json info` 含 `endpoints` 且包含 socket 路径
+  - TUI `--sync` 快照含「监听:socket=…」
+  - Web 页面 `endpoints-info` 含「监听: … socket=…」
+  - 全量 `e2e-doctor OK: … 端点/自检在 TUI/Web 可见 …`
+- 结论：运维排障时无需翻启动参数即可看到 daemon 实际监听的地址
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

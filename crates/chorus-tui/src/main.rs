@@ -160,6 +160,25 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
+fn endpoints_text(client: &mut DaemonClient) -> String {
+    let info = match client.call(serde_json::json!({"cmd":"info"})) {
+        Ok(value) => value,
+        Err(_) => return String::new(),
+    };
+    let endpoints = &info["endpoints"];
+    let mut parts = Vec::new();
+    for key in ["socket", "tcp", "http", "ws"] {
+        if let Some(value) = endpoints.get(key).and_then(serde_json::Value::as_str) {
+            parts.push(format!("{key}={value}"));
+        }
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("监听: {}", parts.join(" "))
+    }
+}
+
 fn sync_storage_text(client: &mut DaemonClient) -> String {
     let storage = client.storage().unwrap_or_default();
     let mut text = storage_text(&storage);
@@ -283,6 +302,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                         sync_status_text(&status),
                         peer_lines(&peers),
                         sync_storage_text(&mut client),
+                        endpoints_text(&mut client),
                     );
                 }
                 if audit_panel {
@@ -342,6 +362,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 sync_status_text(&status),
                 peer_lines(&peers),
                 sync_storage_text(&mut client),
+                endpoints_text(&mut client),
             );
         }
         if audit_panel {
@@ -761,10 +782,12 @@ fn run_interactive(
                                     sync_status_text(&status),
                                     peer_lines(&peers),
                                     sync_storage_text(client),
+                                    endpoints_text(client),
                                 ),
                                 (Err(err), _) | (_, Err(err)) => app.open_sync(
                                     format!("读取同步状态失败: {err}"),
                                     Vec::new(),
+                                    String::new(),
                                     String::new(),
                                 ),
                             }
