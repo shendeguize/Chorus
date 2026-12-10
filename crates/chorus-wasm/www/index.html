@@ -13,6 +13,7 @@
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
+<div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
   <div style="margin:6px 0">
@@ -254,6 +255,24 @@ window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), insta
 window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
 window.s7_approval_text = () => read(instance.exports.approval_text_ptr(), instance.exports.approval_text_len());
 window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(approved ? 1 : 0); return true; };
+window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
+window.s7_policy_refresh = () => { instance.exports.policy_refresh(); return true; };
+window.s7_policy_add = (workspace) => {
+  policyRefreshDue = Date.now() + 300;
+  const bytes = encoder.encode(workspace);
+  const ptr = writeInto(bytes);
+  instance.exports.policy_add(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
+window.s7_policy_remove = (workspace) => {
+  policyRefreshDue = Date.now() + 300;
+  const bytes = encoder.encode(workspace);
+  const ptr = writeInto(bytes);
+  instance.exports.policy_remove(ptr, bytes.length);
+  instance.exports.dealloc(ptr, bytes.length);
+  return true;
+};
 window.s7_resize = (rows, cols) => { instance.exports.resize_session(rows, cols); return true; };
 function syncPtySize() {
   const width = Math.max(400, window.innerWidth - 40);
@@ -313,6 +332,8 @@ window.s7_imported = () => instance.exports.imported_count();
 let identityRequested = false;
 let syncRequested = false;
 let sessionsRequested = false;
+let policyRequested = false;
+let policyRefreshDue = 0;
 window.s7_select_last = () => {
   const count = instance.exports.session_count();
   return count > 0 ? window.s7_select(count - 1) : false;
@@ -359,6 +380,43 @@ setInterval(() => {
   if (instance.exports.authenticated() === 1 && !sessionsRequested) {
     sessionsRequested = true;
     window.s7_sessions_refresh();
+  }
+  if (instance.exports.authenticated() === 1 && !policyRequested) {
+    policyRequested = true;
+    window.s7_policy_refresh();
+  }
+  if (instance.exports.authenticated() === 1 && policyRefreshDue && Date.now() >= policyRefreshDue) {
+    policyRefreshDue = 0;
+    window.s7_policy_refresh();
+  }
+  const policyText = window.s7_policy_text ? window.s7_policy_text() : "";
+  const policyBox = document.getElementById("policy");
+  if (policyBox.dataset.rendered !== policyText) {
+    policyBox.dataset.rendered = policyText;
+    policyBox.innerHTML = "";
+    if (!policyText) {
+      policyBox.textContent = "审批自动通过：（无规则，所有审批需人工）";
+    } else {
+      policyText.split("\n").forEach((rule) => {
+        if (!rule) return;
+        const row = document.createElement("div");
+        row.textContent = "· " + rule + " ";
+        const remove = document.createElement("button");
+        remove.textContent = "移除";
+        remove.onclick = () => window.s7_policy_remove(rule);
+        row.appendChild(remove);
+        policyBox.appendChild(row);
+      });
+    }
+    const input = document.createElement("input");
+    input.id = "policy-input";
+    input.placeholder = "工作区前缀";
+    input.style.fontSize = "11px";
+    const add = document.createElement("button");
+    add.textContent = "添加";
+    add.onclick = () => window.s7_policy_add(input.value.trim());
+    policyBox.appendChild(input);
+    policyBox.appendChild(add);
   }
   if (instance.exports.authenticated() === 1 && !sizeSynced) {
     sizeSynced = true;

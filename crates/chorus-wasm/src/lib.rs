@@ -44,6 +44,7 @@ mod wasm_impl {
     static mut SIZE_TEXT: String = String::new();
     static mut APPROVAL_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
+    static mut POLICY_TEXT: String = String::new();
     static mut PLUGINS_TEXT: String = String::new();
     static mut PLUGIN_RESULT: String = String::new();
     static mut VAULT_STATUS: String = String::new();
@@ -85,6 +86,7 @@ mod wasm_impl {
             SESSIONS_TEXT.clear();
             SIZE_TEXT.clear();
             APPROVAL_TEXT.clear();
+            POLICY_TEXT.clear();
             PENDING_SELECT.clear();
             CURRENT = usize::MAX;
             CURRENT_ID.clear();
@@ -392,6 +394,49 @@ mod wasm_impl {
         send(&request, CTRL);
     }
 
+    /// 刷新审批策略。
+    #[no_mangle]
+    pub extern "C" fn policy_refresh() {
+        send("{\"cmd\":\"approval-policy\",\"action\":\"list\"}", CTRL);
+    }
+
+    /// 添加自动通过规则。
+    #[no_mangle]
+    pub extern "C" fn policy_add(ptr: *const u8, len: usize) {
+        let workspace = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let request = json!({
+            "cmd":"approval-policy",
+            "action":"allow",
+            "workspace":String::from_utf8_lossy(workspace),
+        })
+        .to_string();
+        send(&request, CTRL);
+    }
+
+    /// 移除自动通过规则。
+    #[no_mangle]
+    pub extern "C" fn policy_remove(ptr: *const u8, len: usize) {
+        let workspace = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let request = json!({
+            "cmd":"approval-policy",
+            "action":"deny",
+            "workspace":String::from_utf8_lossy(workspace),
+        })
+        .to_string();
+        send(&request, CTRL);
+    }
+
+    /// 审批策略文本（每行一条工作区前缀）。
+    #[no_mangle]
+    pub extern "C" fn policy_text_ptr() -> *const u8 {
+        unsafe { POLICY_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn policy_text_len() -> usize {
+        unsafe { POLICY_TEXT.len() }
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
@@ -639,6 +684,16 @@ mod wasm_impl {
                 }
             }
         }
+        if channel == CTRL {
+            if let Some(policy) = value.get("policy").and_then(Value::as_array) {
+                let joined = policy
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                unsafe { POLICY_TEXT = joined };
+            }
+        }
         if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
             unsafe { AUTHED = true };
             send("{\"cmd\":\"list\"}", CTRL);
@@ -762,6 +817,7 @@ mod wasm_impl {
             }
             chorus_proto::Event::ApprovalResolved { .. } => unsafe {
                 APPROVAL_TEXT.clear();
+                POLICY_TEXT.clear();
                 EVENT_COUNT += 1;
             },
             _ => {}
