@@ -2619,6 +2619,19 @@
   - `window-state-ok: 1240x800`
 - 结论：用户调整过一次窗口大小后，下次双击启动会恢复
 
+## V-2026-12-10-227 · 桌面新建会话对话框
+
+- `N` 打开新建会话对话框（`--dialog` 可直接以打开状态启动）：
+  - `↑/↓` 选 agent（claude / codex / shell），`Tab` 在 agent 与工作区之间切换
+  - 直接输入编辑工作区路径（默认当前目录），Enter 创建 / Esc 取消
+  - 模态遮罩 + 居中卡片（ELEVATED 卡面 + 选中行高亮 + 焦点边框）
+- `--dialog-demo`：无键盘环境下自动「打开→选 codex→提交」，用于 E2E
+- 验证：
+  - 截图像素：卡面 99k 采样、选中行 15k 采样 → 对话框真实渲染
+    （`docs/assets/desktop-new-session.png`）
+  - E2E：`dialog-ok: created session …`，随后 `list` 中出现 codex 会话
+- 结论：桌面壳不再只能建默认 shell 会话，可现场选 agent 与工作区
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

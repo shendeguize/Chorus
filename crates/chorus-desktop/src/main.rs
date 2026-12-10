@@ -83,6 +83,8 @@ struct Options {
     probe: bool,
     probe_query: Option<String>,
     filter: Option<String>,
+    dialog: bool,
+    dialog_demo: bool,
     export_results: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
@@ -98,6 +100,8 @@ fn parse_args() -> Options {
         probe: false,
         probe_query: None,
         filter: None,
+        dialog: false,
+        dialog_demo: false,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -116,6 +120,8 @@ fn parse_args() -> Options {
             "--probe" => options.probe = true,
             "--probe-query" => options.probe_query = args.next(),
             "--filter" => options.filter = args.next(),
+            "--dialog" => options.dialog = true,
+            "--dialog-demo" => options.dialog_demo = true,
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
                     args.next().expect("--export-results 需要路径"),
@@ -740,6 +746,15 @@ struct Desktop {
     filter_edit: String,
     filter_query: String,
     hit_index: usize,
+    /// 新建会话对话框是否打开。
+    new_session_open: bool,
+    /// 对话框：agent 候选与当前下标。
+    new_session_agents: Vec<String>,
+    new_session_agent: usize,
+    /// 对话框：工作区路径输入。
+    new_session_workspace: String,
+    /// 对话框：焦点（0=agent, 1=workspace）。
+    new_session_focus: u8,
     status: String,
 }
 
@@ -894,6 +909,32 @@ impl Desktop {
         self.status = "刷新中…".into();
     }
 
+    fn open_new_session(&mut self) {
+        self.new_session_open = true;
+        self.new_session_focus = 0;
+        self.status = "新建会话：↑↓ 选 agent · Tab 切到工作区 · Enter 创建 · Esc 取消".into();
+    }
+
+    fn submit_new_session(&mut self) {
+        let agent = self
+            .new_session_agents
+            .get(self.new_session_agent)
+            .cloned()
+            .unwrap_or_else(|| "shell".into());
+        let workspace = self.new_session_workspace.trim().to_string();
+        if workspace.is_empty() {
+            self.status = "工作区不能为空".into();
+            return;
+        }
+        self.new_session_open = false;
+        let _ = self.requests.send(Request::CreateSession {
+            program: "sh".into(),
+            agent: agent.clone(),
+            workspace: workspace.clone(),
+        });
+        self.status = format!("正在新建 {agent} 会话（{workspace}）…");
+    }
+
     fn create_session(&mut self) {
         let workspace = std::env::current_dir()
             .map(|dir| dir.display().to_string())
@@ -1026,6 +1067,42 @@ impl Desktop {
     fn handle_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut gpui::Context<Self>) {
         let key = event.keystroke.key.clone();
         let ch = event.keystroke.key_char.clone();
+        // 新建会话对话框优先处理所有按键
+        if self.new_session_open {
+            match key.as_str() {
+                "escape" => {
+                    self.new_session_open = false;
+                    self.status = "已取消新建".into();
+                }
+                "tab" => self.new_session_focus = (self.new_session_focus + 1) % 2,
+                "up" => {
+                    let total = self.new_session_agents.len();
+                    self.new_session_agent = (self.new_session_agent + total - 1) % total;
+                }
+                "down" => {
+                    let total = self.new_session_agents.len();
+                    self.new_session_agent = (self.new_session_agent + 1) % total;
+                }
+                "enter" => self.submit_new_session(),
+                "backspace" => {
+                    self.new_session_workspace.pop();
+                }
+                _ => {
+                    if let Some(text) = ch {
+                        if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                            self.new_session_workspace.push_str(&text);
+                        }
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if key == "N" && !event.keystroke.modifiers.modified() {
+            self.open_new_session();
+            cx.notify();
+            return;
+        }
         // 搜索模式：输入进入过滤词，Enter 确认、Esc 取消
         if self.filter_mode {
             match key.as_str() {
@@ -1905,6 +1982,101 @@ impl gpui::Render for Desktop {
                     ),
             )
             )
+            .when(self.new_session_open, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui::rgba(0x0a0d12cc))
+                        .child(
+                            div()
+                                .w(px(460.))
+                                .p_5()
+                                .rounded_xl()
+                                .bg(c(theme::ELEVATED))
+                                .border_1()
+                                .border_color(c(theme::BORDER))
+                                .flex()
+                                .flex_col()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(c(theme::TEXT))
+                                        .child("新建会话"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(c(theme::MUTED))
+                                        .child("Agent（↑↓ 选择，Tab 切换）"),
+                                )
+                                .children(self.new_session_agents.iter().enumerate().map(
+                                    |(index, agent)| {
+                                        let active = index == self.new_session_agent;
+                                        div()
+                                            .px_3()
+                                            .py_2()
+                                            .rounded_md()
+                                            .when(active, |this| this.bg(c(theme::SELECTED)))
+                                            .when(active, |this| {
+                                                this.border_l_2()
+                                                    .border_color(c(theme::ACCENT))
+                                            })
+                                            .text_sm()
+                                            .text_color(if active {
+                                                c(theme::TEXT)
+                                            } else {
+                                                c(theme::MUTED)
+                                            })
+                                            .child(format!("{}{}", if active { "▸ " } else { "  " }, agent))
+                                    },
+                                ))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(c(theme::MUTED))
+                                        .child("工作区（直接输入路径）"),
+                                )
+                                .child(
+                                    div()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .when(self.new_session_focus == 1, |this| {
+                                            this.bg(c(theme::CODE_BG))
+                                                .border_1()
+                                                .border_color(c(theme::ACCENT))
+                                        })
+                                        .when(self.new_session_focus != 1, |this| {
+                                            this.bg(c(theme::CODE_BG))
+                                                .border_1()
+                                                .border_color(c(theme::BORDER))
+                                        })
+                                        .text_sm()
+                                        .text_color(c(theme::TEXT))
+                                        .child(if self.new_session_workspace.is_empty() {
+                                            "（未填写）".to_string()
+                                        } else {
+                                            self.new_session_workspace.clone()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(c(theme::FAINT))
+                                        .child("Enter 创建 · Esc 取消"),
+                                ),
+                        ),
+                )
+            })
             .child(
                 div()
                     .h(px(26.))
@@ -2014,6 +2186,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         probe: false,
         probe_query: None,
         filter: None,
+        dialog: false,
+        dialog_demo: false,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -2021,6 +2195,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         auto_quit_ms: 0,
     };
     let initial_filter = options.filter.clone().unwrap_or_default();
+    let options_dialog = options.dialog;
+    let options_dialog_demo = options.dialog_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -2043,6 +2219,13 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         filter_edit: String::new(),
         filter_query: initial_filter.clone(),
         hit_index: 0,
+        new_session_open: options_dialog,
+        new_session_agents: vec!["claude".into(), "codex".into(), "shell".into()],
+        new_session_agent: 0,
+        new_session_workspace: std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| "/tmp".into()),
+        new_session_focus: 0,
         status: initial_status,
     };
     let started = std::time::Instant::now();
@@ -2094,6 +2277,24 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             }
         })
         .detach();
+        if options_dialog_demo {
+            let demo_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                demo_view
+                    .update(cx, |state, cx| {
+                        state.open_new_session();
+                        state.new_session_agent = 1; // codex
+                        state.new_session_workspace = "/tmp".into();
+                        state.submit_new_session();
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .detach();
+        }
         println!("desktop: window opened in {:?}", started.elapsed());
         cx.activate(true);
         if auto_quit_ms > 0 {
