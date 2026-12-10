@@ -68,6 +68,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-storage.sh
   echo "==> e2e: storage auto-prune"
   ./scripts/e2e-storage-autoprune.sh
+  echo "==> e2e: doctor self-check"
+  ./scripts/e2e-doctor.sh
   echo "==> e2e: tool-call and approval events"
   ./scripts/e2e-events.sh
   echo "==> e2e: automatic approval detection"

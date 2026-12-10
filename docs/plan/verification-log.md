@@ -1326,6 +1326,17 @@
   ```
 - 结论：容量状况在运维视角的 TUI/Web 均可查看（WASM 暂略）
 
+## V-2026-12-10-125 · 运行时自检 doctor
+
+- daemon `doctor`：检查数据目录可写、存储水位（超 `CHORUS_STORAGE_MAX_BYTES` 为 warn）、
+  审计上限配置（非法为 warn）、插件审计条数（0 为 warn）、保险库状态（冲突为 warn）；
+  任一 `fail` 时整体 `ok=false`
+- client `doctor()`（**失败时也返回明细**，不吞掉）；CLI `doctor` 打印 `[ok|warn|fail]` 并
+  在存在 fail 时非零退出
+- 验证 `./scripts/e2e-doctor.sh`：正常环境无 fail 且退出 0 → `chmod 500` 数据目录后
+  `[fail] data_dir_writable` 且退出非 0 → `CHORUS_AUDIT_MAX_BYTES=abc` 时 `[warn] audit_limit`
+- 结论：部署后可一条命令确认 daemon 关键依赖与配置是否正常
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
