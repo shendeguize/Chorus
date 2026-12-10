@@ -1187,6 +1187,19 @@
 - 回归：wasm-client/policy/approval/resize/resume 全部通过；产物 236,988 bytes（门禁 260 KB）
 - 结论：审计时间窗口在 CLI/TUI/Web/WASM 四处可用
 
+## V-2026-12-10-113 · WASM 断线重连后的状态刷新
+
+- 问题：页面里 `sessionsRequested/policyRequested/auditRequested/...` 是一次性标志，
+  WebSocket 重连后不会重新拉取，界面可能停留在旧状态
+- 修复：页面轮询检测 `reconnect_count` 增长时重置这些标志，触发会话/策略/审计/同步/身份重新拉取
+- 可观测：wasm 新增 `audit_request_count()` 导出，页面暴露 `s7_audit_requests()`
+- 验证：`e2e-wasm-client` 增加 `step-state-refresh`——模拟断线（`s7_drop`）重连后，
+  审计请求次数必须增加（证明状态被重新拉取），随后原有 marker-beta 续传/新建/错误场景继续通过
+  ```
+  e2e-wasm-client OK: wasm_size=237049（…重连…均通过）
+  ```
+- 结论：WASM 壳断线恢复后不再使用陈旧状态（Web 壳原本每次 connect 都会重新拉取）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

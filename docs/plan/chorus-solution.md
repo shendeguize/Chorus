@@ -176,7 +176,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
   TUI/Web 展示最近变更；`audit --unified [--source s] [--since t] [--until t] [--export f]` 合并策略/轮换/插件/凭据操作，
 可按来源与时间窗口过滤并导出；
 TUI `f` 切换来源 / `t` 切换时间窗口、Web/WASM 下拉过滤来源与时间窗口；Web/WASM 可导出 JSONL；跨壳审计集合一致性有 E2E 守护，
-  TUI `u` 面板 / Web「安全审计」区 / WASM 审计区展示
+  TUI `u` 面板 / Web「安全审计」区 / WASM 审计区展示（断线重连后自动刷新状态）
 - Web 配对/凭据面板：本机公钥、发起配对（id+SAS）、确认生成密文、粘贴导入、凭据保存/列表
 - Web 同步状态面板：保险库版本/条数/冲突/epoch、已配对设备与对端 epoch、一键轮换密钥
 - 三壳 resize：TUI（终端尺寸）、Web（输出区域）、WASM（窗口）自动同步远端 PTY，并展示 SessionResized 尺寸
