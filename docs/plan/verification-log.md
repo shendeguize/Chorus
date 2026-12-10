@@ -2632,6 +2632,16 @@
   - E2E：`dialog-ok: created session …`，随后 `list` 中出现 codex 会话
 - 结论：桌面壳不再只能建默认 shell 会话，可现场选 agent 与工作区
 
+## V-2026-12-10-228 · UI 缩放（Cmd +/-）与根字号持久化
+
+- 桌面壳支持 `Cmd +` / `Cmd -` 调整 UI 根字号（12–22px）、`Cmd 0` 复位到 16px；
+  缩放立即作用于所有 `text_sm/text_xs` 等 rem 文本，并写入状态文件
+- 状态文件扩展为 `{width, height, rem}`；启动时恢复根字号
+- 验证（像素级）：
+  - `rem=19` 对话区亮色文字像素 0.09%；`rem=13` 为 0.04% → 字号真实生效
+  - 重启后状态文件保持 `rem` 值；E2E：`window-state-ok: 1240x800 rem=19`
+- 结论：不依赖系统设置也能按个人习惯调字号，且一次调整长期生效
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

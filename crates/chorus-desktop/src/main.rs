@@ -746,6 +746,8 @@ struct Desktop {
     filter_edit: String,
     filter_query: String,
     hit_index: usize,
+    /// UI 根字号（px），Cmd +/- 调整。
+    zoom_rem: f32,
     /// 新建会话对话框是否打开。
     new_session_open: bool,
     /// 对话框：agent 候选与当前下标。
@@ -1064,9 +1066,39 @@ impl Desktop {
         self.status = format!("已发送 {} 字符", text.trim_end().chars().count());
     }
 
-    fn handle_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut gpui::Context<Self>) {
+    fn handle_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
         let key = event.keystroke.key.clone();
         let ch = event.keystroke.key_char.clone();
+        // Cmd +/- 缩放 UI（改根字号），Cmd+0 复位
+        if event.keystroke.modifiers.platform && !self.new_session_open {
+            let next = match key.as_str() {
+                "=" | "+" => Some((self.zoom_rem + 1.0).min(22.0)),
+                "-" | "_" => Some((self.zoom_rem - 1.0).max(12.0)),
+                "0" => Some(16.0),
+                _ => None,
+            };
+            if let Some(rem) = next {
+                self.zoom_rem = rem;
+                window.set_rem_size(gpui::px(rem));
+                let bounds = match window.window_bounds() {
+                    gpui::WindowBounds::Windowed(b) => b,
+                    _ => gpui::Bounds::default(),
+                };
+                write_ui_state(
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    rem,
+                );
+                self.status = format!("UI 缩放 {rem}px（Cmd +/- 调整，Cmd+0 复位）");
+                cx.notify();
+                return;
+            }
+        }
         // 新建会话对话框优先处理所有按键
         if self.new_session_open {
             match key.as_str() {
@@ -1513,8 +1545,8 @@ impl gpui::Render for Desktop {
         let view = cx.weak_entity();
         let handle_key = {
             let view = view.clone();
-            move |event: &gpui::KeyDownEvent, _window: &mut gpui::Window, cx: &mut gpui::App| {
-                view.update(cx, |state, cx| state.handle_key(event, cx))
+            move |event: &gpui::KeyDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
+                view.update(cx, |state, cx| state.handle_key(event, window, cx))
                     .ok();
             }
         };
@@ -2110,9 +2142,9 @@ fn desktop_state_path() -> std::path::PathBuf {
         })
 }
 
-/// 读取上次窗口尺寸（宽, 高），非法值回退默认。
-fn load_window_size() -> (f32, f32) {
-    let default = (1180.0, 780.0);
+/// 读取上次 UI 状态（宽, 高, 根字号 px），非法值回退默认。
+fn load_ui_state() -> (f32, f32, f32) {
+    let default = (1180.0, 780.0, 16.0);
     let Ok(text) = std::fs::read_to_string(desktop_state_path()) else {
         return default;
     };
@@ -2129,14 +2161,36 @@ fn load_window_size() -> (f32, f32) {
         .and_then(serde_json::Value::as_f64)
         .map(|v| v as f32)
         .unwrap_or(default.1);
+    let rem = value
+        .get("rem")
+        .and_then(serde_json::Value::as_f64)
+        .map(|v| v as f32)
+        .unwrap_or(default.2);
     if !(720.0..=4000.0).contains(&width) || !(520.0..=3000.0).contains(&height) {
         return default;
     }
-    (width, height)
+    let rem = if (12.0..=22.0).contains(&rem) {
+        rem
+    } else {
+        default.2
+    };
+    (width, height, rem)
+}
+
+/// 写入 UI 状态（窗口尺寸 + 根字号）。
+fn write_ui_state(width: f32, height: f32, rem: f32) {
+    let payload = serde_json::json!({
+        "width": width,
+        "height": height,
+        "rem": rem,
+    });
+    if let Ok(text) = serde_json::to_string_pretty(&payload) {
+        let _ = std::fs::write(desktop_state_path(), text);
+    }
 }
 
 /// 保存当前窗口尺寸（失败不影响退出）。
-fn save_window_size(cx: &mut gpui::AsyncApp) {
+fn save_window_size(cx: &mut gpui::AsyncApp, weak: &gpui::WeakEntity<Desktop>) {
     // 通过 App 句柄读取任一窗口的尺寸
     let bounds = cx.update(|app| {
         let handle = app.windows().first().copied()?;
@@ -2147,17 +2201,17 @@ fn save_window_size(cx: &mut gpui::AsyncApp) {
     let Ok(Some(gpui::WindowBounds::Windowed(bounds))) = bounds else {
         return;
     };
-    let payload = serde_json::json!({
-        "width": f32::from(bounds.size.width),
-        "height": f32::from(bounds.size.height),
-    });
-    if let Ok(text) = serde_json::to_string_pretty(&payload) {
-        let _ = std::fs::write(desktop_state_path(), text);
-    }
+    let rem = weak.update(cx, |state, _| state.zoom_rem).unwrap_or(16.0);
+    write_ui_state(
+        f32::from(bounds.size.width),
+        f32::from(bounds.size.height),
+        rem,
+    );
 }
 
 fn run_gui(options: Options) -> std::io::Result<()> {
     let auto_quit_ms = options.auto_quit_ms;
+    let (saved_width, saved_height, saved_rem) = load_ui_state();
     // 双击启动时 daemon 可能还没起：窗口照常打开（空态 + 提示），后台线程会持续重连
     let (initial, initial_status) = match fetch(&options, None) {
         Ok(snapshot) => (
@@ -2219,6 +2273,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         filter_edit: String::new(),
         filter_query: initial_filter.clone(),
         hit_index: 0,
+        zoom_rem: saved_rem,
         new_session_open: options_dialog,
         new_session_agents: vec!["claude".into(), "codex".into(), "shell".into()],
         new_session_agent: 0,
@@ -2229,7 +2284,6 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         status: initial_status,
     };
     let started = std::time::Instant::now();
-    let (saved_width, saved_height) = load_window_size();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
         let bounds = gpui::Bounds::centered(
             None,
@@ -2250,7 +2304,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             },
             move |_, _| poll_view,
         )
-        .expect("open_window");
+        .expect("open_window")
+        .update(cx, |_, window, _| window.set_rem_size(gpui::px(saved_rem)))
+        .ok();
         // 单一轮询循环：读取后台线程发布的快照并重绘（150ms 足够顺滑，避免空转）
         let weak = desktop_entity.downgrade();
         let mut last_saved = std::time::Instant::now();
@@ -2272,7 +2328,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 let now = std::time::Instant::now();
                 if now.duration_since(last_saved) >= Duration::from_secs(2) {
                     last_saved = now;
-                    save_window_size(cx);
+                    save_window_size(cx, &weak);
                 }
             }
         })

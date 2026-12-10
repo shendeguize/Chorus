@@ -99,7 +99,7 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   echo "gui-ok: $(grep -o 'window opened in [^ ]*' "$tmp/gui.log" | head -1)"
 
   # 2a2) 窗口尺寸记忆：预置 1240x800 → 启动后应读取并回写该尺寸（而非默认 1180x780）
-  printf '{"width":1240.0,"height":800.0}' >"$tmp/window-state.json"
+  printf '{"width":1240.0,"height":800.0,"rem":19.0}' >"$tmp/window-state.json"
   set +e
   CHORUS_DESKTOP_STATE="$tmp/window-state.json" timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 3000 >"$tmp/gui-state.log" 2>&1
   state_status=$?
@@ -110,7 +110,8 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 assert data["width"] == 1240.0, data
 assert data["height"] == 800.0, data
-print(f"window-state-ok: {int(data['width'])}x{int(data['height'])}")
+assert data["rem"] == 19.0, data
+print(f"window-state-ok: {int(data['width'])}x{int(data['height'])} rem={int(data['rem'])}")
 PY
 
   # 2a3) 新建会话对话框：--dialog-demo 走「打开对话框→选 codex→提交」路径
