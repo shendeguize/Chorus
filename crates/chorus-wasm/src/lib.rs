@@ -577,6 +577,12 @@ mod wasm_impl {
         unsafe { ENDPOINTS_TEXT.len() }
     }
 
+    /// 本 wasm 客户端编译时使用的协议主版本。
+    #[no_mangle]
+    pub extern "C" fn proto_major() -> u32 {
+        u32::from(chorus_proto::PROTO_MAJOR)
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {

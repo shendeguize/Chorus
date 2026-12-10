@@ -101,7 +101,9 @@ pub fn handle_http(
     }
 
     if path == "/" || path.starts_with("/?") {
-        let body = INDEX_HTML.replace("__WS_URL__", &ws_url);
+        let body = INDEX_HTML
+            .replace("__WS_URL__", &ws_url)
+            .replace("__CHORUS_PROTO__", &chorus_proto::PROTO_MAJOR.to_string());
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),

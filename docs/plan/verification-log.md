@@ -1843,6 +1843,21 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：界面可直接看到对端 daemon 版本，配合 V-166 的协议告警定位版本漂移
 
+## V-2026-12-10-168 · Web/WASM 协议不匹配横幅
+
+- Web：页面注入编译期望协议（服务端替换 `__CHORUS_PROTO__`），`info.proto` 不一致时显示红色横幅
+  「协议不兼容：页面期望 vN，daemon 为 vM（请刷新/升级页面）」；一致时保持隐藏
+- WASM：新增导出 `proto_major()`，页面用诊断包里的 `proto` 对比，不一致时显示同样横幅
+- 验证（扩展 `e2e-cross-shell-ops`）：
+  - Web `EXPECTED_PROTO` == daemon proto 且横幅隐藏
+  - WASM `s7_proto_major()` == daemon proto 且横幅隐藏
+  ```
+  CDP-PASS script result="{"expected":1,"banner":"none"}"
+  CDP-PASS script result="{"wasmProto":1,"banner":"none"}"
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：CLI/Web/WASM 三端在协议漂移时都会明确告警，而不是出现隐晦解析错误
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

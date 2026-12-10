@@ -70,6 +70,7 @@
   <div id="peers-list" style="font-size:11px;color:#666"></div>
   <div id="storage-info" style="font-size:11px;color:#666;margin-top:4px"></div>
   <div id="endpoints-info" style="font-size:11px;color:#666"></div>
+  <div id="proto-warning" style="display:none;font-size:12px;color:#b00"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -114,6 +115,7 @@
 </main>
 <script>
 const WS_URL = "__WS_URL__";
+const EXPECTED_PROTO = __CHORUS_PROTO__;
 const params = new URLSearchParams(location.search);
 const presetSession = params.get("session");
 let ctrl = null, events = null, session = null, output = "", token = "", autoDemoDone = false;
@@ -311,6 +313,14 @@ function connect() {
         text += (text ? " · " : "") + "daemon " + msg.version + " (proto " + (msg.proto ?? "?") + ")";
       }
       $("endpoints-info").textContent = text;
+      if (typeof msg.proto === "number" && msg.proto !== EXPECTED_PROTO) {
+        const warning = $("proto-warning");
+        warning.style.display = "block";
+        warning.textContent =
+          "协议不兼容：页面期望 v" + EXPECTED_PROTO + "，daemon 为 v" + msg.proto + "（请刷新/升级页面）";
+      } else {
+        $("proto-warning").style.display = "none";
+      }
     }
     if (msg.doctor && msg.storage && msg.session_summaries && msg.audit) {
       const json = JSON.stringify(msg, null, 2);

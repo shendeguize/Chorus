@@ -27,6 +27,7 @@
 <div id="endpoints" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="proto-warning" style="display:none;font-size:12px;color:#b00;margin-bottom:6px"></div>
 <pre id="diagnostics" style="font-size:10px;color:#555;max-height:140px;overflow:auto;background:#f7f7f7;padding:4px"></pre>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
   <div>本机公钥: <span id="wasm-pubkey" style="word-break:break-all">(未连接)</span></div>
@@ -303,6 +304,7 @@ window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
+window.s7_proto_major = () => instance.exports.proto_major();
 window.s7_diagnostics_text = () => read(instance.exports.diagnostics_text_ptr(), instance.exports.diagnostics_text_len());
 window.s7_diagnostics_refresh = () => { instance.exports.diagnostics_refresh(); return true; };
 window.s7_info_refresh = () => { instance.exports.info_refresh(); return true; };
@@ -490,6 +492,16 @@ setInterval(() => {
     window.s7_plugins_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
+  }
+  const wasmProto = window.s7_proto_major ? window.s7_proto_major() : 0;
+  const protoWarning = document.getElementById("proto-warning");
+  const daemonProtoMatch = (window.s7_diagnostics_text ? window.s7_diagnostics_text() : "").match(/"proto":\s*(\d+)/);
+  if (protoWarning && daemonProtoMatch && Number(daemonProtoMatch[1]) !== wasmProto) {
+    protoWarning.style.display = "block";
+    protoWarning.textContent =
+      "协议不兼容：wasm 客户端为 v" + wasmProto + "，daemon 为 v" + daemonProtoMatch[1] + "（请刷新页面）";
+  } else if (protoWarning) {
+    protoWarning.style.display = "none";
   }
   const endpointsText = window.s7_endpoints_text ? window.s7_endpoints_text() : "";
   const endpointsBox = document.getElementById("endpoints");

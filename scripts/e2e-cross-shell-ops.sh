@@ -243,4 +243,36 @@ node scripts/cdp-drive.mjs script \
 wasm_version=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-version.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_version" = "ok" ] || { echo "WASM 版本不一致: ${wasm_version}"; exit 1; }
 
+# 协议不匹配横幅：一致时保持隐藏（Web 期望值来自 daemon 注入，WASM 来自编译常量）
+proto_banner_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 100 && !(document.getElementById('proto-warning')); i++) await sleep(200);
+  await sleep(400);
+  const banner = document.getElementById('proto-warning');
+  const expected = (typeof EXPECTED_PROTO === 'number') ? EXPECTED_PROTO : -1;
+  if (expected !== ${cli_proto}) return 'FAIL expected=' + expected;
+  return (!banner || banner.style.display === 'none') ? 'ok' : 'FAIL visible';
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$proto_banner_script" "" \
+  "!!document.getElementById('proto-warning')" >"$tmp/web-proto.out" 2>"$tmp/web-proto.err" \
+  || { echo "Web 协议横幅检查失败"; tail -8 "$tmp/web-proto.err"; exit 1; }
+web_proto=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-proto.out" | sed 's/.*result="//;s/"$//')
+[ "$web_proto" = "ok" ] || { echo "Web 协议横幅异常: ${web_proto}"; exit 1; }
+
+wasm_proto_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 100 && !(window.s7_proto_major && window.s7_proto_major() > 0); i++) await sleep(200);
+  await sleep(400);
+  const proto = window.s7_proto_major ? window.s7_proto_major() : 0;
+  if (proto !== ${cli_proto}) return 'FAIL proto=' + proto;
+  const banner = document.getElementById('proto-warning');
+  return (!banner || banner.style.display === 'none') ? 'ok' : 'FAIL visible';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_proto_script" "" "!!window.s7_proto_major" >"$tmp/wasm-proto.out" 2>"$tmp/wasm-proto.err" \
+  || { echo "WASM 协议横幅检查失败"; tail -8 "$tmp/wasm-proto.err"; exit 1; }
+wasm_proto=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-proto.out" | sed 's/.*result="//;s/"$//')
+[ "$wasm_proto" = "ok" ] || { echo "WASM 协议横幅异常: ${wasm_proto}"; exit 1; }
+
 echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
