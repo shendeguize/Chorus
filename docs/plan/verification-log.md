@@ -1895,6 +1895,14 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：界面能自证运维数据新鲜度（配合 V-169/V-170 的可见性刷新与节流）
 
+## V-2026-12-10-172 · doctor 磁盘空间检查
+
+- 新增 `disk_space`：用 `rustix::fs::statvfs` 读取数据目录所在分区，`free/total`（MiB）；
+  可用空间 <256MiB 时 warn
+- 依赖：workspace `rustix` 增加 `fs` feature，daemon 引入 rustix
+- 验证：`[ok] disk_space: free=130140 MiB total=471432 MiB`；`e2e-doctor` 断言该格式存在
+- 结论：会话日志写满磁盘前可提前告警（配合日志保留/自动清理策略）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

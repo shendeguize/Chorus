@@ -480,6 +480,36 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
         Err(_) => push("audit_limit", "warn", "CHORUS_AUDIT_MAX_BYTES 非法".into()),
     }
 
+    // 磁盘剩余空间：数据目录所在分区不足 256MiB 时告警
+    #[cfg(unix)]
+    {
+        match rustix::fs::statvfs(manager.log().dir()) {
+            Ok(stat) => {
+                let fragment = if stat.f_frsize > 0 {
+                    stat.f_frsize
+                } else {
+                    stat.f_bsize
+                };
+                let free = stat.f_bavail * fragment;
+                let total = stat.f_blocks * fragment;
+                let limit = 256 * 1024 * 1024;
+                let detail = format!(
+                    "free={} MiB total={} MiB",
+                    free / (1024 * 1024),
+                    total / (1024 * 1024)
+                );
+                if free < limit {
+                    push("disk_space", "warn", format!("{detail}（低于 256 MiB）"));
+                } else {
+                    push("disk_space", "ok", detail);
+                }
+            }
+            Err(err) => push("disk_space", "warn", format!("无法读取分区信息: {err}")),
+        }
+    }
+    #[cfg(not(unix))]
+    push("disk_space", "warn", "当前平台暂不支持磁盘检查".into());
+
     // 监听端点与 socket 权限
     let info = server_info()
         .lock()
