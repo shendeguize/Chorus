@@ -352,9 +352,18 @@ fn restart_marks_interrupted_and_resume_works() {
         .count();
     assert_eq!(count, 1, "SessionInterrupted 只应写一次");
 
-    // resume：按 meta 重新 spawn
+    // resume：按 meta 重新 spawn，且重复调用幂等（返回同一新会话）
     let new_id = manager2.resume(&session_id).expect("resume");
     assert_ne!(new_id, session_id);
+    let again = manager2.resume(&session_id).expect("resume again");
+    assert_eq!(again, new_id, "重复 resume 应返回同一会话");
+    let running = manager2
+        .list()
+        .expect("list")
+        .into_iter()
+        .filter(|s| s.id != session_id && !s.interrupted)
+        .count();
+    assert_eq!(running, 1, "幂等 resume 不应创建额外会话");
     let list = manager2.list().expect("list");
     assert!(
         list.iter().any(|s| s.id == new_id && !s.interrupted),

@@ -252,6 +252,14 @@ impl SessionManager {
                 return Err(CoreError::NotFound(id.to_string()));
             }
         }
+        // 幂等：同一中断会话已恢复过且恢复出的会话仍存活 → 直接返回既有会话
+        let mapping_path = self.log.dir().join(format!("{id}.resumed"));
+        if let Ok(existing) = std::fs::read_to_string(&mapping_path) {
+            let existing = existing.trim();
+            if !existing.is_empty() && self.get(existing).is_ok() {
+                return Ok(existing.to_string());
+            }
+        }
         let meta_path = self.log.dir().join(format!("{id}.meta.json"));
         let raw =
             std::fs::read_to_string(&meta_path).map_err(|_| CoreError::NotFound(id.to_string()))?;
@@ -261,7 +269,10 @@ impl SessionManager {
         spec.cwd = meta.cwd.map(PathBuf::from);
         spec.rows = meta.rows;
         spec.cols = meta.cols;
-        self.create(spec, &meta.agent, &meta.workspace)
+        let new_id = self.create(spec, &meta.agent, &meta.workspace)?;
+        // 记录映射，供重复 resume 幂等返回
+        let _ = std::fs::write(mapping_path, format!("{new_id}\n"));
+        Ok(new_id)
     }
 
     /// 事件日志句柄。
