@@ -276,9 +276,22 @@ impl DaemonClient {
         Ok(reply["entries"].as_array().cloned().unwrap_or_default())
     }
 
-    /// 统一安全审计（策略/密钥轮换/插件，按时间倒序）。
+    /// 统一安全审计（策略/密钥轮换/插件/凭据，按时间倒序），可按来源过滤。
     pub fn audit_unified(&mut self, limit: usize) -> std::io::Result<Vec<Value>> {
-        let reply = self.call(json!({"cmd":"audit","limit":limit}))?;
+        self.audit_unified_filtered(limit, None)
+    }
+
+    /// 按来源过滤的统一审计。
+    pub fn audit_unified_filtered(
+        &mut self,
+        limit: usize,
+        source: Option<&str>,
+    ) -> std::io::Result<Vec<Value>> {
+        let request = match source {
+            Some(source) => json!({"cmd":"audit","limit":limit,"source":source}),
+            None => json!({"cmd":"audit","limit":limit}),
+        };
+        let reply = self.call(request)?;
         ensure_ok(&reply)?;
         Ok(reply["unified"].as_array().cloned().unwrap_or_default())
     }

@@ -641,6 +641,10 @@ pub(crate) fn execute(
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
         "audit" => {
             let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let source_filter = request
+                .get("source")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let entries = plugins.audit(limit);
             let mut unified: Vec<Value> = Vec::new();
             for record in &entries {
@@ -689,6 +693,11 @@ pub(crate) fn execute(
                     .unwrap_or(0)
                     .cmp(&a.get("ts_ms").and_then(Value::as_u64).unwrap_or(0))
             });
+            if let Some(source) = &source_filter {
+                unified.retain(|entry| {
+                    entry.get("source").and_then(Value::as_str) == Some(source.as_str())
+                });
+            }
             unified.truncate(limit);
             Outcome::Reply(json!({"ok": true, "entries": entries, "unified": unified}))
         }

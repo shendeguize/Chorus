@@ -386,7 +386,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let limit = flag(cmd_args, "--limit")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(50);
-            for entry in client.audit_unified(limit)? {
+            let source = flag(cmd_args, "--source");
+            let entries = client.audit_unified_filtered(limit, source.as_deref())?;
+            if let Some(path) = flag(cmd_args, "--export") {
+                let mut out = String::new();
+                for entry in &entries {
+                    out.push_str(&serde_json::to_string(entry)?);
+                    out.push('\n');
+                }
+                std::fs::write(&path, out)?;
+                outln!("exported {} entries to {path}", entries.len());
+                return Ok(());
+            }
+            for entry in entries {
                 let ts = entry["ts_ms"].as_u64().unwrap_or(0);
                 outln!(
                     "{ts}\t{}\t{}\t{}",
@@ -554,7 +566,7 @@ fn print_help() {
          events <id>                  回放事件类型\n  \
          policy [allow|deny <prefix>] 审批自动通过策略\n  \
          policy-audit                 策略变更历史\n  \
-         audit [--unified]            审计（--unified 合并策略/轮换/插件）\n  \
+         audit [--unified] [--source s] 审计（--unified 合并；可用 --export 导出 JSONL）\n  \
          tool-call <id> <tool> [args] 记录工具调用事件\n  \
          approval <id> <reason>       记录审批请求\n  \
          approve|deny <id>            记录审批结论\n  \
