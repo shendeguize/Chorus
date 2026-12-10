@@ -1282,6 +1282,20 @@
 - 回归：`e2e-resume-idempotent` 连跑通过（清理不影响幂等判定）
 - 结论：`.resumed` 映射不会随会话增长无限堆积，幂等语义保持
 
+## V-2026-12-10-121 · 会话日志保留策略（prune）
+
+- core `prune_exited_sessions(keep)`：只清理**已正常退出**的会话（运行中与可恢复/中断会话豁免），
+  按日志 mtime 保留最新 `keep` 个，删除 `.log/.meta.json/.resumed` 并从内存会话表移除
+- 启动时可用 `CHORUS_SESSION_RETENTION=N` 自动清理（默认不启用）
+- daemon `prune` 命令、client `prune_sessions`、CLI `prune [--keep N]`
+- 验证：
+  - core `prune_exited_sessions_keeps_newest_and_spares_resumable`（删 2 留 1、快照可区分、可恢复会话不受影响）
+  - `./scripts/e2e-prune-sessions.sh`：3 个退出会话 → `prune --keep 1` 删 2 留最新 →
+    运行中会话不删 → 重启时 `CHORUS_SESSION_RETENTION=0` 清空已退出会话
+- 过程中修：仅「在内存表中」不等于运行中（已退出会话仍在表内），需按 exit 状态判定；
+  清理后必须同时从会话表移除，否则 `snapshot` 仍能命中已删除日志
+- 结论：会话日志目录可配置上限，长期运行不会无限增长
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
