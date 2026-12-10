@@ -1140,6 +1140,18 @@
     `step-audit-visible,step-refresh,step-filter,step-export`
 - 结论：审计导出在 CLI/Web/WASM 均可用（TUI 以 CLI `--export` 代替）
 
+## V-2026-12-10-109 · 跨壳审计一致性 E2E
+
+- 新 `./scripts/e2e-cross-shell-audit.sh`：同一 daemon 上执行 policy allow + vault-set + vault-rotate 后，
+  - CLI `audit --unified` 的 `source:action` 集合
+  - TUI `--audit` 快照可见对应条目
+  - Web `window.auditJsonl()` 导出的集合
+  - WASM `s7_audit_jsonl()` 导出的集合
+  四者**完全一致**（示例：`policy:allow,vault:rotate,vault:set`）
+- 调试要点：CDP script 模式第 4 个参数才是 ready 门禁（此前少传 mustContain 导致跑到默认门禁）；
+  `!!` 门禁 + 内部轮询、失败重试 3 次提升稳定性
+- 结论：审计数据在各壳一致，可作为跨壳回归基线
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
