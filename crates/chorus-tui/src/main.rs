@@ -121,6 +121,18 @@ fn report_snapshot_timing() {
     }
 }
 
+fn current_session_row(
+    client: &mut DaemonClient,
+    app: &App,
+) -> Result<chorus_client::SessionRow, String> {
+    let rows = client.list().map_err(|err| err.to_string())?;
+    rows.iter()
+        .find(|row| Some(&row.id) == app.active.as_ref())
+        .or_else(|| rows.first())
+        .cloned()
+        .ok_or_else(|| "没有可导出的会话".to_string())
+}
+
 fn audit_lines(
     client: &mut DaemonClient,
     source: Option<&str>,
@@ -1018,6 +1030,58 @@ fn run_interactive(
                     // 普通模式
                     KeyCode::Char('q') | KeyCode::Esc => break,
                     // x：一键导出诊断包（doctor/storage/sessions/audit/事件尾部）
+                    KeyCode::Char('E') => {
+                        let text = app.output_text();
+                        let blocks = chorus_core::report::parse_blocks(&text);
+                        let status = match current_session_row(client, app) {
+                            Ok(row) => {
+                                let state = match row.exit_code {
+                                    Some(code) => format!("已退出（code={code}）"),
+                                    None if row.interrupted => {
+                                        "可恢复（daemon 重启过）".to_string()
+                                    }
+                                    None => "运行中".to_string(),
+                                };
+                                let meta = chorus_core::report::SessionMeta {
+                                    id: &row.id,
+                                    agent: &row.agent,
+                                    workspace: &row.workspace,
+                                    state: &state,
+                                };
+                                let now = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                let markdown = chorus_core::report::results_markdown(
+                                    &meta,
+                                    &blocks,
+                                    &chorus_core::report::format_timestamp(now),
+                                );
+                                let dir = std::env::var("CHORUS_EXPORT_DIR")
+                                    .map(std::path::PathBuf::from)
+                                    .or_else(|_| {
+                                        std::env::var("HOME").map(|home| {
+                                            std::path::PathBuf::from(home).join(".chorus-exports")
+                                        })
+                                    })
+                                    .unwrap_or_else(|_| std::env::temp_dir());
+                                let when = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                let path = dir.join(format!("chorus-tui-{when}.md"));
+                                if let Some(parent) = path.parent() {
+                                    let _ = std::fs::create_dir_all(parent);
+                                }
+                                match std::fs::write(&path, markdown) {
+                                    Ok(()) => format!("成果已导出到 {}", path.display()),
+                                    Err(err) => format!("导出失败: {err}"),
+                                }
+                            }
+                            Err(err) => format!("导出失败: {err}"),
+                        };
+                        app.status = status;
+                    }
                     KeyCode::Char('x') => match client.diagnostics() {
                         Ok(value) => {
                             let text = serde_json::to_string_pretty(&value)

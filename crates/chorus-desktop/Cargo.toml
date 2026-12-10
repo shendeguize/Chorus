@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 chorus-proto = { path = "../chorus-proto" }
 chorus-client = { path = "../chorus-client" }
+chorus-core = { path = "../chorus-core" }
 chorus-term = { path = "../chorus-term" }
 serde_json.workspace = true
 gpui = "0.2"

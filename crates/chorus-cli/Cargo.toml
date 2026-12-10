@@ -8,6 +8,8 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-core = { path = "../chorus-core" }
+chorus-term = { path = "../chorus-term" }
 chorus-client = { path = "../chorus-client" }
 serde_json.workspace = true
 ed25519-dalek.workspace = true

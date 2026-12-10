@@ -2399,6 +2399,25 @@
   - 截图核对：过滤横幅与列表渲染正常（对话文字像素 1.53%）
 - 结论：长会话可以按关键词快速定位，不用滚轮翻找
 
+## V-2026-12-10-212 · 会话报告逻辑下沉 + CLI/TUI 导出（四端对齐第一步）
+
+- 把「终端文本 → 对话块/成果/Markdown」的纯逻辑从桌面壳抽到 `chorus_core::report`：
+  `Block`、`parse_blocks`、`classify_result`、`collect_results`、`block_text/matches`、
+  `format_timestamp`、`results_markdown(SessionMeta)`
+- 桌面壳改为复用（删除本地重复实现，测试同步迁移：core 21 个 / 桌面 3 个 UI 测试）
+- 新增 CLI：`chorus-cli export-results [--session ID] [--to F]`（stdout 或写文件）
+- 新增 TUI：`E` 键导出当前会话成果到 `CHORUS_EXPORT_DIR`（默认 `~/.chorus-exports`）
+- 验证：
+  - `e2e-tui-export`（新增，接入常规 E2E）：CLI 导出内容校验 + TUI 按键导出文件校验
+    ```
+    cli-export-ok
+    tui-export-ok
+    ```
+  - 调试中发现并修复：TUI 写文件前未建目录（`CHORUS_EXPORT_DIR` 不存在时报 os error 2）；
+    TUI 的 env 覆盖最初因格式化未生效（导出落到了默认目录）
+  - 全量 `cargo test --workspace` 133 通过；`--cross --spikes --e2e` 全绿（74 组 E2E）
+- 结论：成果解析/导出成为共享能力，桌面/CLI/TUI 同源；下一步把「成果面板」也搬进 TUI
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

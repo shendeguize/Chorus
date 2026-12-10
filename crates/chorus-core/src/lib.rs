@@ -9,6 +9,7 @@
 
 pub mod audit;
 pub mod log;
+pub mod report;
 pub mod session;
 
 pub use log::{EventLog, LogError};

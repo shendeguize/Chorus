@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+chorus-core = { path = "../chorus-core" }
 chorus-client = { path = "../chorus-client" }
 serde_json.workspace = true
 chorus-proto = { path = "../chorus-proto" }

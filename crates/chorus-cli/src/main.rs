@@ -254,6 +254,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "export-results" => {
+            let session_id = flag(cmd_args, "--session");
+            let to = flag(cmd_args, "--to");
+            let sessions = client.list()?;
+            let row = match session_id {
+                Some(id) => sessions
+                    .iter()
+                    .find(|row| row.id == id)
+                    .ok_or_else(|| format!("没有该会话: {id}"))?,
+                None => sessions
+                    .iter()
+                    .find(|row| row.exit_code.is_none() && !row.interrupted)
+                    .or_else(|| sessions.first())
+                    .ok_or("没有可导出的会话")?,
+            };
+            let snapshot = client.snapshot(&row.id, 64 * 1024)?;
+            let mut emulator = chorus_term::Emulator::new(40, 160);
+            let _ = emulator.feed(snapshot["tail"].as_str().unwrap_or_default().as_bytes());
+            let text = emulator.screen_text();
+            let blocks = chorus_core::report::parse_blocks(&text);
+            let state = match row.exit_code {
+                Some(code) => format!("已退出（code={code}）"),
+                None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
+                None => "运行中".to_string(),
+            };
+            let meta = chorus_core::report::SessionMeta {
+                id: &row.id,
+                agent: &row.agent,
+                workspace: &row.workspace,
+                state: &state,
+            };
+            let markdown = chorus_core::report::results_markdown(
+                &meta,
+                &blocks,
+                &chorus_core::report::format_timestamp(now_unix()),
+            );
+            match to {
+                Some(path) => {
+                    std::fs::write(&path, markdown)?;
+                    outln!("成果已写入 {path}");
+                }
+                None => outln!("{markdown}"),
+            }
+        }
         "diagnostics" => {
             let value = client.diagnostics()?;
             let text = serde_json::to_string_pretty(&value)?;
@@ -766,6 +810,13 @@ fn decode_hex(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -800,6 +851,7 @@ fn print_help() {
          events <id>                  回放事件类型\n  \
          doctor                      运行时自检（目录/存储/审计/插件/保险库）\n  \
          diagnostics [--to F]        诊断包（doctor/storage/sessions/audit 聚合）\n  \
+         export-results [--session ID] [--to F]  导出会话成果 Markdown（默认输出到 stdout）\n  \
          config                      配置快照（生效值/默认值/合法性）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \

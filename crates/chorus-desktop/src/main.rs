@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chorus_client::{DaemonClient, SessionRow};
+use chorus_core::report::{
+    Block, SessionMeta, block_matches, collect_results, format_timestamp, parse_blocks,
+    results_markdown,
+};
 use chorus_term::Emulator;
 use gpui::AppContext as _;
 
@@ -67,399 +71,6 @@ mod theme {
     /// 成果卡（失败）背景。
     pub const RESULT_ERR_BG: u32 = 0x27161b;
 }
-
-/// 会话输出解析出的内容块：对话优先，代码/命令默认折叠。
-#[derive(Clone, Debug, PartialEq)]
-enum Block {
-    /// agent 的对话文本（保留空行分组）。
-    Agent { lines: Vec<String>, success: bool },
-    /// 用户消息（来自终端回声的 `>` / `›` 行）。
-    User { lines: Vec<String> },
-    /// 一条命令及其实输出（默认折叠，只显示命令与摘要）。
-    Command {
-        cmd: String,
-        output: Vec<String>,
-        ok: Option<bool>,
-    },
-    /// 最终态成果卡（测试通过/构建成功/失败等），比普通消息更醒目。
-    Result {
-        title: String,
-        detail: String,
-        ok: bool,
-    },
-}
-
-/// 从一段 agent 文本中识别「最终成果」：只在短段落且含明确结果关键词时升级为成果卡。
-fn classify_result(lines: &[String]) -> Option<(String, String, bool)> {
-    if lines.len() > 3 {
-        return None;
-    }
-    let joined = lines.join(" ").trim().to_string();
-    if joined.is_empty() {
-        return None;
-    }
-    if let Some(index) = joined.find("test result: ok") {
-        let tail = joined[index + "test result: ok".len()..].trim();
-        let passed = tail
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .trim_start_matches('.')
-            .trim()
-            .to_string();
-        let title = if passed.is_empty() {
-            "测试通过".to_string()
-        } else {
-            format!("测试通过 · {passed}")
-        };
-        return Some((title, joined, true));
-    }
-    if joined.contains("test result: FAILED") || joined.contains("FAILED") {
-        return Some(("测试失败".into(), joined, false));
-    }
-    if joined.contains("check-docs OK") {
-        return Some(("文档一致性检查通过".into(), joined, true));
-    }
-    if joined.contains("build-wasm OK") {
-        return Some(("WASM 构建成功".into(), joined, true));
-    }
-    if joined.contains("全部通过") || joined.starts_with("✓") {
-        return Some(("全部通过".into(), joined, true));
-    }
-    if joined.contains("error:") && joined.len() < 160 {
-        return Some(("执行失败".into(), joined, false));
-    }
-    None
-}
-
-/// 把终端屏幕文本解析成对话块（纯文本启发式，不依赖具体 agent）。
-fn parse_blocks(text: &str) -> Vec<Block> {
-    let mut blocks: Vec<Block> = Vec::new();
-    let mut text_lines: Vec<String> = Vec::new();
-
-    fn flush_paragraph(
-        blocks: &mut Vec<Block>,
-        merged: &mut Vec<String>,
-        paragraph: &mut Vec<String>,
-    ) {
-        while paragraph.last().is_some_and(|line| line.trim().is_empty()) {
-            paragraph.pop();
-        }
-        if paragraph.is_empty() {
-            return;
-        }
-        if let Some((title, detail, ok)) = classify_result(paragraph) {
-            if !merged.is_empty() {
-                push_agent(blocks, std::mem::take(merged));
-            }
-            blocks.push(Block::Result { title, detail, ok });
-            paragraph.clear();
-            return;
-        }
-        if !merged.is_empty() {
-            merged.push(String::new());
-        }
-        merged.append(paragraph);
-    }
-
-    fn push_agent(blocks: &mut Vec<Block>, lines: Vec<String>) {
-        let joined = lines.join("\n");
-        let success = joined.contains("test result: ok")
-            || joined.contains("✓")
-            || joined.contains("全部通过")
-            || joined.contains("passed")
-            || joined.contains("测试通过");
-        blocks.push(Block::Agent { lines, success });
-    }
-
-    let flush_text = |blocks: &mut Vec<Block>, buffer: &mut Vec<String>| {
-        while buffer.last().is_some_and(|line| line.trim().is_empty()) {
-            buffer.pop();
-        }
-        if buffer.is_empty() {
-            return;
-        }
-        let taken = std::mem::take(buffer);
-        // 同一轮 agent 输出合并为一条消息（内部保留空行分段），成果段落单独抽成卡片
-        let mut merged: Vec<String> = Vec::new();
-        let mut paragraph: Vec<String> = Vec::new();
-        for line in taken {
-            if line.trim().is_empty() {
-                flush_paragraph(blocks, &mut merged, &mut paragraph);
-            } else {
-                paragraph.push(line);
-            }
-        }
-        flush_paragraph(blocks, &mut merged, &mut paragraph);
-        if !merged.is_empty() {
-            push_agent(blocks, merged);
-        }
-    };
-
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
-        let trimmed = line.trim_end();
-        if let Some(cmd) = trimmed.strip_prefix("$ ") {
-            flush_text(&mut blocks, &mut text_lines);
-            let mut output = Vec::new();
-            while let Some(next) = lines.peek() {
-                let next_trimmed = next.trim_end();
-                if next_trimmed.starts_with("$ ")
-                    || next_trimmed.starts_with("> ")
-                    || next_trimmed.starts_with("› ")
-                {
-                    break;
-                }
-                output.push((*next).to_string());
-                lines.next();
-            }
-            while output.last().is_some_and(|line| line.trim().is_empty()) {
-                output.pop();
-            }
-            let joined = output.join("\n");
-            let ok = if joined.contains("test result: ok")
-                || joined.contains("passed")
-                || joined.contains("✓")
-                || joined.contains("全部通过")
-            {
-                Some(true)
-            } else if joined.contains("error")
-                || joined.contains("FAIL")
-                || joined.contains("failed")
-            {
-                Some(false)
-            } else {
-                None
-            };
-            let command_output = output.clone();
-            let command_result = classify_result(&command_output);
-            let ok = ok.or_else(|| command_result.as_ref().map(|(_, _, ok)| *ok));
-            blocks.push(Block::Command {
-                cmd: cmd.to_string(),
-                output,
-                ok,
-            });
-            // 命令结果若命中「成果」关键词，再补一张成果卡（细节仍在折叠命令卡里）
-            if let Some((title, detail, ok)) = command_result {
-                blocks.push(Block::Result { title, detail, ok });
-            }
-        } else if trimmed.starts_with("> ") || trimmed.starts_with("› ") {
-            flush_text(&mut blocks, &mut text_lines);
-            let prefix = if trimmed.starts_with("> ") { 2 } else { 4 };
-            blocks.push(Block::User {
-                lines: vec![trimmed[prefix..].to_string()],
-            });
-        } else {
-            text_lines.push(line.to_string());
-        }
-    }
-    flush_text(&mut blocks, &mut text_lines);
-    blocks
-}
-
-#[cfg(test)]
-mod block_tests {
-    use super::{Block, parse_blocks};
-
-    #[test]
-    fn parses_agent_text_and_commands() {
-        let text = "开始分析需求\n\n第二段说明\n$ cargo test --workspace\n\n test result: ok. 118 passed\n";
-        let blocks = parse_blocks(text);
-        assert_eq!(blocks.len(), 3, "{blocks:?}");
-        assert_eq!(
-            blocks[0],
-            Block::Agent {
-                lines: vec!["开始分析需求".into(), String::new(), "第二段说明".into()],
-                success: false
-            }
-        );
-        match &blocks[1] {
-            Block::Command { cmd, ok, output } => {
-                assert_eq!(cmd, "cargo test --workspace");
-                assert_eq!(*ok, Some(true));
-                assert!(output.iter().any(|line| line.contains("118 passed")));
-            }
-            other => panic!("expected command, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parses_user_echo_as_message() {
-        let blocks = parse_blocks("> 帮我修复这个 bug\n\n正在排查…\n");
-        assert_eq!(blocks.len(), 2, "{blocks:?}");
-        assert!(matches!(&blocks[0], Block::User { lines } if lines[0] == "帮我修复这个 bug"));
-        assert!(matches!(&blocks[1], Block::Agent { .. }));
-    }
-
-    #[test]
-    fn marks_failed_command() {
-        let blocks = parse_blocks("$ ./build.sh\nerror: missing toolchain\nfailed\n");
-        match &blocks[0] {
-            Block::Command { ok, output, .. } => {
-                assert_eq!(*ok, Some(false));
-                assert_eq!(output.len(), 2);
-            }
-            other => panic!("expected command, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn upgrades_test_success_to_result_card() {
-        // 命令块保留细节，同时补一张成果卡
-        let blocks =
-            parse_blocks("$ cargo test --workspace\ntest result: ok. 122 passed; 0 failed\n");
-        assert_eq!(blocks.len(), 2, "{blocks:?}");
-        assert!(matches!(&blocks[0], Block::Command { ok: Some(true), .. }));
-        assert!(matches!(&blocks[1], Block::Result { ok: true, .. }));
-
-        let blocks = parse_blocks("test result: ok. 122 passed; 0 failed\n");
-        assert_eq!(blocks.len(), 1, "{blocks:?}");
-        match &blocks[0] {
-            Block::Result { title, ok, detail } => {
-                assert!(*ok);
-                assert!(title.contains("测试通过"), "{title}");
-                assert!(detail.contains("122 passed"), "{detail}");
-            }
-            other => panic!("expected result, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn detects_failures_and_doc_checks_as_results() {
-        assert!(matches!(
-            &parse_blocks("test result: FAILED. 2 passed; 1 failed\n")[0],
-            Block::Result { ok: false, .. }
-        ));
-        assert!(matches!(
-            &parse_blocks("build-wasm OK: 244790 bytes\n")[0],
-            Block::Result { ok: true, title, .. } if title.contains("WASM")
-        ));
-        assert!(matches!(
-            &parse_blocks("error: missing toolchain\n")[0],
-            Block::Result { ok: false, .. }
-        ));
-    }
-
-    #[test]
-    fn block_matching_is_case_insensitive_and_covers_all_kinds() {
-        let blocks =
-            parse_blocks("修复登录问题\n\n$ cargo test --workspace\ntest result: ok. 130 passed\n");
-        assert!(super::block_matches(&blocks[0], "登录"));
-        assert!(super::block_matches(&blocks[1], "CARGO TEST"));
-        let results = super::parse_blocks("check-docs OK\n");
-        assert!(super::block_matches(&results[0], "文档"));
-        assert!(!super::block_matches(&blocks[0], "不存在"));
-        assert!(super::block_matches(&blocks[0], "   "));
-    }
-
-    #[test]
-    fn formats_timestamps_as_utc() {
-        assert_eq!(super::format_timestamp(0), "1970-01-01 00:00:00 UTC");
-        assert_eq!(super::format_timestamp(86_400), "1970-01-02 00:00:00 UTC");
-        assert_eq!(
-            super::format_timestamp(1_796_932_282),
-            super::format_timestamp(1_796_932_282)
-        );
-        let stamp = super::format_timestamp(1_796_932_282);
-        assert!(stamp.starts_with("2026-12-"), "{stamp}");
-    }
-
-    #[test]
-    fn command_success_detected_from_output() {
-        let blocks = parse_blocks("$ ./scripts/check-docs.sh\ncheck-docs OK\n");
-        assert!(matches!(&blocks[0], Block::Command { ok: Some(true), .. }));
-    }
-
-    #[test]
-    fn results_markdown_lists_results_and_commands() {
-        let blocks = parse_blocks(
-            "我先跑测试。\n\n$ cargo test --workspace\ntest result: ok. 128 passed; 0 failed\n\n$ ./scripts/check-docs.sh\ncheck-docs OK\n",
-        );
-        let row = chorus_client::SessionRow {
-            id: "s123".into(),
-            agent: "claude".into(),
-            workspace: "/tmp/project".into(),
-            pid: 1,
-            exit_code: None,
-            interrupted: false,
-        };
-        let md = super::results_markdown(&row, &blocks, "unix:0");
-        assert!(md.contains("# Chorus 会话成果"), "{md}");
-        assert!(md.contains("## 成果（2）"), "{md}");
-        assert!(md.contains("✅ 测试通过"), "{md}");
-        assert!(md.contains("✅ 文档一致性检查通过"), "{md}");
-        assert!(md.contains("## 命令（2）"), "{md}");
-        assert!(md.contains("`cargo test --workspace` · 成功"), "{md}");
-    }
-
-    #[test]
-    fn results_markdown_handles_empty_session() {
-        let row = chorus_client::SessionRow {
-            id: "s-empty".into(),
-            agent: String::new(),
-            workspace: "/tmp".into(),
-            pid: 1,
-            exit_code: Some(0),
-            interrupted: false,
-        };
-        let md = super::results_markdown(&row, &[], "unix:1");
-        assert!(md.contains("## 成果（0）"), "{md}");
-        assert!(md.contains("_本次会话还没有可识别的成果"), "{md}");
-        assert!(md.contains("已退出（code=0）"), "{md}");
-    }
-
-    #[test]
-    fn render_window_keeps_tail() {
-        assert_eq!(super::render_window(10, 200), (0, 0));
-        assert_eq!(super::render_window(200, 200), (0, 0));
-        assert_eq!(super::render_window(250, 200), (50, 50));
-        assert_eq!(super::render_window(0, 200), (0, 0));
-    }
-
-    #[test]
-    fn input_preview_keeps_last_lines() {
-        assert!(super::input_preview_lines("", 4).is_empty());
-        let lines = super::input_preview_lines("a\nb\nc\nd\ne", 3);
-        assert_eq!(lines, vec!["c", "d", "e"]);
-        assert_eq!(super::input_preview_lines("单行", 4), vec!["单行"]);
-    }
-
-    #[test]
-    fn history_navigation_walks_backwards_and_restores() {
-        let history = vec!["one".to_string(), "two".to_string()];
-        let (index, value) = super::history_step(&history, None, -1);
-        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
-        let (index, value) = super::history_step(&history, index, -1);
-        assert_eq!((index, value.as_deref()), (Some(0), Some("one")));
-        let (index, value) = super::history_step(&history, index, -1);
-        assert_eq!((index, value.as_deref()), (Some(0), Some("one")));
-        let (index, value) = super::history_step(&history, index, 1);
-        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
-        let (index, value) = super::history_step(&history, index, 1);
-        assert_eq!((index, value), (None, None));
-        assert_eq!(super::history_step(&[], None, -1), (None, None));
-    }
-
-    #[test]
-    fn collects_results_from_blocks() {
-        let blocks = parse_blocks(
-            "test result: ok. 124 passed; 0 failed\n\n普通说明\n\ntest result: FAILED. 1 failed\n",
-        );
-        let results = super::collect_results(&blocks);
-        assert_eq!(results.len(), 2, "{results:?}");
-        assert!(results[0].2);
-        assert!(!results[1].2);
-        assert!(results[0].1.contains("测试通过"));
-    }
-
-    #[test]
-    fn empty_text_has_no_blocks() {
-        assert!(parse_blocks("").is_empty());
-        assert!(parse_blocks("   \n\n").is_empty());
-    }
-}
-
 fn c(value: u32) -> gpui::Hsla {
     gpui::rgb(value).into()
 }
@@ -605,69 +216,6 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         daemon,
     })
 }
-
-/// 生成「本次会话产出了什么」的 Markdown 摘要（成果 + 命令清单）。
-fn results_markdown(session: &SessionRow, blocks: &[Block], generated_at: &str) -> String {
-    let results = collect_results(blocks);
-    let commands: Vec<&Block> = blocks
-        .iter()
-        .filter(|block| matches!(block, Block::Command { .. }))
-        .collect();
-    let mut out = String::new();
-    out.push_str("# Chorus 会话成果\n\n");
-    out.push_str(&format!("- 会话: `{}`\n", session.id));
-    out.push_str(&format!(
-        "- agent: {}\n",
-        if session.agent.is_empty() {
-            "shell"
-        } else {
-            session.agent.as_str()
-        }
-    ));
-    out.push_str(&format!("- 工作区: `{}`\n", session.workspace));
-    out.push_str(&format!("- 生成时间: {generated_at}\n"));
-    out.push_str(&format!(
-        "- 状态: {}\n\n",
-        match session.exit_code {
-            Some(code) => format!("已退出（code={code}）"),
-            None if session.interrupted => "可恢复（daemon 重启过）".to_string(),
-            None => "运行中".to_string(),
-        }
-    ));
-
-    out.push_str(&format!("## 成果（{}）\n\n", results.len()));
-    if results.is_empty() {
-        out.push_str("_本次会话还没有可识别的成果（测试/构建/文档检查完成后会自动汇总）_\n\n");
-    } else {
-        for (_, title, ok) in &results {
-            out.push_str(&format!("- {} {}\n", if *ok { "✅" } else { "❌" }, title));
-        }
-        out.push('\n');
-    }
-
-    out.push_str(&format!("## 命令（{}）\n\n", commands.len()));
-    if commands.is_empty() {
-        out.push_str("_没有执行命令_\n");
-    } else {
-        for block in commands {
-            if let Block::Command { cmd, output, ok } = block {
-                let status = match ok {
-                    Some(true) => "成功",
-                    Some(false) => "失败",
-                    None => "已完成",
-                };
-                out.push_str(&format!(
-                    "- `{}` · {} · {} 行输出\n",
-                    cmd,
-                    status,
-                    output.len()
-                ));
-            }
-        }
-    }
-    out
-}
-
 fn export_markdown_for(
     client: &mut DaemonClient,
     row: &SessionRow,
@@ -677,7 +225,18 @@ fn export_markdown_for(
     let snapshot = client.snapshot(&row.id, tail_bytes)?;
     let tail = render_tail(snapshot["tail"].as_str().unwrap_or_default());
     let blocks = parse_blocks(&tail);
-    let markdown = results_markdown(row, &blocks, &human_timestamp());
+    let state = match row.exit_code {
+        Some(code) => format!("已退出（code={code}）"),
+        None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
+        None => "运行中".to_string(),
+    };
+    let meta = SessionMeta {
+        id: &row.id,
+        agent: &row.agent,
+        workspace: &row.workspace,
+        state: &state,
+    };
+    let markdown = results_markdown(&meta, &blocks, &human_timestamp());
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
@@ -705,29 +264,6 @@ fn export_results(options: &Options, path: &std::path::Path) -> std::io::Result<
     println!("{}", path.display());
     Ok(())
 }
-
-/// Unix 秒 → `YYYY-MM-DD HH:MM:SS UTC`（不引入 chrono，按 civil-from-days 算法）。
-fn format_timestamp(unix_seconds: u64) -> String {
-    let days = (unix_seconds / 86_400) as i64;
-    let seconds_of_day = unix_seconds % 86_400;
-    let hours = seconds_of_day / 3_600;
-    let minutes = (seconds_of_day % 3_600) / 60;
-    let seconds = seconds_of_day % 60;
-
-    // Howard Hinnant 的 civil_from_days
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if m <= 2 { y + 1 } else { y };
-    format!("{year:04}-{m:02}-{d:02} {hours:02}:{minutes:02}:{seconds:02} UTC")
-}
-
 fn human_timestamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1213,38 +749,6 @@ fn state_style(row: &SessionRow) -> (&'static str, u32) {
         None => ("运行中", theme::SUCCESS),
     }
 }
-
-/// 块的纯文本（用于搜索/过滤）。
-fn block_text(block: &Block) -> String {
-    match block {
-        Block::Agent { lines, .. } => lines.join("\n"),
-        Block::User { lines } => lines.join("\n"),
-        Block::Command { cmd, output, .. } => format!("{cmd}\n{}", output.join("\n")),
-        Block::Result { title, detail, .. } => format!("{title}\n{detail}"),
-    }
-}
-
-/// 关键词匹配（大小写不敏感，空查询匹配全部）。
-fn block_matches(block: &Block, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return true;
-    }
-    block_text(block).to_lowercase().contains(&query)
-}
-
-/// 从对话块中汇总「成果」清单（用于右侧成果面板）。
-fn collect_results(blocks: &[Block]) -> Vec<(usize, String, bool)> {
-    blocks
-        .iter()
-        .enumerate()
-        .filter_map(|(index, block)| match block {
-            Block::Result { title, ok, .. } => Some((index, title.clone(), *ok)),
-            _ => None,
-        })
-        .collect()
-}
-
 fn workspace_name(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     trimmed
@@ -1346,8 +850,11 @@ impl Desktop {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let dir = std::env::var("HOME")
-            .map(|home| PathBuf::from(home).join(".chorus-exports"))
+        let dir = std::env::var("CHORUS_EXPORT_DIR")
+            .map(PathBuf::from)
+            .or_else(|_| {
+                std::env::var("HOME").map(|home| PathBuf::from(home).join(".chorus-exports"))
+            })
             .unwrap_or_else(|_| std::env::temp_dir());
         let path = dir.join(format!("chorus-{}-{stamp}.md", short_id(&row.id)));
         let _ = self
@@ -2578,5 +2085,40 @@ fn main() {
     if let Err(err) = result {
         eprintln!("chorus-desktop failed: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::{history_step, input_preview_lines, render_window};
+
+    #[test]
+    fn render_window_keeps_tail() {
+        assert_eq!(render_window(10, 200), (0, 0));
+        assert_eq!(render_window(200, 200), (0, 0));
+        assert_eq!(render_window(250, 200), (50, 50));
+        assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn input_preview_keeps_last_lines() {
+        assert!(input_preview_lines("", 4).is_empty());
+        let lines = input_preview_lines("a\nb\nc\nd\ne", 3);
+        assert_eq!(lines, vec!["c", "d", "e"]);
+        assert_eq!(input_preview_lines("单行", 4), vec!["单行"]);
+    }
+
+    #[test]
+    fn history_navigation_walks_backwards_and_restores() {
+        let history = vec!["one".to_string(), "two".to_string()];
+        let (index, value) = history_step(&history, None, -1);
+        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
+        let (index, value) = history_step(&history, index, -1);
+        assert_eq!((index, value.as_deref()), (Some(0), Some("one")));
+        let (index, value) = history_step(&history, index, 1);
+        assert_eq!((index, value.as_deref()), (Some(1), Some("two")));
+        let (index, value) = history_step(&history, index, 1);
+        assert_eq!((index, value), (None, None));
+        assert_eq!(history_step(&[], None, -1), (None, None));
     }
 }
