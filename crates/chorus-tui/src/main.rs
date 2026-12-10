@@ -191,6 +191,10 @@ fn endpoints_text(client: &mut DaemonClient) -> String {
     if let Some(uptime) = info["uptime_ms"].as_u64() {
         text.push_str(&format!(" · 运行: {}", human_uptime(uptime)));
     }
+    if let Some(version) = info["version"].as_str() {
+        let proto = info["proto"].as_u64().unwrap_or(0);
+        text.push_str(&format!(" · daemon {version} (proto {proto})"));
+    }
     text
 }
 

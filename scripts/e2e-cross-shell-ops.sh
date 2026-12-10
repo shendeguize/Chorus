@@ -212,4 +212,35 @@ for pair in "TUI:${tui_secs}" "Web:${web_secs}" "WASM:${wasm_secs}"; do
   fi
 done
 
-echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+# daemon 版本/协议在三壳运维区可见且与 CLI info 一致
+cli_version=$(cli --json info | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+cli_proto=$(cli --json info | python3 -c 'import json,sys; print(json.load(sys.stdin)["proto"])')
+tr -d ' ' <"$tmp/tui-uptime.txt" | grep -q "daemon${cli_version}(proto${cli_proto})" \
+  || { echo "TUI 未显示 daemon 版本/协议"; head -8 "$tmp/tui-uptime.txt"; exit 1; }
+
+version_web_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (document.getElementById('endpoints-info')?.textContent || '');
+  for (let i = 0; i < 100 && !text().includes('daemon ${cli_version}'); i++) await sleep(200);
+  return text().includes('daemon ${cli_version} (proto ${cli_proto})') ? 'ok' : 'FAIL ' + text();
+})()"
+node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$version_web_script" "" \
+  "!!document.getElementById('endpoints-info')" >"$tmp/web-version.out" 2>"$tmp/web-version.err" \
+  || { echo "Web 版本显示失败"; tail -8 "$tmp/web-version.err"; exit 1; }
+web_version=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web-version.out" | sed 's/.*result="//;s/"$//')
+[ "$web_version" = "ok" ] || { echo "Web 版本不一致: ${web_version}"; exit 1; }
+
+version_wasm_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = () => (window.s7_endpoints_text ? window.s7_endpoints_text() : '');
+  for (let i = 0; i < 100 && !text().includes('daemon ${cli_version}'); i++) await sleep(200);
+  return text().includes('daemon ${cli_version} (proto ${cli_proto})') ? 'ok' : 'FAIL ' + text();
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$version_wasm_script" "" "!!window.s7_endpoints_text" >"$tmp/wasm-version.out" 2>"$tmp/wasm-version.err" \
+  || { echo "WASM 版本显示失败"; tail -8 "$tmp/wasm-version.err"; exit 1; }
+wasm_version=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-version.out" | sed 's/.*result="//;s/"$//')
+[ "$wasm_version" = "ok" ] || { echo "WASM 版本不一致: ${wasm_version}"; exit 1; }
+
+echo "e2e-cross-shell-ops OK: 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

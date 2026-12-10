@@ -1833,6 +1833,16 @@
   - `e2e-doctor` 断言 `[ok] proto_match: client=1 daemon=1`
 - 结论：daemon/客户端版本漂移时能被发现，而不是出现难解释的解析错误
 
+## V-2026-12-10-167 · daemon 版本/协议在三壳运维区可见
+
+- TUI 同步面板、Web `endpoints-info`、WASM `endpoints_text()` 追加 `daemon 0.1.0 (proto 1)`
+- 验证（扩展 `e2e-cross-shell-ops`）：三端文本必须与 CLI `info.version/proto` 一致
+  ```
+  e2e-cross-shell-ops OK: … daemon=0.1.0/proto1 … 在 CLI/TUI/Web/WASM 一致
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：界面可直接看到对端 daemon 版本，配合 V-166 的协议告警定位版本漂移
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

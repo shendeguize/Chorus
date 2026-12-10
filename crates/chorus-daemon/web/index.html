@@ -307,6 +307,9 @@ function connect() {
           : seconds + "s";
         text += (text ? " · " : "") + "运行: " + uptime;
       }
+      if (msg.version) {
+        text += (text ? " · " : "") + "daemon " + msg.version + " (proto " + (msg.proto ?? "?") + ")";
+      }
       $("endpoints-info").textContent = text;
     }
     if (msg.doctor && msg.storage && msg.session_summaries && msg.audit) {

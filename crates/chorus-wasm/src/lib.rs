@@ -862,6 +862,13 @@ mod wasm_impl {
                     }
                     text.push_str(&format!("运行: {uptime}"));
                 }
+                if let Some(version) = value.get("version").and_then(Value::as_str) {
+                    let proto = value.get("proto").and_then(Value::as_u64).unwrap_or(0);
+                    if !text.is_empty() {
+                        text.push_str(" · ");
+                    }
+                    text.push_str(&format!("daemon {version} (proto {proto})"));
+                }
                 unsafe { ENDPOINTS_TEXT = text };
             }
             if let Some(checks) = value.get("checks").and_then(Value::as_array) {
