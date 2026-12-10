@@ -1246,6 +1246,17 @@
 - 说明：daemon 目前不阻止对同一中断会话重复 resume（每次都会新建会话），属已知语义
 - 结论：daemon 重启后的手动恢复路径更顺手（脚本/自动化可直接用 `--last`）
 
+## V-2026-12-10-118 · resume 幂等
+
+- core `resume`：恢复时写 `<old_id>.resumed` 映射；重复 resume 若映射出的会话仍存活则直接返回它，
+  不再创建新会话（修复上一轮发现的「重复 resume 会重复建会话」语义缺口）
+- 验证：
+  - core `restart_marks_interrupted_and_resume_works` 增加幂等断言（同 id、仅 1 个运行中）
+  - `./scripts/e2e-resume-idempotent.sh`：杀 daemon → 重启 → `resume` 两次返回同一 id →
+    仅 1 个 running → 输入 `idem-ok` 收到回显
+- 已知边界：映射会话若也已中断（再次 daemon 重启），再次 resume 会从原 meta 新建并覆盖映射
+- 结论：多壳并发恢复同一会话时不会再重复创建
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

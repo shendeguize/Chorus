@@ -14,7 +14,7 @@ Web 与移动端为远程管控壳；接入用户自带的 Agent CLI 与模型�
 - 单机 20 并发会话，常驻 < 2 GB，10k 事件回放 < 1.5 s
 - 桌面冷启动 < 800 ms；WASM Web 首屏（LAN）< 2 s
 - 手机审批往返（LAN）< 200 ms
-- daemon 崩溃 5 s 内重连，会话标记 `interrupted` 且可 `resume`（CLI 支持 `resume --last` 直接恢复最近中断会话）
+- daemon 崩溃 5 s 内重连，会话标记 `interrupted` 且可 `resume`（CLI 支持 `resume --last`；`resume` 幂等，重复调用返回同一恢复会话）
 - 服务端无明文凭据（自动校验）
 - 插件越权 100% 拦截；WASM `trap` 不影响核心
 - Top5 Agent CLI 各 2 个版本兼容矩阵通过
@@ -118,7 +118,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 - 跨目标编译：macOS x86_64 / Linux x86_64+aarch64 / Windows msvc 全部通过
 - `chorus-core`：`EventLog`（分段 CBOR 日志、截断容忍、断点续传）+ `SessionManager`（真实 PTY → 事件 → 多订阅者、冷会话回放、进程树回收）
 - `chorus-daemon`：Unix socket + NDJSON 控制面（create/subscribe/input/resize/kill/list/resume），
-  端到端测试覆盖「创建→交互→退出→重启回放」；daemon 重启后未结束会话标记 `interrupted` 并可 `resume`（CLI 支持 `resume --last` 直接恢复最近中断会话）
+  端到端测试覆盖「创建→交互→退出→重启回放」；daemon 重启后未结束会话标记 `interrupted` 并可 `resume`（CLI 支持 `resume --last`；`resume` 幂等，重复调用返回同一恢复会话）
 - `chorus-client`：daemon 客户端（控制连接 + 独立订阅连接，避免事件流阻塞命令）
 - `chorus-tui`：ratatui 会话列表 + 输出面板 + 状态栏；支持交互模式与 `--snapshot` 无 TTY 渲染
 - `chorus-plugins-official`：Agent 适配器契约（id/program/detect/spawn_spec），已真实探测 claude / codex
