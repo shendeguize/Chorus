@@ -66,6 +66,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-approval-policy.sh
   echo "==> e2e: approval policy ui"
   ./scripts/e2e-approval-policy-ui.sh
+  echo "==> e2e: wasm approval policy"
+  ./scripts/e2e-wasm-policy.sh
   echo "==> e2e: tui snapshot recovery"
   ./scripts/e2e-tui-recovery.sh
   echo "==> e2e: web shell"

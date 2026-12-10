@@ -989,6 +989,17 @@
   ```
 - 结论：审批自动通过策略在 TUI/Web 均可直接管理，无需命令行
 
+## V-2026-12-10-96 · WASM 壳审批策略管理
+
+- wasm：导出 `policy_refresh / policy_add / policy_remove / policy_text_*`，处理 `policy` 回复
+- 页面：展示规则列表（每条「移除」）+ 输入框「添加」，操作后自动刷新
+- 验证 `./scripts/e2e-wasm-policy.sh`：CLI 加 `/tmp/workspace` → WASM 可见 → 页面加 `/tmp/other` →
+  出现 → 移除 → 消失；CLI 侧规则保持一致
+  ```
+  CDP-PASS script result="step-policy-visible,step-policy-add,step-policy-remove"
+  ```
+- 结论：审批策略管理在 TUI/Web/WASM 三壳齐备
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
