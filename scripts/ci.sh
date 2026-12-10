@@ -80,6 +80,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-wasm-audit.sh
   echo "==> e2e: credential operation audit"
   ./scripts/e2e-credential-audit.sh
+  echo "==> e2e: audit retention policy"
+  ./scripts/e2e-audit-retention.sh
   echo "==> e2e: tui snapshot recovery"
   ./scripts/e2e-tui-recovery.sh
   echo "==> e2e: web shell"

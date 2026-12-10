@@ -1085,6 +1085,18 @@
   审计含 `vault set/export/pair-initiate/rotate`，且**不含任何明文凭据值**（审计文件与数据目录均检查）
 - 结论：凭据生命周期操作可审计，敏感值不落审计
 
+## V-2026-12-10-104 · 审计保留策略统一
+
+- 新增 `chorus_core::audit`：`append_line / append_line_with_limit / read_lines / read_json / max_bytes`；
+  超上限保留最近一半，上限由 `CHORUS_AUDIT_MAX_BYTES` 统一控制（默认 1 MiB）
+- 策略审计、凭据审计改用该 helper；插件审计的上限读取也改走 `max_bytes()`（保留“轮转到 .1”语义以兼容既有验证）
+- 验证：
+  - 单测 `append_line_truncates_when_over_limit`（超限裁剪、保留最新、丢弃最旧）
+  - `./scripts/e2e-audit-retention.sh`：`CHORUS_AUDIT_MAX_BYTES=1024` 下各写 40 条 →
+    策略审计 528 B / 凭据审计 741 B，最新条目可查、旧条目已裁剪
+  - 回归：plugin-trust（轮转 .1）、credential/policy/unified audit 全部通过
+- 结论：审计文件大小有统一上限，查询接口不受裁剪影响
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
