@@ -68,13 +68,25 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
     if (!(await wait(() => rows().includes('vault') && !rows().includes('policy')))) {
       return 'FAIL filter2; ' + rows();
     }
-    return 'step-tui-visible,step-web-filter';
+    document.getElementById('audit-source').value = '';
+    document.getElementById('audit-refresh').click();
+    if (!(await wait(() => rows().includes('policy') && rows().includes('vault')))) {
+      return 'FAIL reset; ' + rows();
+    }
+    const jsonl = window.auditJsonl();
+    const lines = jsonl.split('\n').filter(Boolean);
+    if (!lines.length) return 'FAIL export-empty';
+    for (const line of lines) {
+      const entry = JSON.parse(line);
+      if (!entry.source || !entry.action) return 'FAIL export-fields; ' + line;
+    }
+    return 'step-tui-visible,step-web-filter,step-export';
   })()"
   node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$script" \
-    "step-web-filter" \
+    "step-web-filter|step-export" \
     "(document.getElementById('audit-list')?.textContent || '').includes('policy')" \
     >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "Web 审计过滤失败"; tail -8 "$tmp/cdp.err"; exit 1; }
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
-echo "e2e-audit-filter OK: --source 精确过滤，--export 生成 JSONL，TUI/Web 可切换来源"
+echo "e2e-audit-filter OK: --source 精确过滤，CLI/Web 均可导出 JSONL，TUI/Web 可切换来源"
