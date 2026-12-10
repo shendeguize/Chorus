@@ -438,12 +438,31 @@ if [ -n "${SHELL_LATENCY_HISTORY:-}" ]; then
   if [ -s "$SHELL_LATENCY_HISTORY" ]; then
     prev=$(tail -1 "$SHELL_LATENCY_HISTORY")
     printf '%s\n' "$entry" >>"$SHELL_LATENCY_HISTORY"
-    python3 - "$prev" "$entry" <<'PY'
-import json, sys
+    trend_status=0
+    trend_out=$(python3 - "$prev" "$entry" <<'PY'
+import json, os, sys
 prev, cur = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 fields = ["web_load_ms", "web_connect_ms", "wasm_load_ms", "wasm_instantiate_ms"]
 print("shell 加载趋势（上次→本次）: " + " ".join(f"{f}={prev.get(f, 0)}→{cur.get(f, 0)}" for f in fields))
+limit = float(os.environ.get("SHELL_MAX_REGRESSION", "3.0"))
+floor_ms = float(os.environ.get("SHELL_REGRESSION_FLOOR_MS", "10"))
+min_delta_ms = float(os.environ.get("SHELL_REGRESSION_MIN_DELTA_MS", "40"))
+regressions = []
+for field in fields:
+    before, after = prev.get(field, 0), cur.get(field, 0)
+    if before >= floor_ms and (after - before) >= min_delta_ms and after > before * limit:
+        regressions.append(f"{field} {before}→{after} (x{after / before:.1f})")
+if regressions:
+    print("WARN shell 加载明显变慢（阈值 x" + str(limit) + "）: " + "; ".join(regressions))
+    if os.environ.get("SHELL_STRICT") == "1":
+        sys.exit(3)
 PY
+    ) || trend_status=$?
+    printf '%s\n' "$trend_out"
+    if [ "$trend_status" -eq 3 ]; then
+      echo "FAIL shell 加载退化超过 SHELL_MAX_REGRESSION（SHELL_STRICT=1）"
+      exit 1
+    fi
   else
     printf '%s\n' "$entry" >>"$SHELL_LATENCY_HISTORY"
     echo "shell 加载趋势: 首次记录写入 $SHELL_LATENCY_HISTORY"

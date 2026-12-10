@@ -2131,6 +2131,17 @@
 - 验证：连续两次运行各写 1 行，趋势打印正常；全量 CI 通过
 - 结论：Web/WASM 启动性能可与 rtt/echo/stream/5MB 压缩并列做跨轮趋势对比（V-132 同机制）
 
+## V-2026-12-10-194 · 壳层加载退化告警
+
+- 壳层加载趋势加入退化判定：基线 ≥`SHELL_REGRESSION_FLOOR_MS`（默认 10ms）且绝对增量
+  ≥`SHELL_REGRESSION_MIN_DELTA_MS`（默认 40ms）且超过 `SHELL_MAX_REGRESSION`（默认 x3）时
+  打印 `WARN shell 加载明显变慢`；`SHELL_STRICT=1` 直接失败（ci.sh 的 `--strict-latency` 同时作用于壳层）
+- 验证：
+  - 构造基线 `wasm_load_ms=20`，实测 203 → `WARN … x10.2` + strict 退出 1
+  - 正常历史（wasm 200→204）：无告警、退出 0
+- 全量 CI（含 strict）通过
+- 结论：Web/WASM 启动变慢会被门禁捕获，不会被「看起来还能用」掩盖
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
