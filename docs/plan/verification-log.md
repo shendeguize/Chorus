@@ -2374,6 +2374,16 @@
     ```
     export-ok: 成果与命令清单完整
     ```
+- 导出质量修正（实测样例发现）：
+  - 时间戳由 `unix:1796932282` 改为 `YYYY-MM-DD HH:MM:SS UTC`（civil-from-days 手写实现，不引 chrono）
+  - 命令状态从 `已完成` 修正为 `成功`：命令输出命中 `check-docs OK`/`build-wasm OK` 等成果关键词时
+    复用 `classify_result` 判定 ok（新增 `command_success_detected_from_output` 单测）
+  - 实测导出样例：
+    ```
+    生成时间: 2026-12-10 19:51:49 UTC
+    ## 成果（2）  ✅ 测试通过 · 130 passed / ✅ 文档一致性检查通过
+    ## 命令（2）  `cargo test --workspace` · 成功 · 1 行输出 / `./scripts/check-docs.sh` · 成功 · 3 行输出
+    ```
 - 结论：一次会话完成后可以直接把「成果」导出成可粘贴、可归档的 Markdown
 
 ## V-2026-12-10-08 · 跨目标编译检查

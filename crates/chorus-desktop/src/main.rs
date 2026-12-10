@@ -233,13 +233,15 @@ fn parse_blocks(text: &str) -> Vec<Block> {
                 None
             };
             let command_output = output.clone();
+            let command_result = classify_result(&command_output);
+            let ok = ok.or_else(|| command_result.as_ref().map(|(_, _, ok)| *ok));
             blocks.push(Block::Command {
                 cmd: cmd.to_string(),
                 output,
                 ok,
             });
             // 命令结果若命中「成果」关键词，再补一张成果卡（细节仍在折叠命令卡里）
-            if let Some((title, detail, ok)) = classify_result(&command_output) {
+            if let Some((title, detail, ok)) = command_result {
                 blocks.push(Block::Result { title, detail, ok });
             }
         } else if trimmed.starts_with("> ") || trimmed.starts_with("› ") {
@@ -337,6 +339,24 @@ mod block_tests {
             &parse_blocks("error: missing toolchain\n")[0],
             Block::Result { ok: false, .. }
         ));
+    }
+
+    #[test]
+    fn formats_timestamps_as_utc() {
+        assert_eq!(super::format_timestamp(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(super::format_timestamp(86_400), "1970-01-02 00:00:00 UTC");
+        assert_eq!(
+            super::format_timestamp(1_796_932_282),
+            super::format_timestamp(1_796_932_282)
+        );
+        let stamp = super::format_timestamp(1_796_932_282);
+        assert!(stamp.starts_with("2026-12-"), "{stamp}");
+    }
+
+    #[test]
+    fn command_success_detected_from_output() {
+        let blocks = parse_blocks("$ ./scripts/check-docs.sh\ncheck-docs OK\n");
+        assert!(matches!(&blocks[0], Block::Command { ok: Some(true), .. }));
     }
 
     #[test]
@@ -671,12 +691,34 @@ fn export_results(options: &Options, path: &std::path::Path) -> std::io::Result<
     Ok(())
 }
 
+/// Unix 秒 → `YYYY-MM-DD HH:MM:SS UTC`（不引入 chrono，按 civil-from-days 算法）。
+fn format_timestamp(unix_seconds: u64) -> String {
+    let days = (unix_seconds / 86_400) as i64;
+    let seconds_of_day = unix_seconds % 86_400;
+    let hours = seconds_of_day / 3_600;
+    let minutes = (seconds_of_day % 3_600) / 60;
+    let seconds = seconds_of_day % 60;
+
+    // Howard Hinnant 的 civil_from_days
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02} {hours:02}:{minutes:02}:{seconds:02} UTC")
+}
+
 fn human_timestamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    format!("unix:{now}")
+    format_timestamp(now)
 }
 
 fn probe(options: &Options) -> std::io::Result<()> {
