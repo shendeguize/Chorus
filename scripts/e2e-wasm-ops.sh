@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# WASM 壳运维视图：存储统计与运行时自检可见、可刷新。
+set -euo pipefail
+
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+cd "$(dirname "$0")/.."
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -x "$CHROME" ] || { echo "e2e-wasm-ops SKIP（未安装 Chrome）"; exit 0; }
+command -v node >/dev/null 2>&1 || { echo "e2e-wasm-ops SKIP（未安装 node）"; exit 0; }
+
+./crates/chorus-wasm/build.sh >/dev/null
+cargo build --quiet -p chorus-daemon -p chorus-cli
+CLI=./target/debug/chorus-cli
+
+tmp="$(mktemp -d /tmp/chorus-e2e-wasm-ops.XXXXXX)"
+cleanup() { { kill "${daemon_pid:-0}"; wait "${daemon_pid:-0}"; } 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --ws 127.0.0.1:0 --http 127.0.0.1:0 \
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 60); do
+  grep -q "READY ws://" "$tmp/daemon.log" 2>/dev/null && grep -q "READY http://" "$tmp/daemon.log" 2>/dev/null && break
+  sleep 0.1
+done
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+[ -n "$ws_addr" ] && [ -n "$http_addr" ] || { echo "daemon 未就绪"; exit 1; }
+
+$CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'ops\n'; sleep 60" \
+  --agent wasm-ops --workspace /tmp >/dev/null
+
+script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 200) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const storage = () => (window.s7_storage_text ? window.s7_storage_text() : '');
+  const doctor = () => (window.s7_doctor_text ? window.s7_doctor_text() : '');
+  if (!(await wait(() => storage().includes('sessions=')))) return 'FAIL no-storage; ' + storage();
+  if (!(await wait(() => doctor().includes('data_dir_writable')))) return 'FAIL no-doctor; ' + doctor();
+  if (!(await wait(() => doctor().includes('plugin_trust')))) return 'FAIL no-trust';
+  window.s7_storage_refresh();
+  window.s7_doctor_refresh();
+  if (!(await wait(() => storage().includes('数据目录')))) return 'FAIL refresh-storage';
+  if (!(await wait(() => doctor().includes('storage'))) ) return 'FAIL refresh-doctor';
+  return 'step-storage-visible,step-doctor-visible';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$script" "step-storage-visible|step-doctor-visible" \
+  "!!window.s7_storage_text && !!window.s7_doctor_text" \
+  >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "WASM 运维视图失败"; tail -8 "$tmp/cdp.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
+
+echo "e2e-wasm-ops OK: WASM 展示存储统计与自检结果并可刷新"

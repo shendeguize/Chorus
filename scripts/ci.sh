@@ -90,6 +90,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-audit-ui.sh
   echo "==> e2e: wasm unified audit"
   ./scripts/e2e-wasm-audit.sh
+  echo "==> e2e: wasm ops view"
+  ./scripts/e2e-wasm-ops.sh
   echo "==> e2e: credential operation audit"
   ./scripts/e2e-credential-audit.sh
   echo "==> e2e: audit retention policy"

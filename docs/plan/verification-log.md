@@ -1349,6 +1349,35 @@
   ```
 - 结论：自检结果在 CLI / TUI / Web 都可见
 
+## V-2026-12-10-127 · WASM 运维视图（存储 + 自检）与页面脚本语法门禁
+
+- WASM：导出 `storage_refresh / storage_text_*`、`doctor_refresh / doctor_text_*`；
+  ctrl 回复渲染存储行与 `[status] name detail` 自检行；页面新增两个区块与刷新按钮；重连后一并刷新
+- **过程发现的真实问题**：批量编辑页面时把注释/代码拼坏，页面脚本语法错误导致所有 wasm 前端函数未定义
+  → 在 `check-docs.sh` 新增**页面内嵌 JS 语法检查**（node --check，覆盖 wasm 页与 web 页），
+  语法错误会让 CI 直接失败
+- 验证：
+  - 新 `./scripts/e2e-wasm-ops.sh`：页面显示存储统计与自检（含 `plugin_trust`），刷新按钮生效
+    `step-storage-visible,step-doctor-visible`
+  - wasm 回归 6 个 E2E 全过（client/resume/policy/approval/resize/audit）
+- 结论：WASM 运维视图与三壳对齐；页面脚本从此有语法门禁
+
+## V-2026-12-10-128 · 修复高吞吐下的读取线程性能退化（恢复日志压缩）
+
+- **CI 暴露的真实回归**：`e2e-tui-recovery` 连续失败「日志未压缩」，core 高吞吐测试也失败，耗时从 ~4s 涨到 26s
+- 根因：审批探测在**每个 32KiB 分片**上都执行（4KiB 尾窗 strip_ansi + lowercase），
+  PTY 分片实际很小（数百字节）→ 每块固定 ~8KiB 额外开销，5MB 输出时读取线程严重滞后，
+  退出压缩在 reader 尚未排空时执行（3s 上限）→ 只压到部分数据、无截断标记
+- 修复：探测降为**每 8 个分片一次**，并在 `recv_timeout` 空闲分支补一次扫描（低吞吐单行提示仍可捕获）
+- 验证：
+  - core 16 个集成测试全过（高吞吐压缩测试恢复 ~4s 且 truncated=true）
+  - `e2e-tui-recovery OK: truncated=true 日志 1,140,865 bytes`
+  - 审批相关 E2E 全过：approval-watch / approval-policy / events
+- **随之暴露的第二个问题**：空闲扫描会把 resolve 后仍留在尾部的同一提示再次上报（ApprovalResolved 后立刻又
+  ApprovalRequested），WASM 审批 E2E 报「not-cleared」
+  → 增加 `output_bytes / approval_resolved_at_bytes`：resolve 后**没有新输出**时不再重复触发
+- 结论：探测开销与吞吐解耦；空闲扫描保证提示不漏，且同一提示不会在 resolve 后重复上报
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
