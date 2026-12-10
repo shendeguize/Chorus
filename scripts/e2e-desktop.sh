@@ -56,6 +56,23 @@ assert "测试通过" in result_block["title"], result_block
 print(f"probe-ok: sessions={len(rows)} blocks={kinds} result={result_block['title']}")
 PY
 
+# 1b) 成果导出（Markdown）
+export_path="$tmp/export.md"
+$DESKTOP --socket "$tmp/d.sock" --export-results "$export_path" >"$tmp/export.out"
+grep -q "$export_path" "$tmp/export.out" || { echo "导出未输出路径"; cat "$tmp/export.out"; exit 1; }
+[ -s "$export_path" ] || { echo "导出文件为空"; exit 1; }
+python3 - "$export_path" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "# Chorus 会话成果" in text, text[:400]
+assert "## 成果（" in text, text[:400]
+assert "✅ 测试通过" in text, text[:600]
+assert "## 命令（" in text, text[:600]
+assert "echo demo-command" in text, text[:600]
+assert "cargo test --workspace" in text, text[:600]
+print("export-ok: 成果与命令清单完整")
+PY
+
 # 2) GUI：需要 macOS + Metal 工具链（否则 SKIP 这部分）
 if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
   # 2a) 自动退出冒烟：窗口创建 + 存活
@@ -108,4 +125,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe 通过，窗口可开窗，实时回显/审批闭环/断线重连验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/成果导出/开窗/实时回显/审批/断线重连均验证通过"

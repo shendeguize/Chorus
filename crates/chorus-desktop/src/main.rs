@@ -340,6 +340,44 @@ mod block_tests {
     }
 
     #[test]
+    fn results_markdown_lists_results_and_commands() {
+        let blocks = parse_blocks(
+            "我先跑测试。\n\n$ cargo test --workspace\ntest result: ok. 128 passed; 0 failed\n\n$ ./scripts/check-docs.sh\ncheck-docs OK\n",
+        );
+        let row = chorus_client::SessionRow {
+            id: "s123".into(),
+            agent: "claude".into(),
+            workspace: "/tmp/project".into(),
+            pid: 1,
+            exit_code: None,
+            interrupted: false,
+        };
+        let md = super::results_markdown(&row, &blocks, "unix:0");
+        assert!(md.contains("# Chorus 会话成果"), "{md}");
+        assert!(md.contains("## 成果（2）"), "{md}");
+        assert!(md.contains("✅ 测试通过"), "{md}");
+        assert!(md.contains("✅ 文档一致性检查通过"), "{md}");
+        assert!(md.contains("## 命令（2）"), "{md}");
+        assert!(md.contains("`cargo test --workspace` · 成功"), "{md}");
+    }
+
+    #[test]
+    fn results_markdown_handles_empty_session() {
+        let row = chorus_client::SessionRow {
+            id: "s-empty".into(),
+            agent: String::new(),
+            workspace: "/tmp".into(),
+            pid: 1,
+            exit_code: Some(0),
+            interrupted: false,
+        };
+        let md = super::results_markdown(&row, &[], "unix:1");
+        assert!(md.contains("## 成果（0）"), "{md}");
+        assert!(md.contains("_本次会话还没有可识别的成果"), "{md}");
+        assert!(md.contains("已退出（code=0）"), "{md}");
+    }
+
+    #[test]
     fn render_window_keeps_tail() {
         assert_eq!(super::render_window(10, 200), (0, 0));
         assert_eq!(super::render_window(200, 200), (0, 0));
@@ -400,6 +438,7 @@ struct Options {
     tcp: Option<String>,
     token: Option<String>,
     probe: bool,
+    export_results: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
     tail_bytes: usize,
@@ -412,6 +451,7 @@ fn parse_args() -> Options {
         tcp: None,
         token: None,
         probe: false,
+        export_results: None,
         demo: false,
         demo_reconnect: false,
         tail_bytes: DEFAULT_TAIL_BYTES,
@@ -427,6 +467,11 @@ fn parse_args() -> Options {
             "--tcp" => options.tcp = Some(args.next().expect("--tcp 需要参数")),
             "--token" => options.token = args.next(),
             "--probe" => options.probe = true,
+            "--export-results" => {
+                options.export_results = Some(PathBuf::from(
+                    args.next().expect("--export-results 需要路径"),
+                ));
+            }
             "--demo" => options.demo = true,
             "--demo-reconnect" => options.demo_reconnect = true,
             "--tail-bytes" => {
@@ -526,6 +571,114 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
     })
 }
 
+/// 生成「本次会话产出了什么」的 Markdown 摘要（成果 + 命令清单）。
+fn results_markdown(session: &SessionRow, blocks: &[Block], generated_at: &str) -> String {
+    let results = collect_results(blocks);
+    let commands: Vec<&Block> = blocks
+        .iter()
+        .filter(|block| matches!(block, Block::Command { .. }))
+        .collect();
+    let mut out = String::new();
+    out.push_str("# Chorus 会话成果\n\n");
+    out.push_str(&format!("- 会话: `{}`\n", session.id));
+    out.push_str(&format!(
+        "- agent: {}\n",
+        if session.agent.is_empty() {
+            "shell"
+        } else {
+            session.agent.as_str()
+        }
+    ));
+    out.push_str(&format!("- 工作区: `{}`\n", session.workspace));
+    out.push_str(&format!("- 生成时间: {generated_at}\n"));
+    out.push_str(&format!(
+        "- 状态: {}\n\n",
+        match session.exit_code {
+            Some(code) => format!("已退出（code={code}）"),
+            None if session.interrupted => "可恢复（daemon 重启过）".to_string(),
+            None => "运行中".to_string(),
+        }
+    ));
+
+    out.push_str(&format!("## 成果（{}）\n\n", results.len()));
+    if results.is_empty() {
+        out.push_str("_本次会话还没有可识别的成果（测试/构建/文档检查完成后会自动汇总）_\n\n");
+    } else {
+        for (_, title, ok) in &results {
+            out.push_str(&format!("- {} {}\n", if *ok { "✅" } else { "❌" }, title));
+        }
+        out.push('\n');
+    }
+
+    out.push_str(&format!("## 命令（{}）\n\n", commands.len()));
+    if commands.is_empty() {
+        out.push_str("_没有执行命令_\n");
+    } else {
+        for block in commands {
+            if let Block::Command { cmd, output, ok } = block {
+                let status = match ok {
+                    Some(true) => "成功",
+                    Some(false) => "失败",
+                    None => "已完成",
+                };
+                out.push_str(&format!(
+                    "- `{}` · {} · {} 行输出\n",
+                    cmd,
+                    status,
+                    output.len()
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn export_markdown_for(
+    client: &mut DaemonClient,
+    row: &SessionRow,
+    tail_bytes: usize,
+    path: &std::path::Path,
+) -> std::io::Result<()> {
+    let snapshot = client.snapshot(&row.id, tail_bytes)?;
+    let tail = render_tail(snapshot["tail"].as_str().unwrap_or_default());
+    let blocks = parse_blocks(&tail);
+    let markdown = results_markdown(row, &blocks, &human_timestamp());
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    std::fs::write(path, markdown)?;
+    Ok(())
+}
+
+/// 导出当前（或第一个运行中）会话的成果 Markdown。
+fn export_results(options: &Options, path: &std::path::Path) -> std::io::Result<()> {
+    let mut client = connect(options)?;
+    let sessions = client.list()?;
+    let Some(row) = sessions
+        .iter()
+        .find(|row| row.exit_code.is_none() && !row.interrupted)
+        .or_else(|| sessions.first())
+    else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "没有可导出的会话",
+        ));
+    };
+    export_markdown_for(&mut client, row, options.tail_bytes, path)?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+fn human_timestamp() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format!("unix:{now}")
+}
+
 fn probe(options: &Options) -> std::io::Result<()> {
     let mut client = connect(options)?;
     let sessions = client.list()?;
@@ -603,6 +756,9 @@ enum Request {
         agent: String,
         workspace: String,
     },
+    ExportResults {
+        path: PathBuf,
+    },
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -676,6 +832,27 @@ fn spawn_worker(
                                 needs_refresh = true;
                             }
                             Err(err) => eprintln!("desktop worker create failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::ExportResults { path }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let row = last_snapshot
+                            .sessions
+                            .iter()
+                            .find(|row| Some(&row.id) == selected.as_ref())
+                            .or_else(|| last_snapshot.sessions.first())
+                            .cloned();
+                        if let Some(row) = row {
+                            match export_markdown_for(
+                                active_client,
+                                &row,
+                                options.tail_bytes,
+                                &path,
+                            ) {
+                                Ok(()) => eprintln!("desktop: exported {}", path.display()),
+                                Err(err) => eprintln!("desktop worker export failed: {err}"),
+                            }
                         }
                     }
                 }
@@ -1072,6 +1249,25 @@ impl Desktop {
         }
     }
 
+    fn export(&mut self) {
+        let Some(row) = self.sessions.get(self.selected) else {
+            self.status = "没有可导出的会话".into();
+            return;
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let dir = std::env::var("HOME")
+            .map(|home| PathBuf::from(home).join(".chorus-exports"))
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let path = dir.join(format!("chorus-{}-{stamp}.md", short_id(&row.id)));
+        let _ = self
+            .requests
+            .send(Request::ExportResults { path: path.clone() });
+        self.status = format!("已导出成果到 {}", path.display());
+    }
+
     fn resolve_approval(&mut self, approved: bool) {
         let target = self
             .approval
@@ -1141,6 +1337,7 @@ impl Desktop {
             }
             "enter" if event.keystroke.modifiers.shift => self.input.push('\n'),
             "r" => self.refresh(),
+            "e" => self.export(),
             "g" => self
                 .scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
@@ -1826,7 +2023,7 @@ impl gpui::Render for Desktop {
                                 div()
                                     .text_xs()
                                     .text_color(c(theme::FAINT))
-                                    .child("点击定位"),
+                                    .child("e 导出 · 点击定位"),
                             ),
                     )
                     .child(
@@ -1909,7 +2106,7 @@ impl gpui::Render for Desktop {
                     .border_t_1()
                     .border_color(c(theme::BORDER))
                     .child(div().text_xs().text_color(c(theme::FAINT)).child(
-                        "j/k 切换 · Enter 发送 · 滚轮/点卡片查看输出 · g/G 顶部/底部 · y/n 审批 · q 退出",
+                        "j/k 切换 · Enter 发送 · e 导出成果 · 滚轮查看输出 · y/n 审批 · q 退出",
                     ))
                     .child(
                         div()
@@ -1948,6 +2145,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         tcp: options.tcp.clone(),
         token: options.token.clone(),
         probe: false,
+        export_results: None,
         demo: false,
         demo_reconnect: false,
         tail_bytes: options.tail_bytes,
@@ -2208,7 +2406,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
 
 fn main() {
     let options = parse_args();
-    let result = if options.probe {
+    let result = if let Some(path) = options.export_results.clone() {
+        export_results(&options, &path)
+    } else if options.probe {
         probe(&options)
     } else {
         run_gui(options)

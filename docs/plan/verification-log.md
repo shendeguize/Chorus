@@ -2361,6 +2361,21 @@
   - 手动 `open target/Chorus.app` → 进程存活、窗口创建、空态提示可见（cua 截图）
 - 结论：桌面壳现在可以作为普通 macOS 应用双击启动
 
+## V-2026-12-10-210 · 成果导出 Markdown（可交付「产出了什么」）
+
+- 新增 `--export-results <path>`：连接 daemon → 取当前（或第一个运行中）会话快照 → 解析对话块 →
+  生成 Markdown（会话信息 / 成果清单 ✅❌ / 命令清单含状态与输出行数）
+- 界面：`e` 键导出到 `~/.chorus-exports/chorus-<id>-<ts>.md`，状态栏显示路径；成果面板标题提示「e 导出」
+- 验证：
+  - 桌面单测 12 个（新增 `results_markdown_lists_results_and_commands`、
+    `results_markdown_handles_empty_session`）
+  - `e2e-desktop` 新增导出阶段：断言文件含「# Chorus 会话成果」「## 成果（N）」
+    「✅ 测试通过」「## 命令（N）」「`echo demo-command`」
+    ```
+    export-ok: 成果与命令清单完整
+    ```
+- 结论：一次会话完成后可以直接把「成果」导出成可粘贴、可归档的 Markdown
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
