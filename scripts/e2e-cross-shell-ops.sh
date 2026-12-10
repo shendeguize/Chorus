@@ -258,6 +258,13 @@ web_visibility_script="(async () => {
   if (!(await wait(() => (window.opsRefreshes || 0) > before))) {
     return 'FAIL no-refresh; before=' + before + ' now=' + (window.opsRefreshes || 0);
   }
+  // 2s 内重复可见事件应被合并；force 时仍可刷新
+  const afterFirst = window.opsRefreshes || 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await sleep(300);
+  if ((window.opsRefreshes || 0) !== afterFirst) return 'FAIL not-throttled';
+  if (!window.refreshOps(true)) return 'FAIL force-refresh';
+  if (!(await wait(() => (window.opsRefreshes || 0) > afterFirst))) return 'FAIL force-count';
   return 'step-web-visibility-refresh';
 })()"
 node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_visibility_script" "" \
@@ -279,6 +286,12 @@ wasm_visibility_script="(async () => {
   if (!(await wait(() => (window.opsRefreshes || 0) > before))) {
     return 'FAIL no-refresh; before=' + before + ' now=' + (window.opsRefreshes || 0);
   }
+  const afterFirst = window.opsRefreshes || 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await sleep(300);
+  if ((window.opsRefreshes || 0) !== afterFirst) return 'FAIL not-throttled';
+  if (!window.refreshOps(true)) return 'FAIL force-refresh';
+  if (!(await wait(() => (window.opsRefreshes || 0) > afterFirst))) return 'FAIL force-count';
   return 'step-wasm-visibility-refresh';
 })()"
 node scripts/cdp-drive.mjs script \
@@ -319,4 +332,4 @@ node scripts/cdp-drive.mjs script \
 wasm_proto=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/wasm-proto.out" | sed 's/.*result="//;s/"$//')
 [ "$wasm_proto" = "ok" ] || { echo "WASM 协议横幅异常: ${wasm_proto}"; exit 1; }
 
-echo "e2e-cross-shell-ops OK: visibility-refresh 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"
+echo "e2e-cross-shell-ops OK: visibility-refresh+throttle 端点=${socket_path} sessions=${cli_sessions} fails=${cli_fails} uptime=${cli_secs}s daemon=${cli_version}/proto${cli_proto} diagnostics=${cli_shape} 在 CLI/TUI/Web/WASM 一致"

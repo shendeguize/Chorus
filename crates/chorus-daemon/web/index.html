@@ -457,8 +457,12 @@ $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send")
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };
 // 运维数据刷新（窗口重新可见时）：避免标签页长时间后台后看到过期信息
 window.opsRefreshes = 0;
-window.refreshOps = () => {
+let lastOpsRefreshMs = 0;
+window.refreshOps = (force) => {
   if (!ctrl || ctrl.readyState !== 1) return false;
+  const now = Date.now();
+  if (!force && now - lastOpsRefreshMs < 2000) return false;
+  lastOpsRefreshMs = now;
   send({cmd: "info"});
   send({cmd: "storage"});
   send({cmd: "doctor"});

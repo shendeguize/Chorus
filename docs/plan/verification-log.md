@@ -1870,6 +1870,20 @@
 - 连跑 3 次 + 全量 CI 通过
 - 结论：后台标签页回到前台不会停留在过期运维数据上
 
+## V-2026-12-10-170 · 运维刷新节流
+
+- Web/WASM `refreshOps(force)`：2s 内的重复 `visibilitychange` 合并为一次刷新；`force=true` 可强制
+- 验证（扩展 `e2e-cross-shell-ops`）：
+  1. 首次可见事件触发刷新（计数 +1）
+  2. 300ms 内再次可见事件**不增加**计数（节流）
+  3. `refreshOps(true)` 强制刷新并增加计数
+  ```
+  CDP-PASS script result="step-web-visibility-refresh"
+  CDP-PASS script result="step-wasm-visibility-refresh"
+  ```
+- 连跑 3 次 + 全量 CI 通过
+- 结论：频繁切换标签页不会造成运维请求风暴
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

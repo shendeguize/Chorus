@@ -306,8 +306,12 @@ window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true;
 window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
 window.s7_proto_major = () => instance.exports.proto_major();
 window.opsRefreshes = 0;
-window.refreshOps = () => {
+let lastOpsRefreshMs = 0;
+window.refreshOps = (force) => {
   if (!instance || instance.exports.authenticated() !== 1) return false;
+  const now = Date.now();
+  if (!force && now - lastOpsRefreshMs < 2000) return false;
+  lastOpsRefreshMs = now;
   window.s7_info_refresh();
   window.s7_storage_refresh();
   window.s7_doctor_refresh();
