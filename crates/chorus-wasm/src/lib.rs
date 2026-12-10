@@ -48,6 +48,7 @@ mod wasm_impl {
     static mut POLICY_TEXT: String = String::new();
     static mut STORAGE_TEXT: String = String::new();
     static mut DOCTOR_TEXT: String = String::new();
+    static mut ENDPOINTS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
     static mut AUDIT_SINCE_AGO_MS: u64 = 0;
@@ -96,6 +97,7 @@ mod wasm_impl {
             POLICY_TEXT.clear();
             STORAGE_TEXT.clear();
             DOCTOR_TEXT.clear();
+            ENDPOINTS_TEXT.clear();
             AUDIT_TEXT.clear();
             AUDIT_SOURCE.clear();
             AUDIT_SINCE_AGO_MS = 0;
@@ -539,6 +541,23 @@ mod wasm_impl {
         unsafe { DOCTOR_TEXT.len() }
     }
 
+    /// 查找监听端点（info）。
+    #[no_mangle]
+    pub extern "C" fn info_refresh() {
+        send("{\"cmd\":\"info\"}", CTRL);
+    }
+
+    /// 监听端点文本。
+    #[no_mangle]
+    pub extern "C" fn endpoints_text_ptr() -> *const u8 {
+        unsafe { ENDPOINTS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn endpoints_text_len() -> usize {
+        unsafe { ENDPOINTS_TEXT.len() }
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
@@ -790,6 +809,21 @@ mod wasm_impl {
                 );
                 unsafe { STORAGE_TEXT = text };
             }
+            if let Some(endpoints) = value.get("endpoints") {
+                let mut parts = Vec::new();
+                for key in ["socket", "tcp", "http", "ws"] {
+                    if let Some(item) = endpoints.get(key).and_then(Value::as_str) {
+                        parts.push(format!("{key}={item}"));
+                    }
+                }
+                unsafe {
+                    ENDPOINTS_TEXT = if parts.is_empty() {
+                        String::new()
+                    } else {
+                        format!("监听: {}", parts.join(" "))
+                    }
+                };
+            }
             if let Some(checks) = value.get("checks").and_then(Value::as_array) {
                 let joined = checks
                     .iter()
@@ -977,6 +1011,7 @@ mod wasm_impl {
                 POLICY_TEXT.clear();
                 STORAGE_TEXT.clear();
                 DOCTOR_TEXT.clear();
+                ENDPOINTS_TEXT.clear();
                 AUDIT_TEXT.clear();
                 AUDIT_SOURCE.clear();
                 AUDIT_SINCE_AGO_MS = 0;

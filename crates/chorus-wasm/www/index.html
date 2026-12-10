@@ -15,6 +15,7 @@
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div id="endpoints" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="pair-panel" style="border:1px solid #ddd;padding:8px;margin-bottom:8px;font-size:12px">
@@ -262,6 +263,8 @@ window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(a
 window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
 window.s7_audit_text = () => read(instance.exports.audit_text_ptr(), instance.exports.audit_text_len());
 window.s7_audit_refresh = () => { instance.exports.audit_refresh(); return true; };
+window.s7_endpoints_text = () => read(instance.exports.endpoints_text_ptr(), instance.exports.endpoints_text_len());
+window.s7_info_refresh = () => { instance.exports.info_refresh(); return true; };
 window.s7_storage_text = () => read(instance.exports.storage_text_ptr(), instance.exports.storage_text_len());
 window.s7_storage_refresh = () => { instance.exports.storage_refresh(); return true; };
 window.s7_doctor_text = () => read(instance.exports.doctor_text_ptr(), instance.exports.doctor_text_len());
@@ -441,8 +444,15 @@ setInterval(() => {
   }
   if (instance.exports.authenticated() === 1 && !opsRequested) {
     opsRequested = true;
+    window.s7_info_refresh();
     window.s7_storage_refresh();
     window.s7_doctor_refresh();
+  }
+  const endpointsText = window.s7_endpoints_text ? window.s7_endpoints_text() : "";
+  const endpointsBox = document.getElementById("endpoints");
+  if (endpointsBox.dataset.rendered !== endpointsText) {
+    endpointsBox.dataset.rendered = endpointsText;
+    endpointsBox.textContent = endpointsText;
   }
   const storageText = window.s7_storage_text ? window.s7_storage_text() : "";
   const storageBox = document.getElementById("storage");

@@ -1474,6 +1474,15 @@
   - 全量 `e2e-doctor OK: … 端点/自检在 TUI/Web 可见 …`
 - 结论：运维排障时无需翻启动参数即可看到 daemon 实际监听的地址
 
+## V-2026-12-10-138 · WASM 运维区补监听端点
+
+- wasm 导出 `info_refresh / endpoints_text_*`，ctrl 回复渲染「监听: socket=… …」
+- 页面运维区新增端点行；连接后与存储/自检一起拉取，重连时刷新
+- 验证（扩展 `e2e-wasm-ops`）：`step-endpoints-visible,step-storage-visible,step-doctor-visible`
+  ——页面端点文本含 `监听:` 与 `socket=`
+- wasm 产物 239,425 bytes（门禁 260 KB）
+- 结论：监听端点/存储/自检在 TUI/Web/WASM 三壳运维视图齐全
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
