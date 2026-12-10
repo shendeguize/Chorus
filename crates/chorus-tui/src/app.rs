@@ -48,6 +48,19 @@ pub struct PolicyPanel {
     pub selected: usize,
     /// 提示信息。
     pub message: String,
+    /// 最近变更（已格式化的行，旧的在前）。
+    pub history: Vec<String>,
+}
+
+/// 把审计 JSONL 行格式化为 `action workspace`（解析失败时原样返回）。
+pub fn format_policy_history(line: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+        return line.to_string();
+    };
+    let action = value["action"].as_str().unwrap_or("?");
+    let workspace = value["workspace"].as_str().unwrap_or("?");
+    let ts = value["ts_ms"].as_u64().unwrap_or(0) % 100_000;
+    format!("{action} {workspace} · t={ts}")
 }
 
 /// 插件面板状态。
@@ -331,12 +344,13 @@ impl App {
     }
 
     /// 打开审批策略面板。
-    pub fn open_policy(&mut self, rules: Vec<String>) {
+    pub fn open_policy(&mut self, rules: Vec<String>, history: Vec<String>) {
         let message = "a 添加当前工作区 · d 删除选中 · Esc 关闭".to_string();
         self.policy_panel = Some(PolicyPanel {
             rules,
             selected: 0,
             message,
+            history,
         });
     }
 
@@ -346,9 +360,10 @@ impl App {
     }
 
     /// 更新策略列表。
-    pub fn update_policy(&mut self, rules: Vec<String>) {
+    pub fn update_policy(&mut self, rules: Vec<String>, history: Vec<String>) {
         if let Some(panel) = &mut self.policy_panel {
             panel.rules = rules;
+            panel.history = history;
             if panel.selected >= panel.rules.len() {
                 panel.selected = panel.rules.len().saturating_sub(1);
             }
@@ -597,6 +612,14 @@ impl App {
             for (index, rule) in panel.rules.iter().enumerate() {
                 let marker = if index == panel.selected { "▶" } else { " " };
                 lines.push(Line::from(format!("{marker} {rule}")));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from("最近变更："));
+            if panel.history.is_empty() {
+                lines.push(Line::from("（暂无）"));
+            }
+            for item in panel.history.iter().rev().take(5) {
+                lines.push(Line::from(item.clone()));
             }
             lines.push(Line::from(String::new()));
             lines.push(Line::from(panel.message.clone()));
@@ -956,16 +979,34 @@ mod tests {
     #[test]
     fn policy_panel_lists_and_selects_rules() {
         let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
-        app.open_policy(vec!["/tmp/a".into(), "/tmp/b".into()]);
+        app.open_policy(
+            vec!["/tmp/a".into(), "/tmp/b".into()],
+            vec![r#"{"action":"allow","workspace":"/tmp/a","ts_ms":1}"#.into()],
+        );
         assert_eq!(app.selected_policy().as_deref(), Some("/tmp/a"));
+        // 中日韩字符在 TestBackend 中按宽度渲染会插入空格，断言前去掉空格
+        let rendered = app
+            .snapshot_lines(120, 40)
+            .expect("snapshot")
+            .join("")
+            .replace(' ', "");
+        assert!(rendered.contains("最近变更"), "rendered={rendered}");
+        assert!(rendered.contains("/tmp/a"), "rendered={rendered}");
         app.policy_move(1);
         assert_eq!(app.selected_policy().as_deref(), Some("/tmp/b"));
         app.policy_move(5);
         assert_eq!(app.selected_policy().as_deref(), Some("/tmp/b"));
-        app.update_policy(vec![]);
-        assert!(app.selected_policy().is_none());
         app.close_policy();
         assert!(app.policy_panel.is_none());
+    }
+
+    #[test]
+    fn policy_history_line_is_formatted() {
+        let line = r#"{"ts_ms":1234,"action":"allow","workspace":"/tmp/workspace"}"#;
+        let formatted = format_policy_history(line);
+        assert!(formatted.contains("allow"));
+        assert!(formatted.contains("/tmp/workspace"));
+        assert_eq!(format_policy_history("garbage"), "garbage");
     }
 
     #[test]

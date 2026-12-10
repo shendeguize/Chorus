@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::{App, InputTarget, PluginRow, encode_key};
+use app::{App, InputTarget, PluginRow, encode_key, format_policy_history};
 use std::sync::mpsc::Receiver;
 
 fn main() {
@@ -211,7 +211,14 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     app.open_sync(sync_status_text(&status), peer_lines(&peers));
                 }
                 if policy_panel {
-                    app.open_policy(client.approval_policy().unwrap_or_default());
+                    let rules = client.approval_policy().unwrap_or_default();
+                    let history = client
+                        .approval_policy_history()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|line| format_policy_history(line))
+                        .collect();
+                    app.open_policy(rules, history);
                 }
                 for line in app.snapshot_lines(100, 30)? {
                     println!("{line}");
@@ -255,7 +262,14 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             app.open_sync(sync_status_text(&status), peer_lines(&peers));
         }
         if policy_panel {
-            app.open_policy(client.approval_policy().unwrap_or_default());
+            let rules = client.approval_policy().unwrap_or_default();
+            let history = client
+                .approval_policy_history()
+                .unwrap_or_default()
+                .iter()
+                .map(|line| format_policy_history(line))
+                .collect();
+            app.open_policy(rules, history);
         }
         let lines = app.snapshot_lines(100, 30)?;
         let mut stdout = std::io::stdout();
@@ -492,7 +506,13 @@ fn run_interactive(
                         } else {
                             match client.approval_policy_allow(&workspace) {
                                 Ok(rules) => {
-                                    app.update_policy(rules);
+                                    let history = client
+                                        .approval_policy_history()
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .map(|line| format_policy_history(line))
+                                        .collect();
+                                    app.update_policy(rules, history);
                                     app.set_policy_message(format!("已允许: {workspace}"));
                                 }
                                 Err(err) => app.set_policy_message(format!("添加失败: {err}")),
@@ -503,7 +523,13 @@ fn run_interactive(
                         if let Some(rule) = app.selected_policy() {
                             match client.approval_policy_deny(&rule) {
                                 Ok(rules) => {
-                                    app.update_policy(rules);
+                                    let history = client
+                                        .approval_policy_history()
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .map(|line| format_policy_history(line))
+                                        .collect();
+                                    app.update_policy(rules, history);
                                     app.set_policy_message(format!("已移除: {rule}"));
                                 }
                                 Err(err) => app.set_policy_message(format!("移除失败: {err}")),
@@ -515,9 +541,17 @@ fn run_interactive(
                             app.close_policy();
                         } else {
                             match client.approval_policy() {
-                                Ok(rules) => app.open_policy(rules),
+                                Ok(rules) => {
+                                    let history = client
+                                        .approval_policy_history()
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .map(|line| format_policy_history(line))
+                                        .collect();
+                                    app.open_policy(rules, history)
+                                }
                                 Err(err) => {
-                                    app.open_policy(Vec::new());
+                                    app.open_policy(Vec::new(), Vec::new());
                                     app.set_policy_message(format!("读取策略失败: {err}"));
                                 }
                             }
