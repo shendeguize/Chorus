@@ -60,4 +60,10 @@ echo "$plain" | grep -q "成果" || { echo "成果面板未显示"; head -6 "$tm
 echo "$plain" | grep -q "测试通过" || { echo "成果面板缺少成果条目"; exit 1; }
 echo "$plain" | grep -q "E导出Markdown" || { echo "成果面板缺少操作提示"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / TUI 成果面板（--results）均验证通过"
+# 4) 输出区搜索（--search 快照）：标题显示搜索词与命中行数
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --search "cargo test" >"$tmp/search.txt" 2>&1 || true
+search_plain=$(tr -d ' ' <"$tmp/search.txt")
+echo "$search_plain" | grep -q "搜索:cargotest" || { echo "搜索标题未显示"; head -6 "$tmp/search.txt"; exit 1; }
+echo "$search_plain" | grep -qE "（[0-9]+处）" || { echo "搜索命中行数未显示"; head -6 "$tmp/search.txt"; exit 1; }
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮（--search）均验证通过"

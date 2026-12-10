@@ -9,7 +9,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
     style::{Color, Modifier, Style},
-    text::{Line, Text},
+    text::{Line, Span, Text},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
 };
 
@@ -26,6 +26,8 @@ pub enum InputTarget {
     PairingPeer,
     /// 配对：输入对端密文文件路径。
     PairingSealed,
+    /// 输出区搜索。
+    Search,
 }
 
 /// 插件面板一行。
@@ -172,6 +174,8 @@ pub struct App {
     pub needs_attention: bool,
     /// 会话过滤串（空表示不过滤）。
     pub session_filter: String,
+    /// 输出区搜索串（空表示不搜索）。
+    pub search_query: String,
     /// 是否处于过滤输入模式（`/` 进入）。
     pub filter_mode: bool,
     /// 待审批的会话 id（收到 ApprovalRequested 后设置，y/n 处理）。
@@ -212,6 +216,7 @@ impl App {
                 .into(),
             input_mode: false,
             session_filter: String::new(),
+            search_query: String::new(),
             filter_mode: false,
             needs_attention: false,
             pending_approval: None,
@@ -358,6 +363,45 @@ impl App {
         self.input_target = InputTarget::Session;
         self.input_mode = true;
         self.input.clear();
+    }
+
+    /// 进入输出区搜索输入模式。
+    pub fn begin_search(&mut self) {
+        self.input_target = InputTarget::Search;
+        self.input_mode = true;
+        self.input.clear();
+    }
+
+    /// 提交搜索串（空串表示清除）。
+    pub fn commit_search(&mut self) {
+        self.search_query = self.input.trim().to_string();
+        self.input_mode = false;
+        self.input.clear();
+        self.status = if self.search_query.is_empty() {
+            "已清除搜索".into()
+        } else {
+            format!("搜索: {}（n/N 跳转）", self.search_query)
+        };
+    }
+
+    /// 关闭搜索。
+    pub fn clear_search(&mut self) {
+        self.search_query.clear();
+        self.input_mode = false;
+        self.input.clear();
+        self.status = "已清除搜索".into();
+    }
+
+    /// 当前输出中命中搜索词的行数。
+    pub fn search_hit_lines(&self) -> usize {
+        if self.search_query.is_empty() {
+            return 0;
+        }
+        let needle = self.search_query.to_lowercase();
+        self.output_text()
+            .lines()
+            .filter(|line| line.to_lowercase().contains(&needle))
+            .count()
     }
 
     /// 进入配对输入模式（输入对端公钥）。
@@ -1152,8 +1196,18 @@ impl App {
                 .block(Block::default().borders(Borders::ALL).title("设备配对"))
                 .wrap(Wrap { trim: false })
         } else {
-            Paragraph::new(Text::from(self.output_text()))
-                .block(Block::default().borders(Borders::ALL).title("Output"))
+            Paragraph::new(highlight_text(&self.output_text(), &self.search_query))
+                .block(Block::default().borders(Borders::ALL).title(
+                    if self.search_query.is_empty() {
+                        "Output".to_string()
+                    } else {
+                        format!(
+                            "Output · 搜索: {}（{} 处）",
+                            self.search_query,
+                            self.search_hit_lines()
+                        )
+                    },
+                ))
                 .wrap(Wrap { trim: false })
         };
         frame.render_widget(output_body, body[1]);
@@ -1192,6 +1246,43 @@ impl App {
         }
         Ok(lines)
     }
+}
+
+/// 把文本按搜索词切成高亮 spans（大小写不敏感；空查询返回原文本）。
+fn highlight_text(text: &str, query: &str) -> Text<'static> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Text::from(text.to_string());
+    }
+    let needle = query.to_lowercase();
+    let highlight = Style::default()
+        .bg(Color::Yellow)
+        .fg(Color::Black)
+        .add_modifier(Modifier::BOLD);
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        if lower.len() != line.len() {
+            lines.push(Line::from(line.to_string()));
+            continue;
+        }
+        let mut spans: Vec<Span> = Vec::new();
+        let mut offset = 0;
+        while let Some(position) = lower[offset..].find(&needle) {
+            let start = offset + position;
+            let end = start + needle.len();
+            if start > offset {
+                spans.push(Span::raw(line[offset..start].to_string()));
+            }
+            spans.push(Span::styled(line[start..end].to_string(), highlight));
+            offset = end;
+        }
+        if offset < line.len() {
+            spans.push(Span::raw(line[offset..].to_string()));
+        }
+        lines.push(Line::from(spans));
+    }
+    Text::from(lines)
 }
 
 /// 去掉 ANSI 转义序列（CSI / OSC），保留可见文本。
@@ -1300,6 +1391,55 @@ trait Bold {
 impl Bold for &'static str {
     fn bold(self) -> ratatui::text::Span<'static> {
         ratatui::text::Span::styled(self, Style::default().add_modifier(Modifier::BOLD))
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::{App, highlight_text};
+    use chorus_proto::{Event, EventRecord};
+    use serde_bytes::ByteBuf;
+
+    #[test]
+    fn highlight_text_marks_matches() {
+        let text = highlight_text("cargo test\nother line\nCargo TEST", "cargo test");
+        assert_eq!(text.lines.len(), 3);
+        let spans = &text.lines[2].spans;
+        assert!(
+            spans
+                .iter()
+                .any(|span| span.style.bg == Some(ratatui::style::Color::Yellow))
+        );
+        assert_eq!(spans.len(), 1, "整行命中应只有一个高亮 span: {spans:?}");
+    }
+
+    #[test]
+    fn empty_query_keeps_plain_text() {
+        let text = highlight_text("hello", "");
+        assert_eq!(text.lines.len(), 1);
+        assert!(
+            text.lines[0]
+                .spans
+                .iter()
+                .all(|span| span.style.bg.is_none())
+        );
+    }
+
+    #[test]
+    fn search_hit_lines_counts_matching_lines() {
+        let mut app = App::new("/tmp/d.sock".into(), Vec::new(), 0);
+        app.apply(&EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: Event::PtyChunk {
+                seq: 1,
+                data: ByteBuf::from(b"cargo test ok\nhello\nCARGO TEST again\n".to_vec()),
+            },
+        });
+        app.search_query = "cargo test".into();
+        assert_eq!(app.search_hit_lines(), 2);
+        app.search_query.clear();
+        assert_eq!(app.search_hit_lines(), 0);
     }
 }
 

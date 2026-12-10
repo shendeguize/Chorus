@@ -2483,6 +2483,21 @@
   - 全量测试 135 通过
 - 结论：长会话里既能定位（过滤）又能逐条跳读（n/N），且命中处一眼可见
 
+## V-2026-12-10-217 · TUI 输出区搜索高亮
+
+- TUI 新增输出区搜索：`Ctrl+F` 输入关键词，Enter 确认、Esc 清除；命中片段黄底加粗
+- 输出区标题显示「Output · 搜索: <词>（N 处）」；快照模式新增 `--search <q>` 便于断言
+- 验证：
+  - TUI 单测 27 个（新增 highlight_text 高亮切分、空查询、命中行数统计 3 个）
+  - `e2e-tui-export` 增补 `--search` 断言（标题含搜索词与命中数）
+  - 实测快照：
+    ```
+    ┌Output · 搜索: 通过（1 处）┐
+    │本轮：TUI 也要有搜索高亮。│
+    ```
+  - 全量测试 138 通过
+- 结论：桌面与 TUI 都具备「搜索 + 命中高亮」；桌面还有 n/N 跳转
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

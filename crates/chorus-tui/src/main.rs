@@ -40,6 +40,7 @@ fn main() {
     let mut plugin_filter_arg: Option<String> = None;
     let mut sync_config_detail = false;
     let mut results_panel = false;
+    let mut search_arg: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -62,6 +63,7 @@ fn main() {
             "--plugin-filter" => plugin_filter_arg = args.next(),
             "--sync-config" => sync_config_detail = true,
             "--results" => results_panel = true,
+            "--search" => search_arg = args.next(),
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -90,6 +92,7 @@ fn main() {
         plugin_filter_arg,
         sync_config_detail,
         results_panel,
+        search_arg,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -114,6 +117,7 @@ struct RunOptions {
     plugin_filter_arg: Option<String>,
     sync_config_detail: bool,
     results_panel: bool,
+    search_arg: Option<String>,
 }
 
 /// 快照模式下可选输出启动耗时（`CHORUS_TUI_TIMING=1` 写到 stderr，不污染快照）。
@@ -348,6 +352,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         plugin_filter_arg,
         sync_config_detail,
         results_panel,
+        search_arg,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -534,6 +539,10 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 }
                 app.toggle_sync_config_detail();
             }
+        }
+        if let Some(query) = search_arg.as_ref() {
+            app.search_query = query.clone();
+            app.status = format!("搜索: {query}");
         }
         if results_panel {
             let blocks = chorus_core::report::parse_blocks(&app.output_text());
@@ -743,6 +752,9 @@ fn run_interactive(
                             let _ = client.input(&id, &String::from_utf8_lossy(&bytes));
                         }
                     }
+                    KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        app.begin_search()
+                    }
                     // 输入模式优先：所有按键都进入输入缓冲
                     KeyCode::Esc if app.input_mode => app.cancel_input(),
                     KeyCode::Enter if app.input_mode => {
@@ -771,6 +783,10 @@ fn run_interactive(
                                 }
                                 Err(err) => app.status = format!("发起配对失败: {err}"),
                             },
+                            InputTarget::Search => {
+                                app.input = line;
+                                app.commit_search();
+                            }
                             InputTarget::PairingSealed => {
                                 let path = line.clone();
                                 match std::fs::read_to_string(&path) {
@@ -1005,6 +1021,7 @@ fn run_interactive(
                         }
                         Err(err) => app.set_sync_message(format!("轮换失败: {err}")),
                     },
+                    KeyCode::Esc if !app.search_query.is_empty() => app.clear_search(),
                     KeyCode::Esc if app.audit_panel.is_some() => app.close_audit(),
                     KeyCode::Esc if app.policy_panel.is_some() => app.close_policy(),
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),

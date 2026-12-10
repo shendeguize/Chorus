@@ -179,7 +179,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 对话区可滚动并自动贴底；连续输出按「一轮 agent 输出 = 一条消息」分组，长会话仅渲染最近 200 块；
 输入框支持多行（Shift+Enter）、↑↓ 历史、Esc 清空与「思考中」提示；
 支持点击切换会话/刷新/新建 shell/退出；`/` 搜索过滤对话（命中高亮、`n/N` 跳转）、`e` 键导出会话成果 Markdown；CLI/TUI 共用 `chorus_core::report`
-（`export-results` / TUI `E` 键）；TUI `R` 打开成果面板；daemon `results` 命令供 Web/WASM 成果面板与导出使用（含 markdown 字段，五端同源）；`scripts/build-macos-app.sh` 可打包为双击启动的 `.app`；截图见
+（`export-results` / TUI `E` 键）；TUI `R` 成果面板、`Ctrl+F` 输出搜索高亮；daemon `results` 命令供 Web/WASM 成果面板与导出使用（含 markdown 字段，五端同源）；`scripts/build-macos-app.sh` 可打包为双击启动的 `.app`；截图见
   `docs/assets/desktop-shell.png`
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
 - 审批策略：工作区白名单自动通过（落盘 `approval-policy.json`，保留 request 审计）；
