@@ -1,5 +1,9 @@
 # Chorus
 
+[![ci](https://github.com/shendeguize/Chorus/actions/workflows/ci.yml/badge.svg)](https://github.com/shendeguize/Chorus/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/shendeguize/Chorus?include_prereleases&label=release)](https://github.com/shendeguize/Chorus/releases)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+
 **多端同频、多 Agent 合奏的跨端 Agent 开发环境。**
 
 Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、不转售 token、不自研 agent，
@@ -97,6 +101,19 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `Cmd +/-` / `Cmd+0` | 调整 / 复位 UI 字号 |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、`R` 成果面板。
+
+## 下载与安装
+
+从 [Releases](https://github.com/shendeguize/Chorus/releases) 获取：
+- `Chorus-macos-app.zip`：macOS 桌面壳（解压后拖入「应用程序」；未签名版本首次打开需右键 → 打开）
+- `chorus-<target>.tar.gz`：daemon + CLI + TUI 三件套（macOS arm64/intel、Linux x86_64、Windows x86_64）
+
+从源码：
+
+```bash
+cargo build --release -p chorus-daemon -p chorus-cli -p chorus-tui
+./scripts/build-macos-app.sh --release --install   # 仅 macOS
+```
 
 ## 常用 CLI
 

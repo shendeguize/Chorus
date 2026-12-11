@@ -5,8 +5,48 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+首个可发布版本（M1 收尾基线 `v0.1.0-m1` 之后的公开版本）。
+
 ### Added
-- 仓库初始化：git 流程、ADR、方案文档。
+
+- **内核与协议**：事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、
+  二进制线协议 v1（`[0xC1][len u32 BE][CBOR]`，`PROTO_MAJOR=1`）。
+- **daemon 控制面**：Unix socket / TCP / WebSocket 三通道，强制配对鉴权 + 设备吊销；
+  Web 壳自带 HTTP 服务（页面 / 静态资源 / 只读分享链接）。
+- **四端交互面**：
+  - GPUI 桌面壳（macOS/Windows）：会话侧栏 + 对话流 + 输入历史 + 搜索高亮 `n/N` +
+    命令面板 `Cmd+K` + 字号缩放 `Cmd +/-` + 窗口尺寸记忆 + 新建会话对话框（8 适配器探测）+
+    审批卡片（含结论反馈条）+ 成果面板 + 一键导出/分享 + 未连接时自动拉起 daemon。
+  - TUI：会话/输出/成果/审计/策略/插件/agent 选择面板；`Ctrl+F` 搜索 + 高亮 + 跳转；
+    导出 Markdown/HTML；真实 Claude 已被 TUI 按键驱动进入 REPL。
+  - Web 壳：会话与运维面板、输出搜索、断线重连横幅 + 自动重订阅、成果导出（MD/HTML）、
+    分享链接生成/列表/撤销、agent 选择与工作区输入。
+  - WASM 客户端：浏览器内直连 daemon（体积 250KB 内），终端视图 + 搜索、成果、
+    审批按钮、agent 选择、运维面板；审计筛选本地即时渲染。
+- **多 Agent**：8 个适配器目录（claude-code / codex / claude-acp / cursor-cli /
+  opencode / gemini-cli / crush / goose），自动探测已安装项；跨 PATH 解析
+  （登录 shell / nvm / `Applications/*.app` 内置 bin），GUI 场景也能找到 agent。
+- **成果与分享**：成果自动汇总（命令/测试/构建/文档检查）、Markdown 与自包含 HTML 导出、
+  24h 只读分享链接（随机 token、可列表与撤销）。
+- **插件与凭据**：WASM 沙箱插件宿主（capability manifest + 签名/多信任根 + 审计）；
+  OS Keychain 凭据保险库（X25519+AEAD、Ed25519 签名、seq 防重放、LWW 合并、主密钥轮换）。
+- **运维**：`doctor`（10 项自检）、`diagnostics` 诊断包、`config` 配置快照、
+  `storage`/自动清理、`audit` 统一安全审计时间线。
+
+### Changed
+
+- 验证规模：**147 单元/集成测试**、**85 组 E2E**、6 个 spike；文档事实门禁
+  （`scripts/check-docs.sh`）校验测试数/E2E 数/ADR/覆盖矩阵/相对链接/wasm 体积。
+
+### Known limitations
+
+- Windows 仅 CI 交叉编译验证，未真机跑；Kotlin/Android 绑定未构建（缺 JDK）。
+- Linux 上 GPUI 桌面壳不可用（上游 `xattr 0.2` 构建失败），交互面用 TUI / Web。
+- WASM 体积接近门禁（250KB/260KB），新能力优先 Web 壳。
+- 真实 agent 的完整 prompt 流程未在仓库自动验证（额度原因）；
+  「启动 → 信任提示 → 按键 → REPL」链路已实测。
 
 ## [0.0.0] - 2026-12-10
 
