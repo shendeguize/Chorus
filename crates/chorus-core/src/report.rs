@@ -313,9 +313,189 @@ pub fn results_markdown(session: &SessionMeta<'_>, blocks: &[Block], generated_a
     out
 }
 
+/// HTML 转义（内容来自终端输出，必须防注入）。
+pub fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 生成自包含的会话成果 HTML（可直接分享/打开，无外部依赖）。
+pub fn results_html(session: &SessionMeta<'_>, blocks: &[Block], generated_at: &str) -> String {
+    let results = collect_results(blocks);
+    let mut out = String::new();
+    out.push_str("<!doctype html>\n<html lang=\"zh\"><head><meta charset=\"utf-8\">\n");
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    out.push_str(&format!(
+        "<title>Chorus 会话成果 · {}</title>\n",
+        escape_html(session.id)
+    ));
+    out.push_str(
+        "<style>\
+:root{color-scheme:light dark}\
+body{font-family:-apple-system,system-ui,sans-serif;max-width:920px;margin:24px auto;padding:0 16px;line-height:1.55;color:#1b1f24;background:#fff}\
+h1{font-size:20px}h2{font-size:15px;margin-top:28px;border-bottom:1px solid #e3e6ea;padding-bottom:4px}\
+.meta{font-size:12px;color:#666;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px;margin:12px 0 20px}\
+.meta b{color:#333;font-weight:600}\
+.results li{margin:2px 0}.ok{color:#1e7a34}.err{color:#b3261e}\
+.block{margin:10px 0;padding:8px 10px;border-radius:8px;background:#f6f8fa;white-space:pre-wrap;word-break:break-word}\
+.block.user{background:#eaf2ff}.block.cmd{background:#0d1117;color:#d6dde6;font-family:Menlo,monospace;font-size:12px}\
+.block.result{border-left:3px solid #1e7a34}.block.result.bad{border-left-color:#b3261e}\
+.findings{font-size:12px;color:#666}\
+@media (prefers-color-scheme:dark){body{background:#0e1116;color:#d6dde6}.meta{color:#8b949e}.meta b{color:#c9d1d9}\
+h2{border-color:#30363d}.block{background:#161b22}.block.user{background:#1c2634}.block.cmd{background:#0b0e13}}\
+</style></head><body>\n",
+    );
+    out.push_str("<h1>Chorus 会话成果</h1>\n");
+    out.push_str("<div class=\"meta\">");
+    out.push_str(&format!(
+        "<div><b>会话</b> <code>{}</code></div>",
+        escape_html(session.id)
+    ));
+    out.push_str(&format!(
+        "<div><b>agent</b> {}</div>",
+        escape_html(if session.agent.is_empty() {
+            "shell"
+        } else {
+            session.agent
+        })
+    ));
+    out.push_str(&format!(
+        "<div><b>工作区</b> <code>{}</code></div>",
+        escape_html(session.workspace)
+    ));
+    out.push_str(&format!(
+        "<div><b>状态</b> {}</div>",
+        escape_html(session.state)
+    ));
+    out.push_str(&format!(
+        "<div><b>生成时间</b> {}</div>",
+        escape_html(generated_at)
+    ));
+    out.push_str("</div>\n");
+
+    out.push_str(&format!("<h2>成果（{}）</h2>\n", results.len()));
+    if results.is_empty() {
+        out.push_str("<p class=\"findings\">本次会话还没有可识别的成果（测试/构建/文档检查完成后会自动汇总）。</p>\n");
+    } else {
+        out.push_str("<ul class=\"results\">\n");
+        for (_, title, ok) in &results {
+            let (class, icon) = if *ok { ("ok", "✓") } else { ("err", "✗") };
+            out.push_str(&format!(
+                "<li class=\"{class}\">{icon} {}</li>\n",
+                escape_html(title)
+            ));
+        }
+        out.push_str("</ul>\n");
+    }
+
+    out.push_str("<h2>对话与命令</h2>\n");
+    for block in blocks {
+        match block {
+            Block::User { lines } => {
+                out.push_str("<div class=\"block user\">");
+                out.push_str(&escape_html(&lines.join("\n")));
+                out.push_str("</div>\n");
+            }
+            Block::Agent { lines, .. } => {
+                let text = lines.join("\n");
+                if text.trim().is_empty() {
+                    continue;
+                }
+                out.push_str(&format!(
+                    "<div class=\"block\">{}</div>\n",
+                    escape_html(&text)
+                ));
+            }
+            Block::Command { cmd, output, ok } => {
+                let status = match ok {
+                    Some(true) => "成功",
+                    Some(false) => "失败",
+                    None => "已完成",
+                };
+                out.push_str(&format!(
+                    "<div class=\"block cmd\">$ {}{} · {} 行输出</div>\n",
+                    escape_html(cmd),
+                    if output.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n{}", escape_html(&output.join("\n")))
+                    },
+                    output.len()
+                ));
+                out.push_str(&format!(
+                    "<div class=\"findings\">命令状态: {status}</div>\n"
+                ));
+            }
+            Block::Result { title, detail, ok } => {
+                out.push_str(&format!(
+                    "<div class=\"block result{}\">{} {}</div>\n",
+                    if *ok { "" } else { " bad" },
+                    if *ok { "✓" } else { "✗" },
+                    escape_html(title)
+                ));
+                if !detail.trim().is_empty() {
+                    out.push_str(&format!(
+                        "<div class=\"findings\">{}</div>\n",
+                        escape_html(detail.trim())
+                    ));
+                }
+            }
+        }
+    }
+    out.push_str("<p class=\"findings\">由 Chorus 生成（自包含 HTML，可离线打开）。</p>\n");
+    out.push_str("</body></html>\n");
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Block, parse_blocks};
+    use super::{Block, SessionMeta, escape_html, parse_blocks, results_html};
+
+    #[test]
+    fn escape_html_neutralizes_markup() {
+        assert_eq!(
+            escape_html("<script>alert('x')</script> & \"q\""),
+            "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;q&quot;"
+        );
+    }
+
+    #[test]
+    fn results_html_escapes_blocks() {
+        let blocks = vec![
+            Block::Agent {
+                lines: vec!["看这个 <b>标记</b>".into()],
+                success: false,
+            },
+            Block::Result {
+                title: "测试通过".into(),
+                detail: "<img src=x>".into(),
+                ok: true,
+            },
+        ];
+        let meta = SessionMeta {
+            id: "01JTEST",
+            agent: "claude-code",
+            workspace: "/tmp/ws",
+            state: "运行中",
+        };
+        let html = results_html(&meta, &blocks, "2026-01-01 00:00:00 UTC");
+        assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("01JTEST"));
+        assert!(html.contains("&lt;b&gt;标记&lt;/b&gt;"), "应转义标签");
+        assert!(html.contains("&lt;img src=x&gt;"), "detail 也应转义");
+        assert!(html.contains("✓ 测试通过"));
+        assert!(!html.contains("<b>标记</b>"));
+    }
 
     #[test]
     fn parses_agent_text_and_commands() {

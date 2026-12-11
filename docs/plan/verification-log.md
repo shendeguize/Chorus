@@ -2979,6 +2979,18 @@
   ```
 - 结论：WASM 构建配置调整、四端工作区能力上线后，严格门禁连续两轮稳定
 
+## V-2026-12-10-255 · 会话成果导出为自包含 HTML
+
+- `chorus_core::report::results_html`：生成单文件 HTML（内嵌 CSS、明暗自适应、无外部依赖），
+  内容含元信息、成果清单、对话/命令/结果卡片；所有终端文本经 `escape_html` 转义
+- CLI 新增 `export-html [--session] [--to]`（与 `export-results` 并列）
+- 验证：
+  - core 单测：`escape_html` 覆盖 `& < > " '`；`results_html` 断言标签与 detail 均被转义
+  - `e2e-tui-export` 新增：HTML 含 doctype/标题/成果，且 `<script>alert(1)</script>`
+    在产物中为 `&lt;script&gt;...`（无未转义脚本）
+  - 实测：`HTML 已写入 /tmp/htmlx/out.html`
+- 结论：成果除了 Markdown，还能一键导出给人看的 HTML（可离线打开/分享）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

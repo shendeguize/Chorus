@@ -71,6 +71,19 @@ echo "$search_plain" | grep -qE "命中[0-9]+/[0-9]+" || { echo "n/N 跳转状�
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 >"$tmp/health.txt" 2>&1 || true
 tr -d ' ' <"$tmp/health.txt" | grep -qE "✓[0-9]+" || { echo "TUI 会话健康徽章缺失"; head -6 "$tmp/health.txt"; exit 1; }
 
+# 5b) HTML 导出：结构完整 + 转义不可信输出（防注入）
+html_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf '内容 <script>alert(1)</script> 与 <b>标签</b>\n\n'; printf '\$ cargo test\n\ntest result: ok. 142 passed\n'; sleep 90" \
+  --agent html-test --workspace /tmp)
+sleep 1
+$CLI --socket "$tmp/d.sock" export-html --session "$html_session" --to "$tmp/session.html" >/dev/null
+grep -q "<!doctype html>" "$tmp/session.html" || { echo "HTML 导出缺少 doctype"; exit 1; }
+grep -q "Chorus 会话成果" "$tmp/session.html" || { echo "HTML 导出缺少标题"; exit 1; }
+grep -q "测试通过" "$tmp/session.html" || { echo "HTML 导出缺少成果"; exit 1; }
+grep -q "&lt;script&gt;alert(1)&lt;/script&gt;" "$tmp/session.html" || { echo "HTML 未转义脚本标签"; exit 1; }
+if grep -q "<script>alert" "$tmp/session.html"; then echo "HTML 存在未转义脚本"; exit 1; fi
+echo "html-export-ok: 自包含 HTML + 输出转义"
+
 # 6) agent 选择面板（--agents）：列表来自 daemon 探测
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --agents >"$tmp/agents.txt" 2>&1 || true
 tr -d ' ' <"$tmp/agents.txt" | grep -q "新建会话" || { echo "TUI agent 面板未渲染"; head -8 "$tmp/agents.txt"; exit 1; }
@@ -78,4 +91,4 @@ tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-code" || { echo "TUI agent 面板
 tr -d ' ' <"$tmp/agents.txt" | grep -q "codex" || { echo "TUI agent 面板缺少 codex"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "工作区:/tmp" || { echo "TUI agent 面板缺少工作区"; head -8 "$tmp/agents.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / agent 面板 均验证通过"
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出 / agent 面板 均验证通过"
