@@ -22,8 +22,18 @@ http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '
 ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
 [ -n "$http_addr" ] && [ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
 
-page="$(curl -s -m 5 "http://$http_addr/")"
-echo "$page" | grep -q "Chorus" || { echo "页面缺少标题"; exit 1; }
-echo "$page" | grep -q "$ws_addr" || { echo "页面未注入 WS 地址"; exit 1; }
+page_ok=0
+for _ in $(seq 1 5); do
+  page="$(curl -s -m 5 "http://$http_addr/")"
+  case "$page" in
+    *"Chorus"*) ;;
+    *) sleep 0.2; continue ;;
+  esac
+  case "$page" in
+    *"$ws_addr"*) page_ok=1; break ;;
+    *) sleep 0.2 ;;
+  esac
+done
+[ "$page_ok" = 1 ] || { echo "页面未注入 WS 地址"; exit 1; }
 
 echo "e2e-web OK: http=${http_addr} ws=${ws_addr}（页面与 WS 地址就绪）"

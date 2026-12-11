@@ -1266,7 +1266,7 @@ mod wasm_impl {
                     unsafe { SESSION_IDS.iter().position(|id| *id == wanted) }
                 } else {
                     let first = current != usize::MAX
-                        && (current as usize) < unsafe { SESSION_COUNT }
+                        && current < unsafe { SESSION_COUNT }
                         && unsafe { CURRENT_ID.is_empty() };
                     if first {
                         Some(current)
@@ -1322,8 +1322,8 @@ mod wasm_impl {
             chorus_proto::Event::PtyChunk { data, .. } => unsafe {
                 OUTPUT.push_str(&String::from_utf8_lossy(data));
                 EVENT_COUNT += 1;
-                if js_now_ms().saturating_sub(unsafe { RESULTS_REFRESH_AT }) >= 500 {
-                    unsafe { RESULTS_REFRESH_AT = js_now_ms() };
+                if js_now_ms().saturating_sub(RESULTS_REFRESH_AT) >= 500 {
+                    RESULTS_REFRESH_AT = js_now_ms();
                     results_refresh();
                 }
             },
@@ -1354,8 +1354,8 @@ mod wasm_impl {
                 AUDIT_SOURCE.clear();
                 AUDIT_SINCE_AGO_MS = 0;
                 EVENT_COUNT += 1;
-                if js_now_ms().saturating_sub(unsafe { RESULTS_REFRESH_AT }) >= 500 {
-                    unsafe { RESULTS_REFRESH_AT = js_now_ms() };
+                if js_now_ms().saturating_sub(RESULTS_REFRESH_AT) >= 500 {
+                    RESULTS_REFRESH_AT = js_now_ms();
                     results_refresh();
                 }
             },

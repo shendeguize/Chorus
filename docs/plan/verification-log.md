@@ -3005,6 +3005,17 @@
   - `e2e-shell-results`、长输出上滚断言恢复通过
 - 结论：成果可导出为「给人看的 HTML」，桌面/CLI/Web 三处可达
 
+## V-2026-12-10-258 · WASM 目标告警清理 + Web E2E 抖动加固
+
+- 清理 `chorus-wasm` 在 wasm32 目标下的告警（CI 日志可见但此前未致失败）：
+  - 外层 `unsafe` 块内的多余 `unsafe`
+  - `current as usize` 同类型转换
+- 用 `cargo clippy -p chorus-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings` 验证通过
+- `e2e-web` 加固：页面取用加 5 次重试（此前一次 CI 出现过「页面未注入 WS 地址」偶发，
+  重跑即过；`echo | grep -q` 的 broken pipe 噪声一并消除）
+- 全量 CI 复跑通过（含 e2e-web OK）
+- 结论：wasm 目标静态检查干净；Web E2E 抖动再降一档
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
