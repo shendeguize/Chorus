@@ -2908,6 +2908,16 @@
   - `e2e-desktop` 新增 `approval-feedback-ok`
 - 结论：审批操作有明确结果回执，不再是「点完就没了」
 
+## V-2026-12-10-249 · 回归体检（审批反馈条后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=142 e2e=77 用时=421.4s
+  round 2: PASS tests=142 e2e=77 用时=438.9s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：审批反馈条与 demo 标志上线后无回归；严格延迟门禁稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
