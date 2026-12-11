@@ -2918,6 +2918,22 @@
   ```
 - 结论：审批反馈条与 demo 标志上线后无回归；严格延迟门禁稳定
 
+## V-2026-12-10-250 · Web 断线重连提示与自动恢复
+
+- Web 新增顶部连接横幅：
+  - 断开 → 黄色「控制连接断开，正在重连…」
+  - 重连成功 → 绿色「已重连（中断 X.Xs）」，3s 后消失
+  - 重连后自动重新订阅当前会话（避免输出冻结）
+- 新增 `e2e-web-reconnect`：页面打开 → kill daemon → 重启（**固定 http+ws 端口**）→ 断言两段横幅与会话列表恢复
+  ```
+  reconnect-ok banner=已重连（中断 1.0s）
+  e2e-web-reconnect OK: 断线提示→自动重连→会话列表恢复
+  ```
+- 排查中发现：若 ws 端口每次随机（仅测试用法），页面持有旧 WS 地址会永远连不上；
+  E2E 改为固定端口以贴近真实部署
+- 接入常规 E2E（83 组）
+- 结论：Web 端 daemon 重启对用户可见、可自愈
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

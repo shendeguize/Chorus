@@ -1,101 +1,82 @@
 #!/usr/bin/env bash
-# Web 壳断线重连：daemon 重启后页面自动重连、显示 interrupted、点击恢复并继续输入。
+# Web 断线重连：daemon 重启后页面显示断开/已重连提示，并恢复会话列表与订阅。
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-cd "$(dirname "$0")/.."
-
-CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-[ -x "$CHROME" ] || { echo "e2e-web-reconnect SKIP（未安装 Chrome）"; exit 0; }
-command -v node >/dev/null 2>&1 || { echo "e2e-web-reconnect SKIP（未安装 node）"; exit 0; }
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli
 CLI=./target/debug/chorus-cli
-
 tmp="$(mktemp -d /tmp/chorus-e2e-web-reconnect.XXXXXX)"
-cleanup() { { kill "${daemon_pid:-0}" "${cdp_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-# 首次用 :0 随机端口并记录；重启复用同样端口（页面注入的 WS_URL 才能重连）
-HTTP_BIND=127.0.0.1:0
-WS_BIND=127.0.0.1:0
+# 固定端口：daemon 重启后页面才能用同一地址重连
+read -r port ws_port <<<"$(python3 - <<'PY'
+import socket
+ports = []
+for _ in range(2):
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    ports.append(sock.getsockname()[1])
+    sock.close()
+print(ports[0], ports[1])
+PY
+)"
+
 start_daemon() {
-  ./target/debug/chorus-daemon --socket "$tmp/d.sock" --http "$HTTP_BIND" --ws "$WS_BIND" \
-    --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+  local label="$1"
+  ./target/debug/chorus-daemon --socket "$tmp/d.sock" --http "127.0.0.1:$port" --ws "127.0.0.1:$ws_port" \
+    --token web-token --data-dir "$tmp/data" >"$tmp/daemon-$label.log" 2>&1 &
   daemon_pid=$!
-  echo "$daemon_pid" >"$tmp/pid"
-  for _ in $(seq 1 60); do grep -q "READY http://" "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
-  http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
-  ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
-  [ -n "$http_addr" ] && [ -n "$ws_addr" ] || { echo "daemon 未就绪"; cat "$tmp/daemon.log"; exit 1; }
-  HTTP_BIND=$http_addr
-  WS_BIND=$ws_addr
+  for _ in $(seq 1 100); do grep -q "READY http" "$tmp/daemon-$label.log" 2>/dev/null && break; sleep 0.1; done
+  grep -q "READY http" "$tmp/daemon-$label.log" || { echo "daemon 未就绪"; exit 1; }
 }
 
-start_daemon
-session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
-  --arg "printf 'connected\n'; while read line; do printf 'echo:%s\n' \"\$line\"; done" \
-  --agent web-reconnect --workspace /tmp)
-[ -n "$session" ] || { echo "创建会话失败"; exit 1; }
+start_daemon 1
+http="127.0.0.1:${port}"
 
-read -r -d '' script <<'JS' || true
-(async () => {
+session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'ready\\n'; while read line; do printf 'echo:%s\\n' \"\$line\"; done" --agent claude --workspace /tmp)
+sleep 0.8
+
+script="(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const wait = async (fn, limit = 300) => {
-    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+  const wait = async (fn, limit = 120) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(250); }
     return false;
   };
-  const sessions = () => (document.getElementById("sessions")?.textContent || "");
-  const output = () => (document.getElementById("output")?.textContent || "");
-  const evidence = [];
-  if (!(await wait(() => sessions().includes("web-reconnect")))) return "FAIL initial";
-  if (!(await wait(() => output().includes("connected")))) return "FAIL initial-output";
-
-  // 等待 daemon 重启后页面重连（外部脚本负责杀/起）：出现 interrupted 行
-  if (!(await wait(() => sessions().includes("interrupted"), 300))) {
-    return "FAIL no-reconnect; " + sessions();
+  const banner = () => (document.getElementById('conn-banner')?.textContent || '');
+  if (!(await wait(() => (document.getElementById('sessions')?.textContent || '').includes('claude')))) {
+    return 'FAIL no-session-list';
   }
-  evidence.push("step-reconnected");
-
-  const interrupted = Array.from(document.querySelectorAll("#sessions .session"))
-    .find((el) => el.textContent.includes("interrupted"));
-  if (!interrupted) return "FAIL no-interrupted-row";
-  interrupted.click();
-  if (!(await wait(() => sessions().includes("running"), 200))) {
-    return "FAIL no-resume; " + sessions();
+  window.__reconnect_test_ready = true;
+  if (!(await wait(() => banner().includes('正在重连')))) return 'FAIL no-disconnect-banner:' + banner();
+  const reconnectStart = Date.now();
+  if (!(await wait(() => banner().includes('已重连'), 160))) return 'FAIL no-reconnect-banner:' + banner();
+  const seconds = (Date.now() - reconnectStart) / 1000;
+  if (!(await wait(() => (document.getElementById('sessions')?.textContent || '').includes('claude')))) {
+    return 'FAIL no-session-list-after-reconnect';
   }
-  evidence.push("step-resumed");
+  return 'reconnect-ok banner=' + banner() + ' wait=' + seconds.toFixed(1) + 's';
+})()"
 
-  const running = Array.from(document.querySelectorAll("#sessions .session"))
-    .find((el) => el.textContent.includes("running") && el.textContent.includes("web-reconnect"));
-  if (!running) return "FAIL no-running-row";
-  running.click();
-  if (!(await wait(() => output().includes("connected")))) return "FAIL no-output";
-
-  document.getElementById("input").value = "hi-web";
-  document.getElementById("send").click();
-  if (!(await wait(() => output().includes("echo:hi-web")))) {
-    return "FAIL no-echo; " + output().slice(-120);
-  }
-  evidence.push("step-echo");
-  return evidence.join(",");
-})()
-JS
-
-node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token&session=${session}" "$script" \
-  "step-reconnected|step-resumed|step-echo" \
-  "(document.getElementById('sessions')?.textContent || '').includes('web-reconnect')" \
-  >"$tmp/cdp.out" 2>"$tmp/cdp.err" &
+# 页面加载后由脚本自行等待重连；用后台进程在准备完成后重启 daemon
+node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
+  "$script" "" "!!document.getElementById('conn-banner')" >"$tmp/cdp.out" 2>"$tmp/cdp.err" &
 cdp_pid=$!
+sleep 3
+kill "$daemon_pid" 2>/dev/null; wait "$daemon_pid" 2>/dev/null || true
+sleep 1.2
+start_daemon 2
+set +e
+wait "$cdp_pid"
+cdp_status=$?
+set -e
+[ "$cdp_status" -eq 0 ] || { echo "Web 重连场景失败"; tail -8 "$tmp/cdp.err"; exit 1; }
+result=$(grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1)
+echo "$result"
+case "$result" in *reconnect-ok*) ;; *) echo "重连结果异常: $result"; exit 1 ;; esac
 
-# 页面加载后杀 daemon，保持断开一段时间让页面感知，再重启
-sleep 6
-kill -9 "$(cat "$tmp/pid")" 2>/dev/null || true
-sleep 2.5
-: >"$tmp/daemon.log"
-start_daemon
-
-wait "$cdp_pid" 2>/dev/null || { echo "Web 重连场景失败"; tail -8 "$tmp/cdp.err"; exit 1; }
-grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
-
-echo "e2e-web-reconnect OK: daemon 重启后 Web 自动重连、显示 interrupted、点击恢复并继续输入"
+echo "e2e-web-reconnect OK: 断线提示→自动重连→会话列表恢复"

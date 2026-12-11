@@ -118,6 +118,7 @@
   <div class="row"><input id="policy-input" placeholder="工作区前缀，如 /tmp/workspace" style="flex:1"><button id="policy-add">添加</button></div>
 </aside>
 <main>
+  <div id="conn-banner" style="display:none;margin-bottom:6px;padding:4px 8px;border-radius:6px;font-size:12px"></div>
   <div id="status">未连接</div>
   <div id="pty-size" style="color:#888;font-size:11px"></div>
   <div class="row" id="approval-row" style="display:none">
@@ -366,6 +367,29 @@ function subscribeSession(id) {
   // 让远端 PTY 尺寸与页面输出区域一致（所有订阅者都能看到 SessionResized）
   setTimeout(syncPtySize, 300);
 }
+let disconnectedAt = null;
+let reconnectNotice = null;
+function showConnBanner(kind, text) {
+  const banner = document.getElementById("conn-banner");
+  if (!banner) return;
+  banner.style.display = "block";
+  if (kind === "warn") {
+    banner.style.background = "#fff3cd";
+    banner.style.color = "#7a5b00";
+  } else {
+    banner.style.background = "#e6f4ea";
+    banner.style.color = "#1e6b32";
+  }
+  banner.textContent = text;
+  if (kind === "ok") {
+    clearTimeout(reconnectNotice);
+    reconnectNotice = setTimeout(() => { banner.style.display = "none"; }, 3000);
+  }
+}
+function hideConnBanner() {
+  const banner = document.getElementById("conn-banner");
+  if (banner) banner.style.display = "none";
+}
 function connect() {
   token = ($("token").value || "").trim();
   if (!token) { log("请填写 token"); return; }
@@ -375,6 +399,14 @@ function connect() {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.results && Array.isArray(msg.results) && window.__resultsHandler) window.__resultsHandler(msg);
     if (msg.authenticated) {
+      if (disconnectedAt) {
+        const seconds = ((Date.now() - disconnectedAt) / 1000).toFixed(1);
+        showConnBanner("ok", "已重连（中断 " + seconds + "s）");
+        disconnectedAt = null;
+        if (session) {
+          subscribeSession(session);
+        }
+      }
       log("已连接");
       window.webConnectMs = Math.round(performance.now() - pageStartMs);
       send({cmd: "info"});
@@ -603,7 +635,12 @@ function connect() {
       subscribeSession(msg.session);
     }
   };
-  ctrl.onclose = () => { log("控制连接断开，1s 后重连"); setTimeout(() => { if (token) connect(); }, 1000); };
+  ctrl.onclose = () => {
+    disconnectedAt = Date.now();
+    showConnBanner("warn", "控制连接断开，正在重连…");
+    log("控制连接断开，1s 后重连");
+    setTimeout(() => { if (token) connect(); }, 1000);
+  };
 }
 $("connect").onclick = connect;
 $("refresh").onclick = () => send({cmd: "list", health: true});
