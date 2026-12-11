@@ -34,6 +34,30 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 相对链接可达性：README 与 docs 里的本地链接必须指向真实文件（防止重构后 404）
+links_out=$(python3 - <<'PY'
+import pathlib, re
+files = [pathlib.Path("README.md")] + sorted(pathlib.Path("docs/plan").glob("*.md")) + sorted(pathlib.Path("docs/adr").glob("*.md"))
+broken = []
+for file in files:
+    text = file.read_text(encoding="utf-8", errors="replace")
+    for target in re.findall(r"\]\(([^)]+)\)", text):
+        if target.startswith(("http://", "https://", "#", "mailto:")):
+            continue
+        path = target.split("#")[0].strip()
+        if not path:
+            continue
+        if not (file.parent / path).resolve().exists():
+            broken.append(f"{file} -> {target}")
+print("\n".join(broken))
+PY
+)
+if [ -n "$links_out" ]; then
+  echo "FAIL 相对链接不可达:"; printf '%s\n' "$links_out" | head -20; fail=1
+else
+  echo "ok   相对链接可达性"
+fi
+
 # 页面内嵌 JS 语法检查（防止模板/替换把脚本改坏）
 if command -v node >/dev/null 2>&1; then
   for page in crates/chorus-wasm/www/index.html crates/chorus-daemon/web/index.html; do

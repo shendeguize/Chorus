@@ -3175,6 +3175,13 @@
 - 结论：TUI 键位修复与新 e2e 用例合入后，严格门禁连续两轮稳定
 - 观察：当前为「功能收敛 + 反馈等待」阶段；继续扩功能的边际收益已低于维护成本
 
+## V-2026-12-10-273 · 文档相对链接守护
+
+- `check-docs` 新增「相对链接可达性」检查：README、`docs/plan/*.md`、`docs/adr/*.md` 中的
+  本地链接必须指向真实文件（跳过 http/#/mailto）
+- 实测当前 0 断链；该检查会拦住后续重构导致的文档 404
+- 结论：文档事实门禁从「数字一致」扩展到「引用可达」，降低长期维护成本
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
