@@ -3241,6 +3241,17 @@
 - 之后的新工作以该 tag 为对比基线
 - 结论：仓库有可引用的稳定基线，便于回滚与对照
 
+## V-2026-12-10-280 · 最终严格体检（M1 基线）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=444.8s
+  round 2: PASS tests=144 e2e=79 用时=448.5s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：tag `v0.1.0-m1` 之后无回归；常规门禁 + 延迟门禁连续两轮稳定，
+  可交付状态确认
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
