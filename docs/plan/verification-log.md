@@ -3026,6 +3026,16 @@
   ```
 - 结论：HTML 导出落地（CLI/桌面/TUI/Web）、wasm 告警清理后，严格门禁连续两轮稳定
 
+## V-2026-12-10-260 · 桌面命令面板（Cmd+K）
+
+- `Cmd+K` 打开命令面板：输入筛选、`↑/↓` 选择、`Enter` 执行、`Esc` 关闭
+- 动作：新建会话 / 刷新 / 导出 Markdown / 导出 HTML / 搜索对话 / 清空搜索 / 退出
+- 模态渲染（ELEVATED 卡面 + 选中行高亮）；`--palette-demo` 便于无键盘验证
+- 验证：
+  - 截图像素：卡面 120k、选中行 19k（`docs/assets/desktop-palette.png`）
+  - `e2e-desktop` 新增 `palette-ok`
+- 结论：桌面高频操作有了统一入口，不必记快捷键
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

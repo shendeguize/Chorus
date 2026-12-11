@@ -162,6 +162,16 @@ PY
     || { echo "审批反馈条未渲染"; tail -8 "$tmp/gui-feedback.log"; exit 1; }
   echo "approval-feedback-ok: 已批准反馈条渲染"
 
+  # 2a6) 命令面板：--palette-demo 打开 Cmd+K 面板并渲染动作列表
+  set +e
+  timeout 60 $DESKTOP --socket "$tmp/d.sock" --palette-demo --auto-quit-ms 1800 >"$tmp/gui-palette.log" 2>&1
+  palette_status=$?
+  set -e
+  [ "$palette_status" -eq 0 ] || { echo "命令面板场景退出码异常: $palette_status"; tail -8 "$tmp/gui-palette.log"; exit 1; }
+  grep -q "palette demo open" "$tmp/gui-palette.log" \
+    || { echo "命令面板未打开"; tail -8 "$tmp/gui-palette.log"; exit 1; }
+  echo "palette-ok: 命令面板渲染"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -204,4 +214,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/实时回显/审批/断线重连均验证通过"

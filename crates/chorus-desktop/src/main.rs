@@ -86,6 +86,7 @@ struct Options {
     dialog: bool,
     dialog_demo: bool,
     approval_feedback_demo: bool,
+    palette_demo: bool,
     export_results: Option<PathBuf>,
     export_html: Option<PathBuf>,
     demo: bool,
@@ -105,6 +106,7 @@ fn parse_args() -> Options {
         dialog: false,
         dialog_demo: false,
         approval_feedback_demo: false,
+        palette_demo: false,
         export_results: None,
         export_html: None,
         demo: false,
@@ -127,6 +129,7 @@ fn parse_args() -> Options {
             "--dialog" => options.dialog = true,
             "--dialog-demo" => options.dialog_demo = true,
             "--approval-feedback-demo" => options.approval_feedback_demo = true,
+            "--palette-demo" => options.palette_demo = true,
             "--export-html" => options.export_html = args.next().map(PathBuf::from),
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
@@ -951,6 +954,10 @@ struct Desktop {
     new_session_workspace: String,
     /// 对话框：焦点（0=agent, 1=workspace）。
     new_session_focus: u8,
+    /// 命令面板（Cmd+K）。
+    palette_open: bool,
+    palette_query: String,
+    palette_selected: usize,
     status: String,
 }
 
@@ -1119,6 +1126,64 @@ impl Desktop {
     fn refresh(&mut self) {
         let _ = self.requests.send(Request::Refresh);
         self.status = "刷新中…".into();
+    }
+
+    fn palette_actions() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("新建会话", "N"),
+            ("刷新会话", "r"),
+            ("导出成果 Markdown", "e"),
+            ("导出成果 HTML", "H"),
+            ("搜索对话", "/"),
+            ("清空搜索", "Esc"),
+            ("退出", "q"),
+        ]
+    }
+
+    fn palette_items(&self) -> Vec<(usize, &'static str, &'static str)> {
+        let query = self.palette_query.trim().to_lowercase();
+        Self::palette_actions()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (label, hint))| {
+                query.is_empty()
+                    || label.to_lowercase().contains(&query)
+                    || hint.to_lowercase().contains(&query)
+            })
+            .map(|(index, (label, hint))| (index, label, hint))
+            .collect()
+    }
+
+    fn palette_execute(&mut self) {
+        let items = self.palette_items();
+        let Some((index, _, _)) = items.get(self.palette_selected).copied() else {
+            self.status = "没有匹配的命令".into();
+            return;
+        };
+        self.palette_open = false;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        match index {
+            0 => self.open_new_session(),
+            1 => self.refresh(),
+            2 => self.export(),
+            3 => self.export_html(),
+            4 => {
+                self.filter_mode = true;
+                self.filter_edit = self.filter_query.clone();
+                self.status = "搜索对话：输入后 Enter 确认".into();
+            }
+            5 => {
+                self.filter_query.clear();
+                self.filter_edit.clear();
+                self.hit_index = 0;
+                self.status = "已清除搜索".into();
+            }
+            _ => {
+                self.status = "退出中…".into();
+                std::process::exit(0);
+            }
+        }
     }
 
     fn open_new_session(&mut self) {
@@ -1330,6 +1395,53 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+        }
+        // Cmd+K 命令面板
+        if event.keystroke.modifiers.platform && key == "k" {
+            self.palette_open = !self.palette_open;
+            if self.palette_open {
+                self.palette_query.clear();
+                self.palette_selected = 0;
+                self.status = "命令面板：输入筛选 · ↑↓ 选择 · Enter 执行 · Esc 关闭".into();
+            }
+            cx.notify();
+            return;
+        }
+        if self.palette_open {
+            match key.as_str() {
+                "escape" => {
+                    self.palette_open = false;
+                    self.palette_query.clear();
+                    self.palette_selected = 0;
+                }
+                "up" => {
+                    let count = self.palette_items().len();
+                    if count > 0 {
+                        self.palette_selected = (self.palette_selected + count - 1) % count;
+                    }
+                }
+                "down" => {
+                    let count = self.palette_items().len();
+                    if count > 0 {
+                        self.palette_selected = (self.palette_selected + 1) % count;
+                    }
+                }
+                "backspace" => {
+                    self.palette_query.pop();
+                    self.palette_selected = 0;
+                }
+                "enter" => self.palette_execute(),
+                _ => {
+                    if let Some(text) = ch {
+                        if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                            self.palette_query.push_str(&text);
+                            self.palette_selected = 0;
+                        }
+                    }
+                }
+            }
+            cx.notify();
+            return;
         }
         // 新建会话对话框优先处理所有按键
         if self.new_session_open {
@@ -2444,6 +2556,87 @@ impl gpui::Render for Desktop {
                         ),
                 )
             })
+            .when(self.palette_open, |this| {
+                let items = self.palette_items();
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui::rgba(0x0a0d12cc))
+                        .child(
+                            div()
+                                .w(px(520.))
+                                .rounded_xl()
+                                .bg(c(theme::ELEVATED))
+                                .border_1()
+                                .border_color(c(theme::BORDER))
+                                .flex()
+                                .flex_col()
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .px_4()
+                                        .py_3()
+                                        .border_b_1()
+                                        .border_color(c(theme::BORDER))
+                                        .text_sm()
+                                        .text_color(c(theme::TEXT))
+                                        .child(if self.palette_query.is_empty() {
+                                            "输入命令…".to_string()
+                                        } else {
+                                            format!("{}▌", self.palette_query)
+                                        }),
+                                )
+                                .children(items.iter().enumerate().map(
+                                    |(position, (_, label, hint))| {
+                                        let active = position == self.palette_selected;
+                                        div()
+                                            .px_4()
+                                            .py_2()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .when(active, |this| this.bg(c(theme::SELECTED)))
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(if active {
+                                                        c(theme::TEXT)
+                                                    } else {
+                                                        c(theme::MUTED)
+                                                    })
+                                                    .child(format!(
+                                                        "{}{label}",
+                                                        if active { "▸ " } else { "  " }
+                                                    )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c(theme::FAINT))
+                                                    .child(*hint),
+                                            )
+                                    },
+                                ))
+                                .child(
+                                    div()
+                                        .px_4()
+                                        .py_2()
+                                        .border_t_1()
+                                        .border_color(c(theme::BORDER))
+                                        .text_xs()
+                                        .text_color(c(theme::FAINT))
+                                        .child("↑↓ 选择 · Enter 执行 · Esc 关闭 · Cmd+K 切换"),
+                                ),
+                        ),
+                )
+            })
             .child(
                 div()
                     .h(px(26.))
@@ -2580,6 +2773,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         dialog: false,
         dialog_demo: false,
         approval_feedback_demo: false,
+        palette_demo: false,
         export_results: None,
         export_html: None,
         demo: false,
@@ -2591,6 +2785,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_dialog = options.dialog;
     let options_dialog_demo = options.dialog_demo;
     let options_feedback_demo = options.approval_feedback_demo;
+    let options_palette_demo = options.palette_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -2625,6 +2820,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| "/tmp".into()),
         new_session_focus: 0,
+        palette_open: false,
+        palette_query: String::new(),
+        palette_selected: 0,
         status: initial_status,
     };
     let started = std::time::Instant::now();
@@ -2677,6 +2875,25 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             }
         })
         .detach();
+        if options_palette_demo {
+            let demo_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                demo_view
+                    .update(cx, |state, cx| {
+                        state.palette_open = true;
+                        state.palette_query.clear();
+                        state.palette_selected = 0;
+                        state.status = "命令面板：输入筛选 · ↑↓ 选择 · Enter 执行".into();
+                        eprintln!("desktop: palette demo open");
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .detach();
+        }
         if options_feedback_demo {
             let demo_view = desktop_entity.clone();
             cx.spawn(async move |cx: &mut gpui::AsyncApp| {
