@@ -2714,6 +2714,21 @@
   单测覆盖；避免 `token` 命中 `ok` 之类的子串误判
 - 结论：审批不再「只有实时事件才能看到」；审计面板一眼可辨结果
 
+## V-2026-12-10-234 · 回放事件缺口排查（SessionResized / SessionExited）
+
+- 排查桌面订阅回放：此前只处理 `PtyChunk`（+ 上轮修的审批），遗漏：
+  - `SessionResized` → 忽略会让仿真器停留在默认 40×160，宽输出换行错位
+  - `SessionExited` → 忽略会让「打开早已结束的会话」被当成运行中；且通道断开后
+    反复重订阅同一会话（实测日志出现多轮 `replay session_exited`）
+- 修复：回放按序处理三类事件；若回放即已退出 → 首屏展示尾部、不保留订阅、
+  标记 `skip_exited` 避免再次自动选中；仅当没有运行中会话时才展示一次
+- 验证（新增 `e2e-desktop-exited`，接入常规 E2E）：
+  ```
+  replay_exited count = 1（此前会反复）
+  e2e-desktop-exited OK: 已结束会话首屏收尾一次，无反复重订阅
+  ```
+- 结论：桌面启动/重连时对历史事件的解释与实时流一致
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

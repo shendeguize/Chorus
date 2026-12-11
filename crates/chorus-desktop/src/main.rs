@@ -412,6 +412,7 @@ fn spawn_worker(
         let mut subscription: Option<Subscription> = None;
         let mut emulator = Emulator::new(40, 160);
         let mut needs_refresh = true;
+        let mut skip_exited: Option<String> = None;
         let mut last_snapshot: Snapshot = Snapshot {
             sessions: Vec::new(),
             health: std::collections::HashMap::new(),
@@ -595,7 +596,11 @@ fn spawn_worker(
                                     sessions
                                         .iter()
                                         .find(|row| row.exit_code.is_none() && !row.interrupted)
-                                        .or_else(|| sessions.first())
+                                        .or_else(|| {
+                                            sessions
+                                                .iter()
+                                                .find(|row| Some(&row.id) != skip_exited.as_ref())
+                                        })
                                         .map(|row| row.id.clone())
                                 });
                             let switched = active != selected || subscription.is_none();
@@ -634,12 +639,25 @@ fn spawn_worker(
                                             // 回放里可能包含已发生的审批请求/结论（桌面后启动时），
                                             // 不能让「历史待审批」在首屏消失
                                             let mut replay_approval: Option<Option<String>> = None;
+                                            let mut replay_exited = false;
                                             for record in &replay {
                                                 match &record.event {
                                                     chorus_proto::Event::PtyChunk {
                                                         data, ..
                                                     } => {
                                                         let _ = emulator.feed(data);
+                                                    }
+                                                    chorus_proto::Event::SessionResized {
+                                                        rows,
+                                                        cols,
+                                                        ..
+                                                    } => {
+                                                        emulator.resize(*rows, *cols);
+                                                    }
+                                                    chorus_proto::Event::SessionExited {
+                                                        ..
+                                                    } => {
+                                                        replay_exited = true;
                                                     }
                                                     chorus_proto::Event::ApprovalRequested {
                                                         session,
@@ -666,6 +684,22 @@ fn spawn_worker(
                                             }
                                             if let Some(approval) = replay_approval {
                                                 last_snapshot.approval = approval;
+                                            }
+                                            if replay_exited {
+                                                // 会话在桌面启动前就结束了：首屏展示尾部后立即收尾，
+                                                // 不保留订阅（否则 rx 断开会被当成「刚刚退出」反复刷新）
+                                                last_snapshot.output = emulator.screen_text();
+                                                publish(&last_snapshot);
+                                                subscription = None;
+                                                selected = None;
+                                                skip_exited = Some(id.clone());
+                                                needs_refresh = true;
+                                                if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                                    eprintln!(
+                                                        "desktop: replay session_exited=true session={id}"
+                                                    );
+                                                }
+                                                continue;
                                             }
                                             if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
                                                 eprintln!(
