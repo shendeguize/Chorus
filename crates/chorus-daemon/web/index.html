@@ -88,7 +88,9 @@
   <div class="row">
     <button id="results-export" style="font-size:11px">导出成果 Markdown</button>
     <button id="results-export-html" style="font-size:11px">导出成果 HTML</button>
+    <button id="results-share" style="font-size:11px">分享只读链接</button>
   </div>
+  <div class="row"><input id="share-url" readonly placeholder="分享链接（24h 有效）" style="flex:1;font-size:11px"></div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -407,6 +409,15 @@ function connect() {
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.results && Array.isArray(msg.results) && window.__resultsHandler) window.__resultsHandler(msg);
+    if (msg.token && msg.url && String(msg.url).includes("/share/")) {
+      window.shareUrl = msg.url;
+      const shareInput = document.getElementById("share-url");
+      if (shareInput) shareInput.value = msg.url;
+      log("分享链接: " + msg.url);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg.url).catch(() => {});
+      }
+    }
     if (msg.authenticated) {
       if (disconnectedAt) {
         const seconds = ((Date.now() - disconnectedAt) / 1000).toFixed(1);
@@ -842,6 +853,10 @@ window.downloadText = (text, mime, filename) => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+};
+document.getElementById("results-share").onclick = () => {
+  if (!session) return;
+  send({cmd: "share-create", session, ttl_seconds: 86400});
 };
 document.getElementById("results-export-html").onclick = () => {
   if (!session) return;

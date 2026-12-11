@@ -87,6 +87,7 @@ struct Options {
     dialog_demo: bool,
     approval_feedback_demo: bool,
     palette_demo: bool,
+    share_demo: bool,
     export_results: Option<PathBuf>,
     export_html: Option<PathBuf>,
     demo: bool,
@@ -107,6 +108,7 @@ fn parse_args() -> Options {
         dialog_demo: false,
         approval_feedback_demo: false,
         palette_demo: false,
+        share_demo: false,
         export_results: None,
         export_html: None,
         demo: false,
@@ -130,6 +132,7 @@ fn parse_args() -> Options {
             "--dialog-demo" => options.dialog_demo = true,
             "--approval-feedback-demo" => options.approval_feedback_demo = true,
             "--palette-demo" => options.palette_demo = true,
+            "--share-demo" => options.share_demo = true,
             "--export-html" => options.export_html = args.next().map(PathBuf::from),
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
@@ -457,6 +460,7 @@ enum Request {
         path: PathBuf,
     },
     LoadAgents,
+    Share,
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -518,6 +522,29 @@ fn spawn_worker(
                         client = None;
                         subscription = None;
                         continue;
+                    }
+                }
+                Ok(Request::Share) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let session = selected
+                            .clone()
+                            .or_else(|| last_snapshot.sessions.first().map(|row| row.id.clone()));
+                        if let Some(session) = session {
+                            match active_client.call(serde_json::json!({
+                                "cmd": "share-create",
+                                "session": session,
+                                "ttl_seconds": 86400,
+                            })) {
+                                Ok(reply) if reply["ok"].as_bool() == Some(true) => {
+                                    let url = reply["url"].as_str().unwrap_or_default().to_string();
+                                    eprintln!("desktop: share url={url}");
+                                    last_snapshot.notice = Some(format!("分享链接: {url}"));
+                                    publish(&last_snapshot);
+                                }
+                                Ok(reply) => eprintln!("desktop worker share failed: {reply}"),
+                                Err(err) => eprintln!("desktop worker share failed: {err}"),
+                            }
+                        }
                     }
                 }
                 Ok(Request::LoadAgents) => {
@@ -1134,6 +1161,7 @@ impl Desktop {
             ("刷新会话", "r"),
             ("导出成果 Markdown", "e"),
             ("导出成果 HTML", "H"),
+            ("分享成果链接", "Cmd+K"),
             ("搜索对话", "/"),
             ("清空搜索", "Esc"),
             ("退出", "q"),
@@ -1169,11 +1197,15 @@ impl Desktop {
             2 => self.export(),
             3 => self.export_html(),
             4 => {
+                let _ = self.requests.send(Request::Share);
+                self.status = "正在生成分享链接…".into();
+            }
+            5 => {
                 self.filter_mode = true;
                 self.filter_edit = self.filter_query.clone();
                 self.status = "搜索对话：输入后 Enter 确认".into();
             }
-            5 => {
+            6 => {
                 self.filter_query.clear();
                 self.filter_edit.clear();
                 self.hit_index = 0;
@@ -2774,6 +2806,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         dialog_demo: false,
         approval_feedback_demo: false,
         palette_demo: false,
+        share_demo: false,
         export_results: None,
         export_html: None,
         demo: false,
@@ -2786,6 +2819,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_dialog_demo = options.dialog_demo;
     let options_feedback_demo = options.approval_feedback_demo;
     let options_palette_demo = options.palette_demo;
+    let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -2875,6 +2909,17 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             }
         })
         .detach();
+        if options_share_demo {
+            let share_requests = requests.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let _ = share_requests.send(Request::Share);
+                println!("desktop: share demo requested");
+            })
+            .detach();
+        }
         if options_palette_demo {
             let demo_view = desktop_entity.clone();
             cx.spawn(async move |cx: &mut gpui::AsyncApp| {

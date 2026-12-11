@@ -13,12 +13,13 @@ DESKTOP=./target/debug/chorus-desktop
 tmp="$(mktemp -d /tmp/chorus-e2e-desktop.XXXXXX)"
 cleanup() {
   { kill "${daemon_pid:-0}" "${daemon_pid2:-0}" "${desktop_pid:-0}" 2>/dev/null; } || true
-  wait 2>/dev/null || true
+  # 不用 wait：某些子进程可能忽略 TERM，会让清理阶段挂住
+  sleep 0.2
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 100); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
 grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
@@ -172,6 +173,19 @@ PY
     || { echo "命令面板未打开"; tail -8 "$tmp/gui-palette.log"; exit 1; }
   echo "palette-ok: 命令面板渲染"
 
+  # 2a7) 分享链接：--share-demo 走「命令面板分享动作」→ 生成可打开的只读 URL
+  set +e
+  timeout 60 $DESKTOP --socket "$tmp/d.sock" --share-demo --auto-quit-ms 2500 >"$tmp/gui-share.log" 2>&1
+  share_status=$?
+  set -e
+  [ "$share_status" -eq 0 ] || { echo "分享链接场景退出码异常: $share_status"; tail -8 "$tmp/gui-share.log"; exit 1; }
+  share_url=$(sed -n 's/.*desktop: share url=//p' "$tmp/gui-share.log" | head -1)
+  [ -n "$share_url" ] || { echo "未生成分享链接"; tail -8 "$tmp/gui-share.log"; exit 1; }
+  code=$(curl -s -o "$tmp/share.html" -w "%{http_code}" "$share_url")
+  [ "$code" = "200" ] || { echo "分享链接返回 $code"; exit 1; }
+  grep -q "Chorus 会话成果" "$tmp/share.html" || { echo "分享页内容异常"; exit 1; }
+  echo "share-ok: $(echo "$share_url" | sed 's#\(http://[^/]*\).*#\1/share/…#')"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -197,7 +211,7 @@ PY
     || { echo "重连阶段 1 未通过"; tail -10 "$tmp/reconnect.log"; exit 1; }
   kill "$daemon_pid" 2>/dev/null; wait "$daemon_pid" 2>/dev/null || true
   sleep 0.5
-  ./target/debug/chorus-daemon --socket "$tmp/d.sock" --data-dir "$tmp/data" >>"$tmp/daemon.log" 2>&1 &
+  ./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --data-dir "$tmp/data" >>"$tmp/daemon.log" 2>&1 &
   daemon_pid2=$!
   for _ in $(seq 1 100); do grep -q "phase2 echo=" "$tmp/reconnect.log" 2>/dev/null && break; sleep 0.1; done
   set +e
@@ -214,4 +228,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/实时回显/审批/断线重连均验证通过"

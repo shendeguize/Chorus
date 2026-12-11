@@ -3062,6 +3062,18 @@
   ```
 - 结论：新增只读分享路由（HTTP 免鉴权路径）与桌面命令面板后，严格门禁连续两轮稳定
 
+## V-2026-12-10-263 · 分享入口铺到 Web 与桌面
+
+- Web：成果区新增「分享只读链接」按钮，生成后填入只读输入框并尝试写剪贴板
+- 桌面：命令面板新增「分享成果链接」动作（走同一 daemon 命令，URL 显示在状态栏）
+- 两者均提供 `--share-demo` 类无键盘验证路径（桌面）
+- 验证：
+  - `e2e-share` 扩展：Web 按钮生成链接 → curl 200 且含成果标题（`share-ui-ok`）
+  - `e2e-desktop` 新增 `share-ok`：桌面生成链接 → curl 200 且含 `Chorus 会话成果`
+- 附带修复：`e2e-desktop` 清理阶段 `wait` 可能挂住（子进程忽略 TERM），改为 kill + 短 sleep；
+  桌面 E2E 的 daemon 也启用 `--http`，使分享链接为绝对地址
+- 结论：分享能力从 CLI 扩展到 Web/桌面，用户不必记命令
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
