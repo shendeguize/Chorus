@@ -13,4 +13,9 @@ chorus-client = { path = "../chorus-client" }
 chorus-core = { path = "../chorus-core" }
 chorus-term = { path = "../chorus-term" }
 serde_json.workspace = true
+
+# GPUI 传递依赖 `zed-async-tar` → `xattr 0.2.3` 在 Linux 上编译失败
+# （引用不存在的 `libc::ENOATTR`），因此只在 macOS / Windows 引入。
+# 见 ADR-0007：Linux 交互面由 TUI / Web 承担。
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 gpui = "0.2"

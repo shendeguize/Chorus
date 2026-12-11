@@ -35,10 +35,23 @@ jobs:
         run: cargo fmt --all -- --check
       - name: clippy
         if: steps.ws.outputs.exists == 'true'
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        shell: bash
+        run: |
+          # Linux 上 desktop（GPUI）不参与构建：上游 xattr 0.2 无法在 Linux 编译
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            cargo clippy --workspace --all-targets --exclude chorus-desktop -- -D warnings
+          else
+            cargo clippy --workspace --all-targets -- -D warnings
+          fi
       - name: test
         if: steps.ws.outputs.exists == 'true'
-        run: cargo test --workspace
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            cargo test --workspace --exclude chorus-desktop
+          else
+            cargo test --workspace
+          fi
       - name: skip
         if: steps.ws.outputs.exists != 'true'
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"
@@ -80,18 +93,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, target: x86_64-apple-darwin, wasm: true }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, wasm: false }
-          - { os: ubuntu-latest, target: aarch64-unknown-linux-gnu, wasm: false }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, wasm: true }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-gnu, linker: aarch64-linux-gnu-gcc }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: 安装交叉链接器（aarch64 目标）
+        if: matrix.linker
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu
       - name: cargo check
-        run: cargo check --workspace --target ${{ matrix.target }}
+        shell: bash
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.linker }}
+        run: |
+          if [ "${{ matrix.target }}" != "x86_64-pc-windows-msvc" ] && [ "${{ runner.os }}" = "Linux" ]; then
+            cargo check --workspace --exclude chorus-desktop --target ${{ matrix.target }}
+          else
+            cargo check --workspace --target ${{ matrix.target }}
+          fi
 
   docs:
     name: docs hygiene

@@ -102,7 +102,7 @@
 ## V-2026-12-10-14 · 真实 Claude CLI 在 PTY 中启动
 
 - 方式：daemon 创建 `program=claude` 会话，经 TCP 订阅事件流，6–12 秒后终止
-- 结果：捕获 861 bytes，渲染出 Claude Code 的 workspace 信任确认界面（`Accessing workspace: /Users/yangjingyu` … `❯ No, exit / Yes, I trust this folder`）
+- 结果：捕获 861 bytes，渲染出 Claude Code 的 workspace 信任确认界面（`Accessing workspace: <HOME>` … `❯ No, exit / Yes, I trust this folder`）
 - 说明：仅启动、未发送任何 prompt，未消耗模型额度；证明「适配器 → PTY → 事件流 → 客户端」对真实 agent CLI 成立
 - 发现：交互式 CLI 有信任/登录前置，M2 适配器需增加「preflight 状态探测」（信任状态、登录态），并把相应提示透传给 UI
 
