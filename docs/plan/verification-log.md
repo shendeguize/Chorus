@@ -3131,6 +3131,17 @@
   ```
 - 结论：分享的生成/审计/止损全部可在 Web 界面完成（CLI 等价）
 
+## V-2026-12-10-269 · 回归体检（Web 分享管理后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=440.8s
+  round 2: PASS tests=144 e2e=79 用时=444.6s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：Web 分享面板（列表/撤销）上线后，连续两轮严格门禁稳定；
+  至此分享能力在 CLI / 桌面 / Web 三处闭环，且全部有 E2E 守护
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
