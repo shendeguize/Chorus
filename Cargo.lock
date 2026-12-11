@@ -958,6 +958,7 @@ dependencies = [
  "chorus-core",
  "chorus-host",
  "chorus-plugin-host",
+ "chorus-plugins-official",
  "chorus-proto",
  "chorus-secrets",
  "chorus-term",
