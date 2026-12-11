@@ -3074,6 +3074,16 @@
   桌面 E2E 的 daemon 也启用 `--http`，使分享链接为绝对地址
 - 结论：分享能力从 CLI 扩展到 Web/桌面，用户不必记命令
 
+## V-2026-12-10-264 · 回归体检（分享入口铺开后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=442.0s
+  round 2: PASS tests=144 e2e=79 用时=442.2s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：Web/桌面分享入口、e2e 清理逻辑调整后，严格门禁连续两轮稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
