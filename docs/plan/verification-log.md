@@ -2894,6 +2894,20 @@
   ```
 - 结论：四端新建会话与阅读体验改动后，连续两轮严格门禁（含延迟门禁）稳定
 
+## V-2026-12-10-248 · 桌面审批结论反馈条
+
+- 审批点击「批准/拒绝」后，卡片消失但用户得不到结论回执。新增反馈条：
+  - 批准 → 绿色「已批准，继续执行」（RESULT_OK_BG + SUCCESS）
+  - 拒绝 → 红色「已拒绝」
+  - 4 秒后自动消失
+- 实现：`approval_feedback: Option<(bool, Instant)>`；`resolve_approval` 设置、`poll` 到期清理、
+  render 优先于待审批卡片展示
+- 新增 `--approval-feedback-demo` 便于无键盘环境验证
+- 验证：
+  - 截图像素：绿色文字 119 采样（`docs/assets/desktop-approval-feedback.png`）
+  - `e2e-desktop` 新增 `approval-feedback-ok`
+- 结论：审批操作有明确结果回执，不再是「点完就没了」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

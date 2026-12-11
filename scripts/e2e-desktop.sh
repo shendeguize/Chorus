@@ -140,6 +140,16 @@ PY
     || { echo "回放未恢复历史待审批"; tail -8 "$tmp/gui-approval.log"; exit 1; }
   echo "approval-replay-ok: 历史待审批已恢复到首屏"
 
+  # 2a5) 审批结论反馈条：--approval-feedback-demo 渲染绿色「已批准」
+  set +e
+  timeout 60 $DESKTOP --socket "$tmp/d.sock" --approval-feedback-demo --auto-quit-ms 1800 >"$tmp/gui-feedback.log" 2>&1
+  feedback_status=$?
+  set -e
+  [ "$feedback_status" -eq 0 ] || { echo "审批反馈场景退出码异常: $feedback_status"; tail -8 "$tmp/gui-feedback.log"; exit 1; }
+  grep -q "approval feedback demo approved" "$tmp/gui-feedback.log" \
+    || { echo "审批反馈条未渲染"; tail -8 "$tmp/gui-feedback.log"; exit 1; }
+  echo "approval-feedback-ok: 已批准反馈条渲染"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -182,4 +192,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/实时回显/审批/断线重连均验证通过"

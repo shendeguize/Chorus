@@ -85,6 +85,7 @@ struct Options {
     filter: Option<String>,
     dialog: bool,
     dialog_demo: bool,
+    approval_feedback_demo: bool,
     export_results: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
@@ -102,6 +103,7 @@ fn parse_args() -> Options {
         filter: None,
         dialog: false,
         dialog_demo: false,
+        approval_feedback_demo: false,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -122,6 +124,7 @@ fn parse_args() -> Options {
             "--filter" => options.filter = args.next(),
             "--dialog" => options.dialog = true,
             "--dialog-demo" => options.dialog_demo = true,
+            "--approval-feedback-demo" => options.approval_feedback_demo = true,
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
                     args.next().expect("--export-results 需要路径"),
@@ -908,6 +911,8 @@ struct Desktop {
     zoom_rem: f32,
     /// 最近一次消费过的一次性提示。
     last_notice: Option<String>,
+    /// 审批结论反馈（是否批准, 时间），4s 后自动消失。
+    approval_feedback: Option<(bool, std::time::Instant)>,
     /// 空态日志是否已打印（仅 debug）。
     empty_state_logged: bool,
     /// 新建会话对话框是否打开。
@@ -1214,6 +1219,13 @@ impl Desktop {
         let _ = self
             .requests
             .send(Request::ResolveApproval { session, approved });
+        self.approval_feedback = Some((approved, std::time::Instant::now()));
+        if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+            eprintln!(
+                "desktop: approval feedback={}",
+                if approved { "approved" } else { "denied" }
+            );
+        }
         self.status = if approved {
             "已批准".into()
         } else {
@@ -1893,7 +1905,26 @@ impl gpui::Render for Desktop {
                             .h_full()
                             .flex()
                             .flex_col()
-                            .child(if let Some(approval) = &self.approval {
+                            .child(if let Some((approved, _)) = &self.approval_feedback {
+                                let (bg, accent, text) = if *approved {
+                                    (theme::RESULT_OK_BG, theme::SUCCESS, "已批准，继续执行")
+                                } else {
+                                    (theme::RESULT_ERR_BG, theme::DANGER, "已拒绝")
+                                };
+                                div()
+                                    .mx_6()
+                                    .mt_3()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_lg()
+                                    .bg(c(bg))
+                                    .border_l_2()
+                                    .border_color(c(accent))
+                                    .text_xs()
+                                    .text_color(c(accent))
+                                    .child(text)
+                                    .into_any_element()
+                            } else if let Some(approval) = &self.approval {
                                 div()
                                     .mx_6()
                                     .mt_3()
@@ -1958,8 +1989,9 @@ impl gpui::Render for Desktop {
                                                     .child("拒绝 n"),
                                             ),
                                     )
+                                    .into_any_element()
                             } else {
-                                div()
+                                div().into_any_element()
                             })
                             .when(
                                 !self.filter_query.is_empty() || self.filter_mode,
@@ -2498,6 +2530,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         filter: None,
         dialog: false,
         dialog_demo: false,
+        approval_feedback_demo: false,
         export_results: None,
         demo: false,
         demo_reconnect: false,
@@ -2507,6 +2540,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let initial_filter = options.filter.clone().unwrap_or_default();
     let options_dialog = options.dialog;
     let options_dialog_demo = options.dialog_demo;
+    let options_feedback_demo = options.approval_feedback_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         shared: Arc::clone(&shared),
@@ -2531,6 +2565,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         hit_index: 0,
         zoom_rem: saved_rem,
         last_notice: None,
+        approval_feedback: None,
         empty_state_logged: false,
         new_session_open: options_dialog,
         agents: Vec::new(),
@@ -2592,6 +2627,23 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             }
         })
         .detach();
+        if options_feedback_demo {
+            let demo_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                demo_view
+                    .update(cx, |state, cx| {
+                        state.approval_feedback = Some((true, std::time::Instant::now()));
+                        state.status = "已批准，继续执行".into();
+                        eprintln!("desktop: approval feedback demo approved");
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .detach();
+        }
         if options_dialog_demo {
             let demo_view = desktop_entity.clone();
             cx.spawn(async move |cx: &mut gpui::AsyncApp| {
