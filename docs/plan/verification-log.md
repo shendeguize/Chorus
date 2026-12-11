@@ -2824,6 +2824,17 @@
   不启动真实 agent 以避免消耗额度）
 - 结论：桌面 / TUI / Web / WASM 都能按真实探测结果新建会话
 
+## V-2026-12-10-242 · 回归体检（agents / 真实 agent 启动 / Web+WASM 面板后）
+
+- 改动范围：daemon `agents` 探测、桌面真实 agent 启动修复、Web/WASM 新建会话面板
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=141 e2e=75 用时=410.2s
+  round 2: PASS tests=141 e2e=75 用时=409.2s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：连续两轮严格门禁（含延迟门禁）稳定；四端新建会话能力上线后无回归
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
