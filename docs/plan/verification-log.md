@@ -2957,6 +2957,18 @@
   ```
 - 结论：桌面/TUI/Web/WASM 四端新建会话均可指定 agent 与工作区
 
+## V-2026-12-10-253 · WASM 体积优化（回收 2.7KB 余量）
+
+- 背景：WASM 产物 252,008 / 260,000（96.9%），逼近体积门禁
+- 排查：现有构建已是 `opt-level=z + lto + codegen-units=1 + panic=abort + strip + wasm-opt -Oz`，
+  更换 `opt-level=s` 反而膨胀到 344KB；`--closed-world`/`--gufa` 等 pass 无收益
+- 优化：`serde_json` 改为 `default-features=false, features=["alloc"]`（WASM 不需要 std 分支）
+  ```
+  252,008 → 249,257 bytes（-2,751，余量 7.7KB / 3.0%）
+  ```
+- 验证：wasm 三组 E2E 全过（成果面板/导出、审批双路径、跨壳一致性），`check-docs` 通过
+- 结论：不牺牲功能回收了部分余量；WASM 仍属「高水位」，新增能力优先走 Web 壳
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
