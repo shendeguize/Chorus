@@ -129,6 +129,8 @@ wasm_script="(async () => {
   if (!select || select.options.length < 2) return 'FAIL wasm-agent-select';
   const rowsBefore = (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\n').filter(Boolean).length;
   select.value = 'shell';
+  const wsInput = document.getElementById('wasm-workspace');
+  if (wsInput) wsInput.value = '/tmp/e2e-wasm-ws';
   document.getElementById('wasm-agent-create').click();
   if (!(await wait(() => (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\n').filter(Boolean).length > rowsBefore))) {
     return 'FAIL wasm-create';
@@ -139,6 +141,14 @@ node scripts/cdp-drive.mjs script "http://${http}/static/index.html?ws=ws://${ws
   "$wasm_script" "" "!!window.s7_sessions_text" >"$tmp/wasm.out" 2>"$tmp/wasm.err" \
   || { echo "WASM 健康一致性失败"; tail -8 "$tmp/wasm.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/wasm.out" | tail -1
+./target/debug/chorus-cli --socket "$tmp/d.sock" --json list >"$tmp/sessions.json"
+python3 - "$tmp/sessions.json" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))
+workspaces = [row.get("workspace") for row in rows if row.get("agent") == "wasm"]
+assert "/tmp/e2e-wasm-ws" in workspaces, workspaces
+print(f"wasm-workspace-ok: {sorted(set(workspaces))}")
+PY
 
 # 6) agent 探测：CLI 能列出本机适配器（已安装/版本）
 ./target/debug/chorus-cli --socket "$tmp/d.sock" agents >"$tmp/agents.txt"

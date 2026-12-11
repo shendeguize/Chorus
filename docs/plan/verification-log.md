@@ -2945,6 +2945,18 @@
   - TUI 单测 30 通过、全量 142 通过
 - 结论：四端新建会话都可指定工作区（WASM 仍固定 /tmp，属最小壳限制）
 
+## V-2026-12-10-252 · WASM 新建会话支持工作区（四端补齐）
+
+- WASM 新增导出 `create_agent_in(index, ws_ptr, ws_len)`、`create_shell_in(script, ws)`；
+  页面新增工作区输入框（默认 /tmp），两条创建路径都使用它
+- 验证：
+  ```
+  页面设工作区 /tmp/e2e-wasm-ws → 创建 shell 会话
+  e2e 断言：chorus-cli --json list 中 agent=wasm 的 workspace == /tmp/e2e-wasm-ws
+  wasm-workspace-ok: ['/tmp/e2e-wasm-ws']
+  ```
+- 结论：桌面/TUI/Web/WASM 四端新建会话均可指定 agent 与工作区
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

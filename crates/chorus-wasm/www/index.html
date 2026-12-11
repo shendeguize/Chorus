@@ -5,6 +5,7 @@
 <div style="margin-bottom:8px">
   <button id="new-session">新建会话</button>
   <select id="wasm-agent-select" style="font-size:11px"></select>
+  <input id="wasm-workspace" value="/tmp" placeholder="工作区路径" style="font-size:11px;width:170px">
   <button id="wasm-agent-create">用所选 agent 新建</button>
   <span id="wasm-agent-status" style="font-size:11px;color:#666"></span>
   <button id="bad-session">故意创建失败</button>
@@ -261,12 +262,16 @@ document.getElementById("wasm-agent-create").onclick = () => {
   const select = document.getElementById("wasm-agent-select");
   const status = document.getElementById("wasm-agent-status");
   if (!select || select.value === "") { if (status) status.textContent = "没有可用 agent"; return; }
+  const workspace = (document.getElementById("wasm-workspace")?.value || "").trim() || "/tmp";
   if (select.value === "shell") {
-    window.s7_create("printf 'wasm new session\\n'; while read l; do printf 'echo:%s\\n' \"$l\"; done");
-    if (status) status.textContent = "正在创建 shell 会话…";
+    window.s7_create_shell_in(
+      "printf 'wasm new session\\n'; while read l; do printf 'echo:%s\\n' \"$l\"; done",
+      workspace
+    );
+    if (status) status.textContent = "正在创建 shell 会话（" + workspace + "）…";
     return;
   }
-  const ok = window.s7_create_agent(Number(select.value));
+  const ok = window.s7_create_agent_in(Number(select.value), workspace);
   if (status) status.textContent = ok === 1 ? "正在创建…" : "创建失败（未安装或不可用）";
 };
 document.getElementById("results-export").onclick = () => {
@@ -346,6 +351,24 @@ window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), insta
 window.s7_agents_text = () => read(instance.exports.agents_text_ptr(), instance.exports.agents_text_len());
 window.s7_agents_refresh = () => { instance.exports.agents_refresh(); return true; };
 window.s7_create_agent = (index) => instance.exports.create_agent(index);
+window.s7_create_agent_in = (index, workspace) => {
+  const bytes = encoder.encode(workspace || "/tmp");
+  const ptr = writeInto(bytes);
+  const result = instance.exports.create_agent_in(index, ptr, bytes.length);
+  if (instance.exports.dealloc) instance.exports.dealloc(ptr, bytes.length);
+  return result;
+};
+window.s7_create_shell_in = (script, workspace) => {
+  const sb = encoder.encode(script);
+  const wb = encoder.encode(workspace || "/tmp");
+  const sp = writeInto(sb);
+  const wp = writeInto(wb);
+  instance.exports.create_shell_in(sp, sb.length, wp, wb.length);
+  if (instance.exports.dealloc) {
+    instance.exports.dealloc(sp, sb.length);
+    instance.exports.dealloc(wp, wb.length);
+  }
+};
 window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
 window.s7_approval_text = () => read(instance.exports.approval_text_ptr(), instance.exports.approval_text_len());
 window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(approved ? 1 : 0); return true; };

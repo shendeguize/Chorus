@@ -679,9 +679,33 @@ mod wasm_impl {
         unsafe { AGENTS_TEXT.len() }
     }
 
-    /// 用第 `index` 个已安装 agent 新建会话（越界或未安装时写入错误）。
+    /// 用第 `index` 个已安装 agent 新建会话（工作区由调用方提供）。
+    #[no_mangle]
+    pub extern "C" fn create_agent_in(
+        index: usize,
+        workspace_ptr: *const u8,
+        workspace_len: usize,
+    ) -> i32 {
+        let workspace = unsafe {
+            String::from_utf8_lossy(std::slice::from_raw_parts(workspace_ptr, workspace_len))
+                .trim()
+                .to_string()
+        };
+        let workspace = if workspace.is_empty() {
+            "/tmp".to_string()
+        } else {
+            workspace
+        };
+        create_agent_with_workspace(index, &workspace)
+    }
+
+    /// 用第 `index` 个已安装 agent 新建会话（工作区 /tmp）。
     #[no_mangle]
     pub extern "C" fn create_agent(index: usize) -> i32 {
+        create_agent_with_workspace(index, "/tmp")
+    }
+
+    fn create_agent_with_workspace(index: usize, workspace: &str) -> i32 {
         let agents = unsafe { AGENTS.clone() };
         let Some((id, program, installed)) = agents.get(index).cloned() else {
             unsafe { LAST_ERROR = "agent 下标越界".into() };
@@ -696,12 +720,45 @@ mod wasm_impl {
             "program": program,
             "args": [],
             "agent": id,
-            "workspace": "/tmp",
+            "workspace": workspace,
         })
         .to_string();
         unsafe { LAST_ERROR.clear() };
         send(&request, CTRL);
         1
+    }
+
+    /// 用 shell 脚本新建会话（工作区由调用方提供）。
+    #[no_mangle]
+    pub extern "C" fn create_shell_in(
+        script_ptr: *const u8,
+        script_len: usize,
+        workspace_ptr: *const u8,
+        workspace_len: usize,
+    ) {
+        let script = unsafe {
+            String::from_utf8_lossy(std::slice::from_raw_parts(script_ptr, script_len)).into_owned()
+        };
+        let workspace = unsafe {
+            String::from_utf8_lossy(std::slice::from_raw_parts(workspace_ptr, workspace_len))
+                .trim()
+                .to_string()
+        };
+        let workspace = if workspace.is_empty() {
+            "/tmp".to_string()
+        } else {
+            workspace
+        };
+        let request = json!({
+            "cmd": "create",
+            "program": "sh",
+            "args": ["-c", script],
+            "agent": "wasm",
+            "workspace": workspace,
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
     }
 
     /// 恢复中断会话（daemon `resume`）。
