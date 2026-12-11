@@ -25,7 +25,11 @@ e2e_doc=$(grep -oE '\*\*[0-9]+ 组 E2E\*\*' README.md | grep -oE '[0-9]+' | head
 adr_doc=$(grep -oE 'docs/adr +架构决策记录（0001–[0-9]{4}）' README.md | grep -oE '[0-9]{4}' | tail -1)
 decisions_doc=$(grep -oE '[0-9]+ 项已确认决策' docs/plan/chorus-solution.md | grep -oE '[0-9]+' | head -1)
 
+e2e_scripts_actual=$(ls scripts/e2e-*.sh | wc -l | tr -d ' ')
+e2e_scripts_doc=$(grep -cE '^\| `e2e-[a-z0-9-]+\.sh`' docs/plan/e2e-coverage.md || true)
+
 report "单元/集成测试数" "${tests_doc:-?}" "$tests_actual"
+report "E2E 覆盖矩阵条目" "${e2e_scripts_doc:-?}" "$e2e_scripts_actual"
 report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"

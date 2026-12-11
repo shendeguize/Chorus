@@ -3142,6 +3142,16 @@
 - 结论：Web 分享面板（列表/撤销）上线后，连续两轮严格门禁稳定；
   至此分享能力在 CLI / 桌面 / Web 三处闭环，且全部有 E2E 守护
 
+## V-2026-12-10-270 · E2E 覆盖矩阵
+
+- 新增 `docs/plan/e2e-coverage.md`：81 个 E2E 脚本 ×（类别 / 覆盖点 / 运行方式）
+  - 常规 CI 75 个，按需（`--real-agent` / `--gpui`）6 个
+  - 类别分布：界面与搜索 22 · 运维与安全 18 · 会话生命周期 17 · 协议与事件 8 ·
+    审批 7 · 四端一致性 4 · 成果与分享 3 · 真实 agent 2
+- `check-docs` 新增事实校验：矩阵条目数必须等于 `scripts/e2e-*.sh` 实际数量（防文档漂移）
+- README 增加覆盖矩阵链接
+- 结论：验证覆盖可被外部审视，新增 E2E 若忘记登记会被 check-docs 拦下
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
