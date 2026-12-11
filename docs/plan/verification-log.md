@@ -3016,6 +3016,16 @@
 - 全量 CI 复跑通过（含 e2e-web OK）
 - 结论：wasm 目标静态检查干净；Web E2E 抖动再降一档
 
+## V-2026-12-10-259 · 回归体检（HTML 导出 + TUI H 键 + wasm 清理后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=78 用时=423.4s
+  round 2: PASS tests=144 e2e=78 用时=431.2s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：HTML 导出落地（CLI/桌面/TUI/Web）、wasm 告警清理后，严格门禁连续两轮稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
