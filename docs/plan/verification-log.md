@@ -2859,6 +2859,17 @@
   ```
 - 结论：新增「真实 agent 二进制启动」用例后连续两轮严格门禁稳定（e2e 组数 75→76）
 
+## V-2026-12-10-245 · Web 会话切换保持阅读位置
+
+- 上一轮修了「渲染强行贴底」，本轮补「切走再切回」：每个会话独立保存滚动位置与跟随状态
+- 新增 `e2e-web-scroll`：两个长输出会话 → A 上滚到 120 → 切 B → 切回 A → 位置应保持
+  ```
+  scroll-restore-ok saved=120 restored=120
+  e2e-web-scroll OK: 切换会话后各自阅读位置保持
+  ```
+- 接入常规 E2E（82 组）
+- 结论：Web 端多会话阅读不会被切换或新输出打断
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
