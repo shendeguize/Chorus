@@ -2884,6 +2884,16 @@
 - 验证：TUI 单测 30 个（新增面板 shell 追加/选中回环/selected_agent）；`e2e-tui-export` 断言面板内容
 - 结论：桌面/TUI/Web/WASM 四端都能按真实探测结果选 agent 新建会话（TUI 工作区暂固定 /tmp）
 
+## V-2026-12-10-247 · 回归体检（TUI agent 面板 + Web 滚动保持后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=142 e2e=77 用时=415.1s
+  round 2: PASS tests=142 e2e=77 用时=413.1s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：四端新建会话与阅读体验改动后，连续两轮严格门禁（含延迟门禁）稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
