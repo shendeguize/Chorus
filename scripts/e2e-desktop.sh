@@ -125,6 +125,18 @@ PY
     || { echo "对话框创建后未出现 codex 会话"; ./target/debug/chorus-cli --socket "$tmp/d.sock" list; exit 1; }
   echo "dialog-ok: $(grep -o 'created session [a-z0-9]*' "$tmp/gui-dialog.log" | head -1)"
 
+  # 2a4) 历史待审批：桌面后启动时，回放中的 ApprovalRequested 必须恢复到首屏
+  approval_session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" list | head -1 | cut -f1)
+  ./target/debug/chorus-cli --socket "$tmp/d.sock" approval "$approval_session" "write outside workspace" >/dev/null
+  set +e
+  CHORUS_DESKTOP_DEBUG=1 timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 2000 >"$tmp/gui-approval.log" 2>&1
+  approval_status=$?
+  set -e
+  [ "$approval_status" -eq 0 ] || { echo "历史审批场景退出码异常: $approval_status"; tail -8 "$tmp/gui-approval.log"; exit 1; }
+  grep -q "pending_approval=true" "$tmp/gui-approval.log" \
+    || { echo "回放未恢复历史待审批"; tail -8 "$tmp/gui-approval.log"; exit 1; }
+  echo "approval-replay-ok: 历史待审批已恢复到首屏"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -167,4 +179,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/实时回显/审批/断线重连均验证通过"

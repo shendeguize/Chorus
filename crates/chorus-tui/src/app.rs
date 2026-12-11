@@ -64,6 +64,32 @@ pub fn format_audit_entry(entry: &serde_json::Value) -> String {
     )
 }
 
+/// 审计行配色：通过/放行绿色，拒绝/失败红色，变更/轮换黄色，其余默认。
+pub fn audit_line_style(line: &str) -> Style {
+    let lower = line.to_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && !('\u{4e00}'..='\u{9fff}').contains(&c))
+        .filter(|token| !token.is_empty())
+        .collect();
+    let has = |needles: &[&str]| {
+        needles.iter().any(|needle| {
+            tokens.iter().any(|token| token == needle)
+                || lower.contains(needle) && !needle.is_ascii()
+        })
+    };
+    if has(&["deny", "denied", "reject", "fail", "error", "拒绝", "失败"]) {
+        Style::default().fg(Color::Red)
+    } else if has(&[
+        "approve", "approved", "allow", "ok", "success", "通过", "成功",
+    ]) {
+        Style::default().fg(Color::Green)
+    } else if has(&["rotate", "change", "warn", "轮换", "变更"]) {
+        Style::default().fg(Color::Yellow)
+    } else {
+        Style::default()
+    }
+}
+
 /// 把审计 JSONL 行格式化为 `action workspace`（解析失败时原样返回）。
 pub fn format_policy_history(line: &str) -> String {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -1177,7 +1203,7 @@ impl App {
                 }));
             }
             for item in visible.iter().take(20) {
-                lines.push(Line::from(item.clone()));
+                lines.push(Line::styled(item.clone(), audit_line_style(item)));
             }
             lines.push(Line::from(String::new()));
             lines.push(Line::from(panel.message.clone()));
@@ -1484,6 +1510,22 @@ trait Bold {
 impl Bold for &'static str {
     fn bold(self) -> ratatui::text::Span<'static> {
         ratatui::text::Span::styled(self, Style::default().add_modifier(Modifier::BOLD))
+    }
+}
+
+#[cfg(test)]
+mod audit_style_tests {
+    use super::audit_line_style;
+
+    #[test]
+    fn audit_style_distinguishes_outcomes() {
+        let green = audit_line_style("plugin  approve  acme.net");
+        let red = audit_line_style("plugin  deny  acme.net");
+        let yellow = audit_line_style("vault  rotate  master-key");
+        assert_eq!(green.fg, Some(ratatui::style::Color::Green));
+        assert_eq!(red.fg, Some(ratatui::style::Color::Red));
+        assert_eq!(yellow.fg, Some(ratatui::style::Color::Yellow));
+        assert_eq!(audit_line_style("other  op  x").fg, None);
     }
 }
 

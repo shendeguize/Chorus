@@ -631,19 +631,48 @@ fn spawn_worker(
                                     }
                                     match active_client.subscribe(id, from) {
                                         Ok((replay, event_rx)) => {
+                                            // 回放里可能包含已发生的审批请求/结论（桌面后启动时），
+                                            // 不能让「历史待审批」在首屏消失
+                                            let mut replay_approval: Option<Option<String>> = None;
                                             for record in &replay {
-                                                if let chorus_proto::Event::PtyChunk {
-                                                    data, ..
-                                                } = &record.event
-                                                {
-                                                    let _ = emulator.feed(data);
+                                                match &record.event {
+                                                    chorus_proto::Event::PtyChunk {
+                                                        data, ..
+                                                    } => {
+                                                        let _ = emulator.feed(data);
+                                                    }
+                                                    chorus_proto::Event::ApprovalRequested {
+                                                        session,
+                                                        reason,
+                                                        detail,
+                                                        ..
+                                                    } => {
+                                                        replay_approval =
+                                                            Some(Some(if detail.is_empty() {
+                                                                format!("{session}: {reason}")
+                                                            } else {
+                                                                format!(
+                                                                    "{session}: {reason} · {detail}"
+                                                                )
+                                                            }));
+                                                    }
+                                                    chorus_proto::Event::ApprovalResolved {
+                                                        ..
+                                                    } => {
+                                                        replay_approval = Some(None);
+                                                    }
+                                                    _ => {}
                                                 }
+                                            }
+                                            if let Some(approval) = replay_approval {
+                                                last_snapshot.approval = approval;
                                             }
                                             if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
                                                 eprintln!(
-                                                    "desktop: subscribed {id} replay={} screen_len={}",
+                                                    "desktop: subscribed {id} replay={} screen_len={} pending_approval={}",
                                                     replay.len(),
-                                                    emulator.screen_text().len()
+                                                    emulator.screen_text().len(),
+                                                    last_snapshot.approval.is_some()
                                                 );
                                             }
                                             subscription = Some(Subscription {

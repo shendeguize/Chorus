@@ -2700,6 +2700,20 @@
   - `e2e-approval-watch` 新增断言：detail 必须包含 trust 关键词
 - 结论：审批时用户能看到具体命令/提示文本，而不是抽象原因
 
+## V-2026-12-10-233 · 审批首屏可见性（真实缺陷）+ TUI 审计配色
+
+- **真实缺陷**：桌面后启动时，订阅回放只把 `PtyChunk` 喂给终端仿真器，**忽略回放中的
+  ApprovalRequested/ApprovalResolved** —— 若审批发生在桌面启动前，首屏看不到审批卡片
+  （实测截图红色边框像素为 0；修后 424）
+- 修复：回放按序扫描审批事件，取最后一个状态写入首屏（请求→显示，结论→清除）
+- 验证：
+  - `CHORUS_DESKTOP_DEBUG=1` 日志 `pending_approval=true`
+  - `e2e-desktop` 新增 `approval-replay-ok`（先发审批再启动桌面）
+  - 截图 `docs/assets/desktop-approval-detail.png`
+- TUI 审计配色：`audit_line_style`（token 匹配）—— 通过/放行绿、拒绝/失败红、变更/轮换黄，
+  单测覆盖；避免 `token` 命中 `ok` 之类的子串误判
+- 结论：审批不再「只有实时事件才能看到」；审计面板一眼可辨结果
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
