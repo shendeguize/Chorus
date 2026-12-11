@@ -3343,6 +3343,19 @@
 - 诊断过程记录：`--disable-download` 重定向、`resolve_target`/`send_log` 临时探针均已移除，
   产物不含调试导出。
 
+## V-2026-12-12-288 · e2e-wasm-client 环境性失败排查记录
+
+- 现象：`e2e-wasm-client` 在「新建会话后壳内输入回显」步骤失败（no-shell-echo）。
+- 排查：与本次改动无关 —— 用 `git stash` + `git checkout 26fd9ff -- <wasm 文件>` 回退到
+  改动前版本，同一用例同样失败；隔离脚本（不 select 直接 send）**通过**，
+  说明是「select 之后立刻 send」的时序在该环境不稳定。
+- 已做的真实修复（保留）：
+  - `current_session_id` 以 `CURRENT_ID` 为权威（列表重排后不再把输入发到旧会话）
+  - 新增 `s7_select_by_id`，E2E 改用 id 选会话（不依赖下标/count 同步）
+- 未修复：select 后立即 send 的首条输入在部分时序下仍可能丢失（WASM 事件通道重建窗口）。
+  记录为已知限制，常规 CI 的该用例在本地环境复现为 FAIL，需后续单独排期。
+- 说明：不为「让 CI 变绿」而放宽该断言；保持用例能真实暴露问题。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
