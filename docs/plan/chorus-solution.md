@@ -175,11 +175,11 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
   且有一个「单次重启后三壳同时恢复」的跨壳 E2E
 - WASM 中断会话：会话列表 interrupted 行带「恢复」按钮，恢复后自动订阅新会话
 - 桌面壳（GPUI）：深色工作台布局（头部品牌/daemon 状态、会话卡片+状态胶囊+健康徽章（成果数/待审批）、终端输出+输入条、
-  审批横幅+按钮、底部快捷键与操作状态），**成果卡**突出最终态结果、右侧成果面板可汇总定位、命令/日志折叠可展开、
+  审批横幅+按钮、底部快捷键与操作状态），**成果卡**突出最终态结果、右侧成果面板/只读分享链接可汇总定位、命令/日志折叠可展开、
 对话区可滚动并自动贴底；连续输出按「一轮 agent 输出 = 一条消息」分组，长会话仅渲染最近 200 块；
 输入框支持多行（Shift+Enter）、↑↓ 历史、Esc 清空与「思考中」提示；
 支持点击切换会话/刷新/新建 shell/退出；`/` 搜索过滤对话（命中高亮、`n/N` 跳转）、`e` 键导出会话成果 Markdown；CLI/TUI 共用 `chorus_core::report`
-（`export-results` / TUI `E` 键）；TUI `E/H` 成果导出（Markdown/HTML）、`a` agent 选择面板（可编辑工作区）、`R` 成果面板、`Ctrl+F` 搜索高亮 + `n/N` 跳转；daemon `results` 命令供 Web/WASM 成果面板与导出使用（含 markdown 字段，五端同源）；
+（`export-results` / TUI `E` 键）；TUI `E/H` 成果导出（Markdown/HTML）、`a` agent 选择面板（可编辑工作区）、`R` 成果面板/只读分享链接、`Ctrl+F` 搜索高亮 + `n/N` 跳转；daemon `results` 命令供 Web/WASM 成果面板/只读分享链接与导出使用（含 markdown 字段，五端同源）；
   刷新以事件驱动为主、低频轮询兜底；四端会话列表显示健康徽章（✓成果数/需审批）；桌面/Web/WASM 支持按探测结果选择 agent 新建会话（TUI `c` 直接 Claude）；Web/WASM 输出区支持搜索高亮、Web 保持阅读位置（UTF-8 增量解码）；WASM 补齐终端视图；`scripts/build-macos-app.sh` 可打包为双击启动的 `.app`；截图见
   `docs/assets/desktop-shell.png`
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）

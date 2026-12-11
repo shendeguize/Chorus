@@ -3,15 +3,79 @@
 //! 浏览器打开 `http://<http-addr>/`，页面通过 `ws://<ws-addr>` 发送与 TCP 相同的 NDJSON 命令。
 //! 鉴权复用配对 token：WS 连接必须 `hello`/`pair`（`require_auth=true`）。
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chorus_core::SessionManager;
 
 use crate::auth::Auth;
 use crate::plugins::PluginManager;
 use crate::secrets::Secrets;
+
+/// 一次性只读分享链接（成果 HTML）。
+#[derive(Debug, Default)]
+pub struct ShareStore {
+    entries: Mutex<HashMap<String, ShareEntry>>,
+}
+
+#[derive(Debug, Clone)]
+struct ShareEntry {
+    html: String,
+    created: Instant,
+    ttl: Duration,
+}
+
+/// 进程级分享存储（HTTP 路由与命令共用）。
+static SHARES: std::sync::OnceLock<ShareStore> = std::sync::OnceLock::new();
+
+/// 取全局分享存储。
+pub fn shares() -> &'static ShareStore {
+    SHARES.get_or_init(ShareStore::default)
+}
+
+impl ShareStore {
+    /// 创建分享，返回 token（32 位十六进制）。
+    pub fn create(&self, html: String, ttl_seconds: u64) -> String {
+        let mut buffer = [0u8; 16];
+        if getrandom::fill(&mut buffer).is_err() {
+            // 极端情况下退回时间派生（仍然不可预测性较低，但不至于失败）
+            let seed = Instant::now().elapsed().as_nanos() as u128;
+            buffer.copy_from_slice(&seed.to_le_bytes());
+        }
+        let token: String = buffer.iter().map(|byte| format!("{byte:02x}")).collect();
+        let ttl = Duration::from_secs(ttl_seconds.clamp(60, 7 * 24 * 3600));
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.retain(|_, entry| entry.created.elapsed() < entry.ttl);
+            entries.insert(
+                token.clone(),
+                ShareEntry {
+                    html,
+                    created: Instant::now(),
+                    ttl,
+                },
+            );
+        }
+        token
+    }
+
+    /// 取分享内容；过期或不存在返回 None。
+    pub fn get(&self, token: &str) -> Option<String> {
+        let mut entries = self.entries.lock().ok()?;
+        entries.retain(|_, entry| entry.created.elapsed() < entry.ttl);
+        entries.get(token).map(|entry| entry.html.clone())
+    }
+
+    /// 当前有效分享数量。
+    pub fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .map(|entries| entries.len())
+            .unwrap_or(0)
+    }
+}
 
 /// 处理一个 HTTP 连接：`/` 返回页面，`POST /sync/<pubkey>` 接收加密快照，其余 404。
 pub fn handle_http(
@@ -87,6 +151,23 @@ pub fn handle_http(
             reply.len(),
             reply
         );
+        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.flush();
+        return;
+    }
+
+    if let Some(token) = path.strip_prefix("/share/") {
+        let token = token.split(['?', '#']).next().unwrap_or("");
+        let body = shares().get(token);
+        let response = match body {
+            Some(html) => format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                html.len(),
+                html
+            ),
+            None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_string(),
+        };
         let _ = stream.write_all(response.as_bytes());
         let _ = stream.flush();
         return;

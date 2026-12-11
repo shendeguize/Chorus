@@ -731,6 +731,34 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
     })
 }
 
+/// 生成会话成果 HTML（分享链接/导出共用）。
+fn session_report_html(
+    manager: &SessionManager,
+    session: &str,
+    tail_bytes: usize,
+) -> Result<String, chorus_core::CoreError> {
+    let snapshot = manager.snapshot(session, tail_bytes)?;
+    let mut emulator = chorus_term::Emulator::new(40, 160);
+    let _ = emulator.feed(snapshot.tail.as_bytes());
+    let blocks = chorus_core::report::parse_blocks(&emulator.screen_text());
+    let state = match snapshot.exit_code {
+        Some(code) => format!("已退出（code={code}）"),
+        None => "运行中".to_string(),
+    };
+    let meta = chorus_core::report::SessionMeta {
+        id: &snapshot.id,
+        agent: &snapshot.agent,
+        workspace: &snapshot.workspace,
+        state: &state,
+    };
+    let generated_at = chorus_core::report::format_timestamp(server_now_ms() / 1000);
+    Ok(chorus_core::report::results_html(
+        &meta,
+        &blocks,
+        &generated_at,
+    ))
+}
+
 pub(crate) fn execute(
     request: &Value,
     manager: &SessionManager,
@@ -1314,6 +1342,35 @@ pub(crate) fn execute(
             };
             Outcome::Reply(value)
         }
+        "share-create" => {
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let ttl = request
+                .get("ttl_seconds")
+                .and_then(Value::as_u64)
+                .unwrap_or(24 * 3600);
+            Outcome::Reply(match session_report_html(manager, session, 64 * 1024) {
+                Ok(html) => {
+                    let token = crate::web::shares().create(html, ttl);
+                    let base = server_info().lock().ok().and_then(|info| {
+                        info.get("http").and_then(Value::as_str).map(str::to_string)
+                    });
+                    let url = base
+                        .map(|base| format!("{base}share/{token}"))
+                        .unwrap_or_else(|| format!("/share/{token}"));
+                    json!({
+                        "ok": true,
+                        "token": token,
+                        "url": url,
+                        "ttl_seconds": ttl,
+                    })
+                }
+                Err(err) => error_json(&err),
+            })
+        }
+        "share-list" => Outcome::Reply(json!({
+            "ok": true,
+            "count": crate::web::shares().len(),
+        })),
         "info" => Outcome::Reply(json!({
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),

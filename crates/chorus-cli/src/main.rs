@@ -298,6 +298,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 None => outln!("{markdown}"),
             }
         }
+        "share" => {
+            let session = cmd_args
+                .iter()
+                .find(|arg| !arg.starts_with("--"))
+                .ok_or("share 需要 <session-id>")?;
+            let ttl = cmd_args
+                .iter()
+                .position(|arg| arg == "--ttl")
+                .and_then(|index| cmd_args.get(index + 1))
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(24 * 3600);
+            let reply = client.call(serde_json::json!({
+                "cmd": "share-create",
+                "session": session,
+                "ttl_seconds": ttl,
+            }))?;
+            if reply["ok"].as_bool() != Some(true) {
+                return Err(format!("创建分享失败: {}", reply["error"]).into());
+            }
+            outln!("{}", reply["url"].as_str().unwrap_or_default());
+        }
+        "share-list" => {
+            let reply = client.call(serde_json::json!({"cmd":"share-list"}))?;
+            outln!("active_shares={}", reply["count"].as_u64().unwrap_or(0));
+        }
         "export-html" => {
             let session_id = flag(cmd_args, "--session");
             let to = flag(cmd_args, "--to");
@@ -935,6 +960,8 @@ fn print_help() {
          diagnostics [--to F]        诊断包（doctor/storage/sessions/audit 聚合）\n  \
          export-results [--session ID] [--to F]  导出会话成果 Markdown（默认输出到 stdout）\n  \
          export-html [--session ID] [--to F]     导出会话成果自包含 HTML（默认输出到 stdout）\n  \
+         share <id> [--ttl s]           生成只读分享链接（默认 24h）\n  \
+         share-list                     查看有效分享数量\n  \
          config                      配置快照（生效值/默认值/合法性）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \

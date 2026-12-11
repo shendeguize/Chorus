@@ -3036,6 +3036,22 @@
   - `e2e-desktop` 新增 `palette-ok`
 - 结论：桌面高频操作有了统一入口，不必记快捷键
 
+## V-2026-12-10-261 · 只读分享链接（一次性成果页）
+
+- daemon 新增 `share-create`（`session` + `ttl_seconds`，默认 24h）与 `share-list`；
+  token 为 16 字节随机十六进制，进程内保存 HTML 快照与过期时间
+- HTTP `GET /share/<token>`：**无需鉴权**直接返回自包含 HTML（`Cache-Control: no-store`），
+  无效/过期 token → 404；页面内容复用 `chorus_core::report::results_html`（含转义）
+- CLI：`share <id> [--ttl s]` 输出完整 URL；`share-list` 查有效数量
+- 验证（新增 `e2e-share`，接入常规 E2E）：
+  ```
+  share-ok: 无需鉴权即可打开只读成果页
+  share-list-ok: active_shares=1
+  无效 token → 404
+  ```
+- 安全边界：分享只读、有 TTL、token 32 hex 随机；不暴露其它会话或控制通道
+- 结论：成果可一键发给别人看，不需要对方装客户端或拿设备 token
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
