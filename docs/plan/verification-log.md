@@ -2729,6 +2729,17 @@
   ```
 - 结论：桌面启动/重连时对历史事件的解释与实时流一致
 
+## V-2026-12-10-235 · 后启动首屏一致性（四壳）
+
+- 新增 `e2e-late-start`：会话先产出「测试通过」+ 触发信任审批，**之后**才打开各壳，
+  断言首屏仍能看到既有输出与待审批：
+  - TUI 快照：`测试通过` + `需审批`
+  - Web：`#output` 含文本、`#status` 含需审批
+  - WASM：`s7_terminal_text` 含文本、`s7_approval_text` 含需审批
+  - 桌面：`pending_approval=true`（回放恢复）
+- 实测四项全过，接入常规 E2E（80 组）
+- 结论：四个壳对「历史事件」的解释与实时流一致，不会因为打开顺序丢失状态
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

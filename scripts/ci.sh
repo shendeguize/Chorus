@@ -96,6 +96,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-shell-results.sh
   echo "==> e2e: result export (cli+tui)"
   ./scripts/e2e-tui-export.sh
+  echo "==> e2e: late start first screen"
+  ./scripts/e2e-late-start.sh
   echo "==> e2e: desktop exited session replay"
   ./scripts/e2e-desktop-exited.sh
   echo "==> e2e: desktop shell"
