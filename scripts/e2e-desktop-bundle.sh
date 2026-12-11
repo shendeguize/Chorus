@@ -11,10 +11,18 @@ out="$(mktemp -d /tmp/chorus-bundle.XXXXXX)"
 cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$out"; }
 trap cleanup EXIT
 
-./scripts/build-macos-app.sh --out "$out" >/dev/null
+./scripts/build-macos-app.sh --out "$out" >"$out/build.log" 2>&1
+grep -q "签名校验: OK" "$out/build.log" || { echo "构建未输出签名校验结果"; tail -5 "$out/build.log"; exit 1; }
+signing_mode=$(sed -n 's/.*（签名: \([a-z-]*\)）.*/\1/p' "$out/build.log" | head -1)
 app="$out/Chorus.app"
 [ -x "$app/Contents/MacOS/chorus-desktop" ] || { echo "缺少可执行文件"; exit 1; }
 [ -f "$app/Contents/Resources/Chorus.icns" ] || { echo "缺少图标"; exit 1; }
+codesign --verify --deep --strict "$app" 2>/dev/null || { echo "应用签名校验失败"; exit 1; }
+case "$signing_mode" in
+  developer-id) echo "signing-ok: Developer ID（分发签名）" ;;
+  ad-hoc) echo "signing-ok: ad-hoc（本机自用；未安装 Developer ID 证书）" ;;
+  *) echo "signing-ok: 未知模式 [$signing_mode]" ;;
+esac
 
 python3 - "$app/Contents/Info.plist" <<'PY'
 import plistlib, sys
@@ -58,4 +66,4 @@ else
   echo "gui-skip: 无 Metal 工具链"
 fi
 
-echo "e2e-desktop-bundle OK: .app 打包（Info.plist/图标/签名）与打包后运行均验证通过"
+echo "e2e-desktop-bundle OK: .app 打包（Info.plist/图标/签名/公证钩子）与打包后运行均验证通过"

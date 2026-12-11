@@ -64,4 +64,21 @@ set -e
 [ "$pipe_status" -eq 0 ] || { echo "broken pipe 下 CLI 退出码 ${pipe_status}"; exit 1; }
 [ ! -s "$tmp/pipe.err" ] || { echo "broken pipe 下输出了错误信息:"; cat "$tmp/pipe.err"; exit 1; }
 
-echo "e2e-cli OK（含 broken pipe 健壮性）"
+# 凭据导出：--to 是收件方公钥（hex），--out 写文件；误传路径需给出明确提示
+pubkey=$(./target/debug/chorus-cli device-keygen --dir "$tmp/dev" | sed -n 's/^pubkey=//p')
+[ -n "$pubkey" ] || { echo "device-keygen 未输出 pubkey"; exit 1; }
+cli vault-set --dir "$tmp/vault" demo KEY "value-1" >/dev/null
+cli vault-export --dir "$tmp/vault" --to "$pubkey" --out "$tmp/sealed.txt" | grep -q "已写入" \
+  || { echo "vault-export --out 未写文件"; exit 1; }
+[ -s "$tmp/sealed.txt" ] || { echo "vault-export 输出为空"; exit 1; }
+cli export --to "$pubkey" --out "$tmp/daemon-sealed.txt" | grep -q "已写入" \
+  || { echo "export --out 未写文件"; exit 1; }
+set +e
+cli export --to "$tmp/daemon-sealed.txt" 2>"$tmp/export.err"
+export_status=$?
+set -e
+[ "$export_status" -ne 0 ] || { echo "误传文件路径应报错"; exit 1; }
+grep -q "收件方公钥" "$tmp/export.err" || { echo "错误提示不明确: $(cat "$tmp/export.err")"; exit 1; }
+echo "cli-export-args-ok"
+
+echo "e2e-cli OK（含 broken pipe 健壮性 / 凭据导出参数）"

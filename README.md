@@ -49,6 +49,40 @@ open ~/Applications/Chorus.app             # 双击同样可以
 
 没有 daemon 时窗口也会打开并提示「未连接 daemon」，启动 daemon 后按 `r` 重试即可。
 
+#### 分发签名与公证（Developer ID）
+
+打包脚本会自动选择签名方式：
+
+| 条件 | 结果 |
+| --- | --- |
+| 钥匙串有 `Developer ID Application` 证书 | 用该证书签名（hardened runtime + timestamp） |
+| 未安装证书 | 退回 **ad-hoc**（本机自用可用，对外分发会被 Gatekeeper 提示） |
+| 设置了 `CHORUS_SIGN_IDENTITY` | 强制使用指定身份 |
+| 额外设置 `CHORUS_NOTARY_PROFILE` | 自动提交公证并装订票据（仅 Developer ID 时） |
+
+首次准备（只需一次，需 Apple Developer 账号）：
+
+```bash
+# 1) 在 Xcode > Settings > Accounts 登录开发者账号，Manage Certificates 创建
+#    "Developer ID Application" 证书（或从 developer.apple.com 下载 .cer 导入钥匙串）
+security find-identity -v -p codesigning      # 应能看到 Developer ID Application
+
+# 2) 保存公证凭据（app-specific password 在 appleid.apple.com 生成）
+xcrun notarytool store-credentials chorus-notary \
+  --apple-id "<AppleID>" --team-id "<TEAMID>" --password "<app-specific-password>"
+
+# 3) 带公证打包
+CHORUS_NOTARY_PROFILE=chorus-notary ./scripts/build-macos-app.sh --release --install
+```
+
+验签与公证结果：
+
+```bash
+codesign -dv --verbose=2 ~/Applications/Chorus.app
+spctl -a -vv ~/Applications/Chorus.app      # Developer ID + 公证后应为 accepted
+xcrun stapler validate ~/Applications/Chorus.app
+```
+
 常用按键：
 
 | 按键 | 作用 |

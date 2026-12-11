@@ -117,11 +117,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "vault-export" => {
                 let dir = flag(cmd_args, "--dir").ok_or("vault-export 需要 --dir")?;
-                let to = flag(cmd_args, "--to").ok_or("vault-export 需要 --to <pubkey>")?;
+                let to = recipient_key(cmd_args, "vault-export")?;
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 let payload = serde_json::to_vec(vault.entries())?;
                 let sealed = chorus_secrets::seal_to(&to, &payload)?;
-                outln!("{sealed}");
+                emit_sealed(cmd_args, &sealed)?;
                 return Ok(());
             }
             "vault-import" => {
@@ -199,9 +199,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "export" => {
-            let to = flag(cmd_args, "--to").ok_or("export 需要 --to <pubkey>")?;
+            let to = recipient_key(cmd_args, "export")?;
             let sealed = client.vault_export(&to)?;
-            outln!("{sealed}");
+            emit_sealed(cmd_args, &sealed)?;
         }
         "config" => {
             let config = client.config()?;
@@ -948,6 +948,30 @@ fn now_unix() -> u64 {
         .as_secs()
 }
 
+/// 读取收件方公钥（hex）；若误传文件路径给出明确提示。
+fn recipient_key(args: &[String], command: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let value = flag(args, "--to")
+        .ok_or_else(|| format!("{command} 需要 --to <收件方公钥 hex>（不是文件路径）"))?;
+    if value.contains('/') || value.ends_with(".txt") || value.ends_with(".json") {
+        return Err(
+            format!("{command}: --to 需要收件方公钥（hex）；若要写文件请用 --out <路径>").into(),
+        );
+    }
+    Ok(value)
+}
+
+/// 输出封存结果：`--out <文件>` 写文件，否则打印到 stdout。
+fn emit_sealed(args: &[String], sealed: &str) -> Result<(), Box<dyn std::error::Error>> {
+    match flag(args, "--out") {
+        Some(path) => {
+            std::fs::write(&path, format!("{sealed}\n"))?;
+            outln!("已写入 {path}");
+        }
+        None => outln!("{sealed}"),
+    }
+    Ok(())
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -1007,8 +1031,8 @@ fn print_help() {
          vault-status/rotate, peers   daemon 凭据状态/轮换/已配对设备\n  \
          device-keygen --dir d        设备密钥（E2EE 交换）\n  \
          pair-init --peer p [--addr h:p] 设备配对（SAS 确认 + 凭据交换 + 网络同步地址）\n  \
-         vault-export --dir d --to p  导出加密凭据（离线）\n  \
-         export --to p                经 daemon 导出加密凭据\n  \
+         vault-export --dir d --to <pubkey> [--out F] 导出加密凭据（离线）\n  \
+         export --to <pubkey> [--out F] 经 daemon 导出加密凭据\n  \
          vault-import --dir d --sealed h 导入设备密文\n  \
          plugins | plugin-run <id> | audit [--limit N]\n  \
          devices | revoke <device-id>"

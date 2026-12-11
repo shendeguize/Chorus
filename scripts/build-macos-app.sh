@@ -61,10 +61,43 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# 本地临时签名，避免首次打开被 Gatekeeper 拦截（ad-hoc）
-codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+# --- 代码签名 ---
+# 优先使用 Developer ID（分发用，需钥匙串中已安装证书）；否则退回 ad-hoc（本机自用）。
+identity="${CHORUS_SIGN_IDENTITY:-}"
+if [ -z "$identity" ]; then
+  identity=$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1 || true)
+fi
 
-echo "已生成: $app"
+signing_mode="ad-hoc"
+if [ -n "$identity" ]; then
+  signing_mode="developer-id"
+  echo "签名身份: $identity"
+  codesign --force --deep --options runtime --timestamp --sign "$identity" "$app"
+else
+  echo "未发现 Developer ID 证书：使用 ad-hoc 签名（本机可用；对外分发会被 Gatekeeper 提示）"
+  codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+fi
+codesign --verify --deep --strict "$app" 2>/dev/null && echo "签名校验: OK（${signing_mode}）" || echo "签名校验: 未通过（${signing_mode}）"
+
+# --- 公证（可选）---
+# 需先在钥匙串保存凭据：
+#   xcrun notarytool store-credentials chorus-notary \
+#     --apple-id <AppleID> --team-id <TEAMID> --password <app-specific-password>
+if [ -n "$identity" ] && [ -n "${CHORUS_NOTARY_PROFILE:-}" ]; then
+  zip="$out_dir/Chorus-notarize.zip"
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "提交公证（profile=${CHORUS_NOTARY_PROFILE}）…"
+  xcrun notarytool submit "$zip" --keychain-profile "${CHORUS_NOTARY_PROFILE}" --wait
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app" && echo "公证票据已装订: OK"
+  rm -f "$zip"
+elif [ -n "$identity" ]; then
+  echo "提示：设置 CHORUS_NOTARY_PROFILE 可自动公证（分发必需）"
+fi
+
+echo "已生成: ${app}（签名: ${signing_mode}）"
 echo "启动方式: open \"$app\"   或双击；也可以直接运行 $app/Contents/MacOS/chorus-desktop --probe"
 
 if [ "$install" = 1 ]; then

@@ -3262,6 +3262,35 @@
 - 待用户输入：①实机手感（CJK 输入法/滚轮/字号）②真实 prompt 授权（消耗少量额度）
 - 结论：本会话目标「持续迭代 + 真实端到端验证与优化」已完成可自主部分并收束
 
+## V-2026-12-10-282 · macOS 分发签名/公证钩子
+
+- 背景：Apple Developer 账号已授权，但本机钥匙串**尚未安装 Developer ID 证书**
+  （`security find-identity -v -p codesigning` → 0 valid identities）
+- `build-macos-app.sh` 升级：
+  - 自动发现 `Developer ID Application` 身份 → `codesign --options runtime --timestamp`
+  - 无证书 → 明确提示并退回 ad-hoc（本机可用）
+  - `CHORUS_SIGN_IDENTITY` 强制指定身份；`CHORUS_NOTARY_PROFILE` 时自动
+    `notarytool submit --wait` + `stapler staple/validate`
+  - 构建结束打印「签名校验: OK（ad-hoc / developer-id）」
+- `e2e-desktop-bundle` 升级：断言签名校验通过并输出签名模式
+  ```
+  signing-ok: ad-hoc（本机自用；未安装 Developer ID 证书）
+  e2e-desktop-bundle OK: …（Info.plist/图标/签名/公证钩子）…
+  ```
+- README 增加「分发签名与公证」操作步骤（创建证书 / 保存 notary 凭据 / 带 profile 打包 / 验签）
+- 待办（需用户操作一次）：安装 Developer ID 证书后，上述路径自动切换为分发签名 + 公证
+
+## V-2026-12-10-283 · 全功能走查（用户授权后续工作）
+
+- 按用户要求做全功能走查，产出
+  `docs/plan/functional-walkthrough-2026-12-11.md`（110 行，9 节：环境/总览/CLI/四端矩阵/
+  发现/构建签名/真实 agent/限制/复现）
+- 走查手段：全量 CI（84 组断言）+ 6 个按需 E2E + CLI 32 命令矩阵 + TUI 5 种快照 +
+  Web 16 项 CDP 断言 + WASM 9 项 CDP 断言 + 桌面 flags/截图
+- 结果：全部通过；仅发现 1 个易用性问题（`--to` 公钥语义不清晰）并已修正 + 加 e2e
+- 附带：macOS 分发签名/公证钩子（Developer ID 自动发现 + notarytool），本机无证书回退 ad-hoc
+- 结论：功能面可用且可验证；剩余限制均与外部条件相关（Windows/Kotlin/额度/手感/证书）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

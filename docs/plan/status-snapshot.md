@@ -36,6 +36,12 @@
 其他：命令面板（`Cmd+K`）、UI 字号（`Cmd +/-` 持久化）、窗口尺寸记忆、空态引导、
 daemon 重启自动续接提示、审批触发上下文（reason + detail）。
 
+## 全功能走查
+
+2026-12-11 按用户要求完成一次完整走查（CLI 32 命令 / TUI / Web / WASM / 桌面 / 真实 agent /
+打包签名），报告见 [functional-walkthrough-2026-12-11.md](functional-walkthrough-2026-12-11.md)。
+结论：全部通过；遗留限制见该报告第 8 节。
+
 ## 如何复现验证
 
 ```bash
