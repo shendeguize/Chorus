@@ -3225,6 +3225,14 @@
 - README 桌面壳小节加入该截图（此前只展示 Web 壳）
 - 结论：文档展示与当前 UI 一致，不再出现「截图落后于实现」
 
+## V-2026-12-10-278 · 状态快照文档（交接用）
+
+- 新增 `docs/plan/status-snapshot.md`：一页式现状（指标 / 四端能力矩阵 / 复现命令 /
+  已知限制 / 下一步），README 增加入口链接
+- 指标取自实测：144 测试、81 E2E 脚本、ADRs、wasm 249,257 字节、276 条验证记录
+- `check-docs` 通过（链接可达、体积门禁）
+- 结论：新会话接手时可 3 分钟掌握「做到哪、怎么验、缺什么」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
