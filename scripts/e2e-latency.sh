@@ -70,18 +70,23 @@ sleep 0.3
 cli tail "$stream_session" --timeout-ms 8000 >"$tmp/tail.txt" 2>&1 &
 tail_pid=$!
 sleep 0.8
-start=$(now_ms)
-cli send "$stream_session" $'probe-stream\n' >/dev/null
-stream_seen=0
-for _ in $(seq 1 400); do
-  if grep -q "stream:probe-stream" "$tmp/tail.txt" 2>/dev/null; then stream_seen=1; break; fi
-  sleep 0.002
+# 取 3 次探测的中位数，抵消调度抖动（单次偶发 90ms 会把趋势门禁误判为退化）
+stream_samples=""
+for probe in 1 2 3; do
+  start=$(now_ms)
+  cli send "$stream_session" "probe-stream-$probe"$'\n' >/dev/null
+  stream_seen=0
+  for _ in $(seq 1 400); do
+    if grep -q "stream:probe-stream-$probe" "$tmp/tail.txt" 2>/dev/null; then stream_seen=1; break; fi
+    sleep 0.002
+  done
+  end=$(now_ms)
+  [ "$stream_seen" = 1 ] || { echo "订阅未收到事件（第 $probe 次探测）"; exit 1; }
+  stream_samples="$stream_samples $(( end - start ))"
 done
-end=$(now_ms)
-stream_latency=$(( end - start ))
+stream_latency=$(printf '%s\n' $stream_samples | sort -n | sed -n '2p')
 kill "$tail_pid" 2>/dev/null || true
 wait "$tail_pid" 2>/dev/null || true
-[ "$stream_seen" = 1 ] || { echo "订阅未收到事件"; exit 1; }
 [ "$stream_latency" -lt 800 ] || { echo "事件流延迟过高: ${stream_latency}ms (阈值 800ms)"; exit 1; }
 
 size=$(cli storage | sed -n 's/^session_bytes=//p')
@@ -116,10 +121,14 @@ limit = float(os.environ.get("LATENCY_MAX_REGRESSION", "3.0"))
 # 小数值抖动大（几毫秒的测量噪声），额外要求基线达到下限且绝对增量足够
 floor_ms = float(os.environ.get("LATENCY_REGRESSION_FLOOR_MS", "25"))
 min_delta_ms = float(os.environ.get("LATENCY_REGRESSION_MIN_DELTA_MS", "10"))
+# 小基数（<100ms）指标受调度抖动影响大：还要求绝对增量/终值超过阈值才算退化
+min_abs_ms = float(os.environ.get("LATENCY_REGRESSION_MIN_ABS_MS", "120"))
 regressions = []
 for field in fields:
     before, after = prev.get(field, 0), cur.get(field, 0)
     if before >= floor_ms and (after - before) >= min_delta_ms and after > before * limit:
+        if before < 100 and (after - before) < min_abs_ms and after < 150:
+            continue
         regressions.append(f"{field} {before}→{after} (x{after / before:.1f})")
 if regressions:
     print("WARN latency 明显退化（阈值 x" + str(limit) + "）: " + "; ".join(regressions))

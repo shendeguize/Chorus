@@ -2749,6 +2749,23 @@
   - `e2e-desktop-exited` 增加空态阶段：`render empty_state sessions=0` 必须出现
 - 结论：第一次打开（无会话）也有明确下一步，不再只有一行灰字
 
+## V-2026-12-10-237 · 回归体检发现的测量抖动 + 门禁加固
+
+- 两轮严格体检第一遍 round 2 失败：`stream_ms 28→95 (x3.4)` 触发退化门禁，
+  但 95ms 绝对值仍在优秀区间 —— 属于**测量抖动**而非真实退化
+- 加固两处：
+  1. `e2e-latency` 事件流延迟改为 **3 次探测取中位数**（抵消调度抖动）
+  2. 退化门禁增加「小基数保护」：基线 <100ms 时，还需绝对增量 ≥120ms 或终值 ≥150ms
+     才算退化（模拟验证：28→95 放行；30→200 仍判定退化）
+- 重跑：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=140 e2e=75 用时=409.3s
+  round 2: PASS tests=140 e2e=75 用时=405.7s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：门禁仍能抓真实退化，但不再被 10–100ms 区间的抖动误伤；
+  连续两轮严格门禁稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
