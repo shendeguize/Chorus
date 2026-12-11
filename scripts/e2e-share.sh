@@ -59,7 +59,12 @@ web_script="(async () => {
   if (!(await wait(() => (document.getElementById('share-url')?.value || '').includes('/share/')))) {
     return 'FAIL no-share-url';
   }
-  return 'share-ui-ok ' + document.getElementById('share-url').value;
+  const shareUrl = document.getElementById('share-url').value;
+  const listText = () => (document.getElementById('share-list')?.textContent || '');
+  if (!(await wait(() => listText().includes('撤销')))) return 'FAIL no-share-row:' + listText();
+  const prefix = shareUrl.split('/').pop().slice(0, 8);
+  if (!listText().includes(prefix)) return 'FAIL share-prefix:' + listText();
+  return 'share-ui-ok ' + shareUrl;
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
   "$web_script" "" "!!document.getElementById('results-share')" >"$tmp/web-share.out" 2>"$tmp/web-share.err" \
@@ -71,6 +76,31 @@ status=$(curl -s -o "$tmp/web-share.html" -w "%{http_code}" "$web_url")
 [ "$status" = "200" ] || { echo "Web 生成的分享链接返回 $status"; exit 1; }
 grep -q "Chorus 会话成果" "$tmp/web-share.html" || { echo "Web 分享页缺少内容"; exit 1; }
 echo "share-ui-ok: Web 按钮生成链接并可打开"
+
+# Web 面板撤销：在页面分享列表中找到该前缀并点「撤销」，随后 404
+web_prefix=$(printf '%s\n' "$web_url" | sed 's#.*/##' | cut -c1-8)
+revoke_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 120) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(250); }
+    return false;
+  };
+  const listText = () => (document.getElementById('share-list')?.textContent || '');
+  if (!(await wait(() => listText().includes('${web_prefix}')))) return 'FAIL no-row:' + listText();
+  const row = [...document.querySelectorAll('#share-list > div')]
+    .find((item) => (item.textContent || '').includes('${web_prefix}'));
+  if (!row) return 'FAIL row-missing';
+  row.querySelector('button').click();
+  if (!(await wait(() => !listText().includes('${web_prefix}')))) return 'FAIL revoke:' + listText();
+  return 'share-revoke-ui-ok';
+})()"
+node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
+  "$revoke_script" "" "!!document.getElementById('share-refresh')" >"$tmp/web-revoke.out" 2>"$tmp/web-revoke.err" \
+  || { echo "Web 撤销分享失败"; tail -8 "$tmp/web-revoke.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/web-revoke.out" | tail -1
+code=$(curl -s -o /dev/null -w "%{http_code}" "$web_url")
+[ "$code" = "404" ] || { echo "Web 撤销后应 404，实际 $code"; exit 1; }
+echo "share-revoke-ui-ok: Web 面板撤销后立即 404"
 
 # 分享管理：列表可见 + 按前缀撤销后立即 404
 revoke_url=$($CLI --socket "$tmp/d.sock" share "$session" --ttl 120)

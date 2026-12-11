@@ -3119,6 +3119,18 @@
   ```
 - 结论：分享存储结构（会话来源/列表/撤销）与 CLI 命令调整后，严格门禁连续两轮稳定
 
+## V-2026-12-10-268 · Web 分享管理面板
+
+- Web 新增「分享链接」区：列表（前缀 · 会话尾号 · 剩余秒数）+ 每行「撤销」按钮 + 刷新
+- 生成分享后自动刷新列表；撤销后 300ms 重新拉取
+- 验证（扩展 `e2e-share`，分「创建」与「撤销」两段 CDP）：
+  ```
+  share-ui-ok: Web 按钮生成链接并可打开
+  share-revoke-ui-ok: Web 面板撤销后立即 404
+  share-manage-ok: 列表可见 + 前缀撤销后立即失效
+  ```
+- 结论：分享的生成/审计/止损全部可在 Web 界面完成（CLI 等价）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

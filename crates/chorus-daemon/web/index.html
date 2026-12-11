@@ -91,6 +91,9 @@
     <button id="results-share" style="font-size:11px">分享只读链接</button>
   </div>
   <div class="row"><input id="share-url" readonly placeholder="分享链接（24h 有效）" style="flex:1;font-size:11px"></div>
+  <h4 style="margin:14px 0 6px">分享链接</h4>
+  <div class="row"><button id="share-refresh" style="font-size:11px">刷新分享列表</button></div>
+  <div id="share-list" style="font-size:11px;color:#666">（暂无分享）</div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -409,8 +412,13 @@ function connect() {
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.results && Array.isArray(msg.results) && window.__resultsHandler) window.__resultsHandler(msg);
+    if (Array.isArray(msg.shares) && typeof msg.count === "number") {
+      window.sharesCache = msg.shares;
+      renderShares();
+    }
     if (msg.token && msg.url && String(msg.url).includes("/share/")) {
       window.shareUrl = msg.url;
+      send({cmd: "share-list"});
       const shareInput = document.getElementById("share-url");
       if (shareInput) shareInput.value = msg.url;
       log("分享链接: " + msg.url);
@@ -438,6 +446,7 @@ function connect() {
       send({cmd: "peers"});
       send({cmd: "approval-policy", action: "list"});
       send({cmd: "agents"});
+      send({cmd: "share-list"});
       send({cmd: "policy-history"});
       send({cmd: "audit", limit: 20});
       send({cmd: "storage"});
@@ -844,6 +853,36 @@ window.refreshResults = (force) => {
   send({cmd: "results", session});
   return true;
 };
+window.renderShares = () => {
+  const box = document.getElementById("share-list");
+  if (!box) return;
+  const rows = window.sharesCache || [];
+  if (!rows.length) {
+    box.textContent = "（暂无分享）";
+    return;
+  }
+  box.innerHTML = "";
+  rows.forEach((row) => {
+    const line = document.createElement("div");
+    line.style.display = "flex";
+    line.style.alignItems = "center";
+    line.style.gap = "6px";
+    line.style.marginBottom = "2px";
+    const text = document.createElement("span");
+    text.textContent = `${row.token_prefix} · ${(row.session || "").slice(-6)} · ${row.remaining_seconds}s`;
+    const revoke = document.createElement("button");
+    revoke.textContent = "撤销";
+    revoke.style.fontSize = "10px";
+    revoke.onclick = () => {
+      send({cmd: "share-revoke", token: row.token_prefix});
+      setTimeout(() => send({cmd: "share-list"}), 300);
+    };
+    line.appendChild(text);
+    line.appendChild(revoke);
+    box.appendChild(line);
+  });
+};
+document.getElementById("share-refresh").onclick = () => send({cmd: "share-list"});
 window.downloadText = (text, mime, filename) => {
   const blob = new Blob([text], { type: mime });
   const link = document.createElement("a");
