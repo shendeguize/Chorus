@@ -939,7 +939,7 @@ fn run_interactive(
                             }
                         }
                     }
-                    KeyCode::Char('a') if app.agent_panel.is_some() => {
+                    KeyCode::Enter if app.agent_panel.is_some() => {
                         if let Some(agent) = app.selected_agent() {
                             let workspace = app.agent_workspace();
                             match client.create(&agent.program, &[], &agent.id, &workspace) {
@@ -980,6 +980,7 @@ fn run_interactive(
                     KeyCode::Up if app.agent_panel.is_some() => app.agent_move(-1),
                     KeyCode::Down if app.agent_panel.is_some() => app.agent_move(1),
                     KeyCode::Esc if app.agent_panel.is_some() => app.close_agents(),
+                    KeyCode::Char('a') if app.agent_panel.is_some() => app.close_agents(),
                     KeyCode::Up if app.results_panel.is_some() => app.results_move(-1),
                     KeyCode::Down if app.results_panel.is_some() => app.results_move(1),
                     KeyCode::Esc if app.results_panel.is_some() => app.close_results(),

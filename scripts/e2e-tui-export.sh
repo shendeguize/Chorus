@@ -104,4 +104,14 @@ tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-code" || { echo "TUI agent 面板
 tr -d ' ' <"$tmp/agents.txt" | grep -q "codex" || { echo "TUI agent 面板缺少 codex"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "工作区:/tmp" || { echo "TUI agent 面板缺少工作区"; head -8 "$tmp/agents.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板 均验证通过"
+# 7) agent 面板真实创建（按键注入：a → ↓↓ 选 shell → Enter）
+before=$($CLI --socket "$tmp/d.sock" list | wc -l | tr -d ' ')
+( sleep 0.8; printf 'a'; sleep 0.4; printf '\033[B'; sleep 0.2; printf '\033[B'; sleep 0.2; printf '\r'; sleep 1.2; printf 'q' ) | \
+  script -q /dev/null sh -c "stty rows 30 cols 100; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock" \
+  >"$tmp/tui-create.log" 2>&1 || true
+after=$($CLI --socket "$tmp/d.sock" list | wc -l | tr -d ' ')
+[ "$after" -gt "$before" ] || { echo "TUI agent 面板未创建会话（${before} → ${after}）"; tail -10 "$tmp/tui-create.log"; exit 1; }
+$CLI --socket "$tmp/d.sock" list | grep -q "shell" || { echo "TUI 创建的会话缺少 shell 标记"; $CLI --socket "$tmp/d.sock" list; exit 1; }
+echo "tui-create-ok: a 面板按键创建会话（${before} → ${after}）"
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）均验证通过"

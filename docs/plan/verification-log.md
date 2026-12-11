@@ -3152,6 +3152,18 @@
 - README 增加覆盖矩阵链接
 - 结论：验证覆盖可被外部审视，新增 E2E 若忘记登记会被 check-docs 拦下
 
+## V-2026-12-10-271 · TUI agent 面板创建路径补测（发现并修复键位错误）
+
+- 补测 TUI「`a` 面板 → 选 shell → 创建」真实按键链路，发现**功能缺陷**：
+  面板提示写「Enter 创建」，但实际只有 `a` 能创建、Enter 无响应
+- 修复：面板打开时 `Enter` 创建、`a` 改为关闭面板（与提示一致）
+- 验证（真 TTY 按键注入，写入 `e2e-tui-export`）：
+  ```
+  tui-create-ok: a 面板按键创建会话（2 → 3）
+  ```
+  并断言新会话 agent 为 shell
+- 结论：TUI 创建会话路径与提示一致，且纳入常规 E2E；此前属于「有 UI 无验证」的盲区
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
