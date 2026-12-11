@@ -2740,6 +2740,15 @@
 - 实测四项全过，接入常规 E2E（80 组）
 - 结论：四个壳对「历史事件」的解释与实时流一致，不会因为打开顺序丢失状态
 
+## V-2026-12-10-236 · 桌面空态引导 + 新建入口统一
+
+- 空态升级为引导卡片：标题（还没有会话/会话暂无内容）+ 说明 + 主按钮「新建会话（N）」+ 快捷键提示
+- 顶部「＋ 新建」与空态按钮统一走**新建会话对话框**（不再直接建默认 shell 会话）
+- 验证：
+  - 截图：空态主按钮蓝色像素 10.8k（`docs/assets/desktop-empty-state.png`）
+  - `e2e-desktop-exited` 增加空态阶段：`render empty_state sessions=0` 必须出现
+- 结论：第一次打开（无会话）也有明确下一步，不再只有一行灰字
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

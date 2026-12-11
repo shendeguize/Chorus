@@ -839,6 +839,8 @@ struct Desktop {
     zoom_rem: f32,
     /// 最近一次消费过的一次性提示。
     last_notice: Option<String>,
+    /// 空态日志是否已打印（仅 debug）。
+    empty_state_logged: bool,
     /// 新建会话对话框是否打开。
     new_session_open: bool,
     /// 对话框：agent 候选与当前下标。
@@ -1032,18 +1034,6 @@ impl Desktop {
             workspace: workspace.clone(),
         });
         self.status = format!("正在新建 {agent} 会话（{workspace}）…");
-    }
-
-    fn create_session(&mut self) {
-        let workspace = std::env::current_dir()
-            .map(|dir| dir.display().to_string())
-            .unwrap_or_else(|_| "/tmp".into());
-        let _ = self.requests.send(Request::CreateSession {
-            program: "sh".into(),
-            agent: "shell".into(),
-            workspace,
-        });
-        self.status = "正在新建 shell 会话…".into();
     }
 
     fn select(&mut self, delta: isize) {
@@ -1649,6 +1639,7 @@ impl gpui::Render for Desktop {
         };
         let refresh_view = view.clone();
         let create_view = view.clone();
+        let empty_create_view = view.clone();
         let quit_view = view.clone();
         let approve_view = view.clone();
         let deny_view = view.clone();
@@ -1747,7 +1738,10 @@ impl gpui::Render for Desktop {
                                     .on_click(move |_event, _window, cx| {
                                         create_view
                                             .update(cx, |state, cx| {
-                                                state.create_session();
+                                                state.open_new_session();
+                                                state.status =
+                                                    "新建会话：↑↓ 选 agent · Tab 切到工作区 · Enter 创建"
+                                                        .into();
                                                 cx.notify();
                                             })
                                             .ok();
@@ -1932,13 +1926,74 @@ impl gpui::Render for Desktop {
                                         )
                                     })
                                     .child(if self.blocks.is_empty() {
-                                        div().text_sm().text_color(c(theme::FAINT)).child(
-                                            if self.sessions.is_empty() {
-                                                "还没有会话。点右上角「＋ 新建」开始，或按 q 退出。"
-                                            } else {
-                                                "这个会话还没有产出内容。在下方输入框中开始对话。"
-                                            },
-                                        )
+                                        if !self.empty_state_logged {
+                                            self.empty_state_logged = true;
+                                            if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                                eprintln!(
+                                                    "desktop: render empty_state sessions={}",
+                                                    self.sessions.len()
+                                                );
+                                            }
+                                        }
+                                        let empty_view = empty_create_view.clone();
+                                        div()
+                                            .mt_6()
+                                            .flex()
+                                            .flex_col()
+                                            .items_start()
+                                            .gap_3()
+                                            .child(
+                                                div()
+                                                    .text_lg()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(c(theme::TEXT))
+                                                    .child(if self.sessions.is_empty() {
+                                                        "还没有会话"
+                                                    } else {
+                                                        "会话暂无内容"
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(c(theme::MUTED))
+                                                    .child(if self.sessions.is_empty() {
+                                                        "新建一个会话，选择 agent 与工作区后开始对话；                                                         所有输出、成果与审批都会在这里汇总。"
+                                                    } else {
+                                                        "在下方输入框输入指令并回车，agent 的回复会出现在这里。"
+                                                    }),
+                                            )
+                                            .when(self.sessions.is_empty(), |this| {
+                                                this.child(
+                                                    div()
+                                                        .id("empty-create")
+                                                        .mt_1()
+                                                        .px_4()
+                                                        .py_2()
+                                                        .rounded_md()
+                                                        .bg(c(theme::ACCENT))
+                                                        .text_color(c(theme::BG))
+                                                        .text_xs()
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .cursor_pointer()
+                                                        .hover(|style| style.opacity(0.9))
+                                                        .on_click(move |_event, _window, cx| {
+                                                            empty_view
+                                                                .update(cx, |state, cx| {
+                                                                    state.open_new_session();
+                                                                    cx.notify();
+                                                                })
+                                                                .ok();
+                                                        })
+                                                        .child("新建会话（N）"),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(c(theme::FAINT))
+                                                    .child("N 新建 · r 刷新 · q 退出 · Cmd +/- 调整字号"),
+                                            )
                                     } else {
                                         div()
                                     })
@@ -2373,6 +2428,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         hit_index: 0,
         zoom_rem: saved_rem,
         last_notice: None,
+        empty_state_logged: false,
         new_session_open: options_dialog,
         new_session_agents: vec!["claude".into(), "codex".into(), "shell".into()],
         new_session_agent: 0,
