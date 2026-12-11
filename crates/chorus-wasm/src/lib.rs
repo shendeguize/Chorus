@@ -42,6 +42,8 @@ mod wasm_impl {
     static mut VAULT_NAMES: String = String::new();
     static mut IMPORTED: usize = 0;
     static mut SESSIONS_TEXT: String = String::new();
+    static mut AGENTS_TEXT: String = String::new();
+    static mut AGENTS: Vec<(String, String, bool)> = Vec::new();
     static mut SIZE_TEXT: String = String::new();
     static mut APPROVAL_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
@@ -98,6 +100,8 @@ mod wasm_impl {
             SESSION_COUNT = 0;
             SESSION_IDS.clear();
             SESSIONS_TEXT.clear();
+            AGENTS_TEXT.clear();
+            AGENTS.clear();
             SIZE_TEXT.clear();
             APPROVAL_TEXT.clear();
             POLICY_TEXT.clear();
@@ -658,6 +662,48 @@ mod wasm_impl {
         send("{\"cmd\":\"list\",\"health\":true}", CTRL);
     }
 
+    /// 拉取 agent 适配器探测结果。
+    #[no_mangle]
+    pub extern "C" fn agents_refresh() {
+        send("{\"cmd\":\"agents\"}", CTRL);
+    }
+
+    /// agent 列表文本：每行 `id|program|version或未安装`。
+    #[no_mangle]
+    pub extern "C" fn agents_text_ptr() -> *const u8 {
+        unsafe { AGENTS_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn agents_text_len() -> usize {
+        unsafe { AGENTS_TEXT.len() }
+    }
+
+    /// 用第 `index` 个已安装 agent 新建会话（越界或未安装时写入错误）。
+    #[no_mangle]
+    pub extern "C" fn create_agent(index: usize) -> i32 {
+        let agents = unsafe { AGENTS.clone() };
+        let Some((id, program, installed)) = agents.get(index).cloned() else {
+            unsafe { LAST_ERROR = "agent 下标越界".into() };
+            return 0;
+        };
+        if !installed || program.is_empty() {
+            unsafe { LAST_ERROR = format!("{id} 未安装") };
+            return 0;
+        }
+        let request = json!({
+            "cmd": "create",
+            "program": program,
+            "args": [],
+            "agent": id,
+            "workspace": "/tmp",
+        })
+        .to_string();
+        unsafe { LAST_ERROR.clear() };
+        send(&request, CTRL);
+        1
+    }
+
     /// 恢复中断会话（daemon `resume`）。
     #[no_mangle]
     pub extern "C" fn resume_session(id_ptr: *const u8, id_len: usize) {
@@ -1069,6 +1115,34 @@ mod wasm_impl {
             send("{\"cmd\":\"list\",\"health\":true}", CTRL);
         }
         if channel == CTRL {
+            if let Some(agents) = value.get("agents").and_then(Value::as_array) {
+                let mut text = String::new();
+                let mut list = Vec::new();
+                for agent in agents {
+                    let id = agent.get("id").and_then(Value::as_str).unwrap_or("?");
+                    let program = agent
+                        .get("program")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let installed = agent
+                        .get("installed")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let version = agent
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    text.push_str(&format!(
+                        "{id}|{program}|{}\n",
+                        if installed { version } else { "未安装" }
+                    ));
+                    list.push((id.to_string(), program.to_string(), installed));
+                }
+                unsafe {
+                    AGENTS_TEXT = text;
+                    AGENTS = list;
+                }
+            }
             if let Some(sessions) = value.get("sessions").and_then(Value::as_array) {
                 let ids: Vec<String> = sessions
                     .iter()

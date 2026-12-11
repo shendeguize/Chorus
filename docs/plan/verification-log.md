@@ -2809,6 +2809,21 @@
   `e2e-web-browser` 重新生成 `docs/assets/web-shell.png`
 - 结论：Web 端也能像桌面一样选择真实 agent 新建会话（不再只有演示按钮）
 
+## V-2026-12-10-241 · WASM 新建会话选 agent（四端齐平）
+
+- WASM 新增导出：`agents_refresh` / `agents_text_ptr,text_len` / `create_agent(index)`；
+  页面新增 agent 下拉（含 shell 排障项）与「用所选 agent 新建」
+- 页面选项显示 `id · 版本`，未安装禁用；shell 选项走现有 `create_shell`
+- 实现中修掉一个插入位置错误（agents 回复处理最初没进 ctrl 分支，AGENTS 一直为空）
+- 验证：
+  ```
+  opts = claude-code · 2.1.318 | codex · 0.166.0 | shell · 排障/演示
+  点击创建 → 会话行 s18f…|wasm|running
+  ```
+  `e2e-cross-shell-health` 扩为四端「agent 选项 + 创建会话」断言（Web/WASM 均用 shell，
+  不启动真实 agent 以避免消耗额度）
+- 结论：桌面 / TUI / Web / WASM 都能按真实探测结果新建会话
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

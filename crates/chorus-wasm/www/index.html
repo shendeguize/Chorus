@@ -4,6 +4,9 @@
 <body>
 <div style="margin-bottom:8px">
   <button id="new-session">新建会话</button>
+  <select id="wasm-agent-select" style="font-size:11px"></select>
+  <button id="wasm-agent-create">用所选 agent 新建</button>
+  <span id="wasm-agent-status" style="font-size:11px;color:#666"></span>
   <button id="bad-session">故意创建失败</button>
   <input id="session-index" placeholder="会话下标" size="6">
   <button id="switch">切换会话</button>
@@ -188,6 +191,7 @@ instance.exports.start(up, u.length, tp, tk.length);
 // 通道按需建立/重建：控制通道负责自动重连，事件通道负责切换/重新订阅
 setInterval(() => {
   if (window.s7_results_refresh) window.s7_results_refresh();
+    if (window.s7_agents_refresh) window.s7_agents_refresh();
   if (!instance) return;
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
@@ -252,6 +256,18 @@ document.getElementById("vault-save").onclick = () => {
   const name = document.getElementById("vault-name").value.trim();
   const value = document.getElementById("vault-value").value;
   if (name) window.s7_vault_set(name, value);
+};
+document.getElementById("wasm-agent-create").onclick = () => {
+  const select = document.getElementById("wasm-agent-select");
+  const status = document.getElementById("wasm-agent-status");
+  if (!select || select.value === "") { if (status) status.textContent = "没有可用 agent"; return; }
+  if (select.value === "shell") {
+    window.s7_create("printf 'wasm new session\\n'; while read l; do printf 'echo:%s\\n' \"$l\"; done");
+    if (status) status.textContent = "正在创建 shell 会话…";
+    return;
+  }
+  const ok = window.s7_create_agent(Number(select.value));
+  if (status) status.textContent = ok === 1 ? "正在创建…" : "创建失败（未安装或不可用）";
 };
 document.getElementById("results-export").onclick = () => {
   const markdown = window.s7_results_markdown ? window.s7_results_markdown() : "";
@@ -327,6 +343,9 @@ window.s7_plugin_run = (id) => {
 window.s7_plugins_text = () => read(instance.exports.plugins_text_ptr(), instance.exports.plugins_text_len());
 window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), instance.exports.plugin_result_len());
 window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), instance.exports.sessions_text_len());
+window.s7_agents_text = () => read(instance.exports.agents_text_ptr(), instance.exports.agents_text_len());
+window.s7_agents_refresh = () => { instance.exports.agents_refresh(); return true; };
+window.s7_create_agent = (index) => instance.exports.create_agent(index);
 window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
 window.s7_approval_text = () => read(instance.exports.approval_text_ptr(), instance.exports.approval_text_len());
 window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(approved ? 1 : 0); return true; };
@@ -797,6 +816,25 @@ setInterval(() => {
     approvalBox.textContent = "";
   }
   if (sizeText) document.getElementById("pty-size").textContent = "PTY " + sizeText;
+  const agentsText = window.s7_agents_text ? window.s7_agents_text() : "";
+  const agentSelect = document.getElementById("wasm-agent-select");
+  if (agentSelect && agentSelect.dataset.rendered !== agentsText) {
+    agentSelect.dataset.rendered = agentsText;
+    agentSelect.innerHTML = "";
+    agentsText.split("\n").filter(Boolean).forEach((line, index) => {
+      const [id, program, version] = line.split("|");
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = `${id} · ${version}`;
+      if (version === "未安装") option.disabled = true;
+      agentSelect.appendChild(option);
+    });
+    const shellOption = document.createElement("option");
+    shellOption.value = "shell";
+    shellOption.textContent = "shell · 排障/演示";
+    agentSelect.appendChild(shellOption);
+    if (agentSelect.value === "") agentSelect.value = "shell";
+  }
   const sessionsText = window.s7_sessions_text ? window.s7_sessions_text() : "";
   if (sessionsText) {
     const box = document.getElementById("session-list");

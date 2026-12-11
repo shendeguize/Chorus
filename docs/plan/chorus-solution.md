@@ -180,7 +180,7 @@ VSCode 桥、语音、Git/PR、浏览器预览、容器隔离、云沙箱（预�
 输入框支持多行（Shift+Enter）、↑↓ 历史、Esc 清空与「思考中」提示；
 支持点击切换会话/刷新/新建 shell/退出；`/` 搜索过滤对话（命中高亮、`n/N` 跳转）、`e` 键导出会话成果 Markdown；CLI/TUI 共用 `chorus_core::report`
 （`export-results` / TUI `E` 键）；TUI `R` 成果面板、`Ctrl+F` 搜索高亮 + `n/N` 跳转；daemon `results` 命令供 Web/WASM 成果面板与导出使用（含 markdown 字段，五端同源）；
-  刷新以事件驱动为主、低频轮询兜底；四端会话列表显示健康徽章（✓成果数/需审批）；Web 支持选择 agent 新建会话；Web/WASM 输出区支持搜索高亮、Web 保持阅读位置（UTF-8 增量解码）；WASM 补齐终端视图；`scripts/build-macos-app.sh` 可打包为双击启动的 `.app`；截图见
+  刷新以事件驱动为主、低频轮询兜底；四端会话列表显示健康徽章（✓成果数/需审批）；桌面/Web/WASM 支持按探测结果选择 agent 新建会话（TUI `c` 直接 Claude）；Web/WASM 输出区支持搜索高亮、Web 保持阅读位置（UTF-8 增量解码）；WASM 补齐终端视图；`scripts/build-macos-app.sh` 可打包为双击启动的 `.app`；截图见
   `docs/assets/desktop-shell.png`
 - 三壳审批入口：TUI `y/n`、Web 批准/拒绝按钮、WASM 批准/拒绝按钮（自动探测的审批事件）
 - 审批策略：工作区白名单自动通过（落盘 `approval-policy.json`，保留 request 审计）；

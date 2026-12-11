@@ -86,6 +86,16 @@ web_script="(async () => {
   if (!options.includes('claude-code') || !options.includes('codex')) {
     return 'FAIL agent-options:' + options;
   }
+  // 用 shell 选项创建会话（不启动真实 agent，避免消耗额度）
+  const sessionsBefore = (document.getElementById('sessions')?.textContent || '').length;
+  select.value = 'shell';
+  document.getElementById('new-session-btn').click();
+  if (!(await wait(() => (document.getElementById('new-session-status')?.textContent || '').includes('已创建')))) {
+    return 'FAIL web-create';
+  }
+  if (!(await wait(() => (document.getElementById('sessions')?.textContent || '').length > sessionsBefore))) {
+    return 'FAIL web-create-list';
+  }
   return 'step-web-health';
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
@@ -108,6 +118,20 @@ wasm_script="(async () => {
   }
   if (!(await wait(() => (window.s7_approval_text ? window.s7_approval_text() : '').includes('需审批')))) {
     return 'FAIL approval';
+  }
+  // agent 列表来自 daemon 探测；用 shell 选项创建会话
+  const agents = () => (window.s7_agents_text ? window.s7_agents_text() : '');
+  if (!(await wait(() => agents().includes('claude-code') && agents().includes('codex')))) {
+    return 'FAIL wasm-agents:' + agents();
+  }
+  await sleep(400);
+  const select = document.getElementById('wasm-agent-select');
+  if (!select || select.options.length < 2) return 'FAIL wasm-agent-select';
+  const rowsBefore = (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\n').filter(Boolean).length;
+  select.value = 'shell';
+  document.getElementById('wasm-agent-create').click();
+  if (!(await wait(() => (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\n').filter(Boolean).length > rowsBefore))) {
+    return 'FAIL wasm-create';
   }
   return 'step-wasm-health';
 })()"
