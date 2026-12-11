@@ -2835,6 +2835,20 @@
   ```
 - 结论：连续两轮严格门禁（含延迟门禁）稳定；四端新建会话能力上线后无回归
 
+## V-2026-12-10-243 · 真实 agent 二进制启动链路（不消耗额度）
+
+- 新增 `e2e-real-agent-binary`：经 daemon PTY 真实启动 `claude --version` / `codex --version`，
+  断言输出与 `SessionExited`；**不发送 prompt，不消耗模型额度**
+- 实测：
+  ```
+  real-agent-Claude Code-ok: 2.1.318 (Claude Code)
+  real-agent-codex-cli-ok: codex-cli 0.166.0
+  ```
+- 该用例接入常规 E2E（81 组）；未安装对应 CLI 时自动 SKIP
+- 与既有 `--real-agent`（交互式启动、采提示、不发 prompt）互补：本用例验证的是
+  「适配器 program 映射 + PTY + 退出事件」最短真实链路
+- 结论：真实 agent 二进制链路已在 CI 中持续可见；完整 prompt 流程仍待用户授权额度
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
