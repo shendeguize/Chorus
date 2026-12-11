@@ -79,6 +79,13 @@ web_script="(async () => {
   if (!(await wait(() => (document.getElementById('status')?.textContent || '').includes('需审批')))) {
     return 'FAIL approval';
   }
+  // 新建会话面板：agent 选项来自 daemon 探测
+  const select = document.getElementById('agent-select');
+  if (!(await wait(() => select && select.options.length >= 2))) return 'FAIL agent-select';
+  const options = [...select.options].map((option) => option.textContent).join('|');
+  if (!options.includes('claude-code') || !options.includes('codex')) {
+    return 'FAIL agent-options:' + options;
+  }
   return 'step-web-health';
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \

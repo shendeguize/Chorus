@@ -29,6 +29,14 @@
   <div class="row"><input id="token" placeholder="pairing token" style="flex:1"></div>
   <div class="row"><button id="connect">连接</button><button id="refresh">刷新</button></div>
   <div class="row"><button id="demo">新建演示会话</button></div>
+  <h4 style="margin:14px 0 6px">新建会话</h4>
+  <div class="row">
+    <select id="agent-select" style="flex:1"></select>
+  </div>
+  <div class="row">
+    <input id="workspace-input" placeholder="工作区路径（默认 /tmp）" style="flex:1">
+  </div>
+  <div class="row"><button id="new-session-btn">创建会话</button><span id="new-session-status" style="font-size:11px;color:#666"></span></div>
   <div class="row">
     <input id="session-filter" placeholder="过滤会话（id / agent / 状态）" style="flex:1">
     <select id="session-status">
@@ -377,6 +385,7 @@ function connect() {
       send({cmd: "vault-status"});
       send({cmd: "peers"});
       send({cmd: "approval-policy", action: "list"});
+      send({cmd: "agents"});
       send({cmd: "policy-history"});
       send({cmd: "audit", limit: 20});
       send({cmd: "storage"});
@@ -550,6 +559,28 @@ function connect() {
       pluginsCache = msg.plugins;
       drawPlugins();
     }
+    if (Array.isArray(msg.agents)) {
+      const select = document.getElementById("agent-select");
+      if (select) {
+        select.innerHTML = "";
+        window.agentsCache = msg.agents;
+        msg.agents.forEach((agent, index) => {
+          const option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = agent.installed
+            ? `${agent.id} · ${agent.version || "已安装"}`
+            : `${agent.id} · 未安装`;
+          if (!agent.installed) option.disabled = true;
+          select.appendChild(option);
+        });
+        const shell = document.createElement("option");
+        shell.value = "shell";
+        shell.textContent = "shell · 排障/演示";
+        select.appendChild(shell);
+        const firstInstalled = msg.agents.findIndex((agent) => agent.installed);
+        select.value = firstInstalled >= 0 ? String(firstInstalled) : "shell";
+      }
+    }
     if (msg.sessions && presetSession && !pendingSubscribe && !session) {
       subscribeSession(presetSession);
     }
@@ -564,13 +595,34 @@ function connect() {
         send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
       }
     }
-    if (msg.session) { log("已创建 " + msg.session); send({cmd: "list", health: true}); subscribeSession(msg.session); }
+    if (msg.session) {
+      log("已创建 " + msg.session);
+      const status = $("new-session-status");
+      if (status) status.textContent = "已创建 " + msg.session;
+      send({cmd: "list", health: true});
+      subscribeSession(msg.session);
+    }
   };
   ctrl.onclose = () => { log("控制连接断开，1s 后重连"); setTimeout(() => { if (token) connect(); }, 1000); };
 }
 $("connect").onclick = connect;
 $("refresh").onclick = () => send({cmd: "list", health: true});
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
+$("new-session-btn").onclick = () => {
+  const select = $("agent-select");
+  const workspace = ($("workspace-input").value || "").trim() || "/tmp";
+  if (!select || select.value === "") { $("new-session-status").textContent = "没有可用 agent"; return; }
+  let program = "sh";
+  let agent = "shell";
+  if (select.value !== "shell") {
+    const info = (window.agentsCache || [])[Number(select.value)];
+    if (!info || !info.installed) { $("new-session-status").textContent = "该 agent 未安装"; return; }
+    program = info.program || info.id;
+    agent = info.id;
+  }
+  send({cmd: "create", program, args: [], agent, workspace});
+  $("new-session-status").textContent = "正在创建…";
+};
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
 $("status-refresh").onclick = () => { send({cmd: "vault-status"}); send({cmd: "peers"}); };

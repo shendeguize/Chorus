@@ -2795,6 +2795,20 @@
 - 验证：桌面单测 5 个通过；e2e-desktop 全绿；全量 140 测试
 - 结论：桌面对话框现在创建的是**真实 agent 会话**，而非带标签的 shell
 
+## V-2026-12-10-240 · Web 新建会话面板（agent 来自真实探测）
+
+- Web 侧栏新增「新建会话」：agent 下拉（来自 daemon `agents` 探测，未安装的选项禁用并标注）+
+  工作区输入 + 「创建会话」按钮；创建后自动订阅新会话
+- shell 作为「排障/演示」选项保留；选择真实 agent 时按其 `program` 启动
+- 验证（实测）：
+  ```
+  选项: claude-code · 2.1.318 (Claude Code) | codex · codex-cli 0.166.0 | shell · 排障/演示
+  点击创建: 已创建 s18f00e77740b33000
+  ```
+  `e2e-cross-shell-health` 新增断言：Web `#agent-select` 至少 2 项且含 claude-code/codex
+  `e2e-web-browser` 重新生成 `docs/assets/web-shell.png`
+- 结论：Web 端也能像桌面一样选择真实 agent 新建会话（不再只有演示按钮）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
