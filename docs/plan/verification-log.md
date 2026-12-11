@@ -3052,6 +3052,16 @@
 - 安全边界：分享只读、有 TTL、token 32 hex 随机；不暴露其它会话或控制通道
 - 结论：成果可一键发给别人看，不需要对方装客户端或拿设备 token
 
+## V-2026-12-10-262 · 回归体检（分享链接/命令面板后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=432.4s
+  round 2: PASS tests=144 e2e=79 用时=433.6s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：新增只读分享路由（HTTP 免鉴权路径）与桌面命令面板后，严格门禁连续两轮稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
