@@ -3356,6 +3356,22 @@
   记录为已知限制，常规 CI 的该用例在本地环境复现为 FAIL，需后续单独排期。
 - 说明：不为「让 CI 变绿」而放宽该断言；保持用例能真实暴露问题。
 
+## V-2026-12-12-289 · v0.1.0 正式发布（GitHub Release）
+
+- 打 tag `v0.1.0` → release workflow 全绿（5 个 job：4 平台构建 + macOS .app + 发布）
+- Release 产物（已下载实测）：
+  ```
+  chorus-aarch64-apple-darwin.tar.gz    5.6 MB
+  chorus-x86_64-apple-darwin.tar.gz     6.6 MB
+  chorus-x86_64-unknown-linux-gnu.tar.gz 6.8 MB
+  chorus-x86_64-pc-windows-msvc.tar.gz  1.1 MB
+  Chorus-macos-app.zip                  2.5 MB
+  ```
+- 产物验证：解包 → `file` 确认 Mach-O arm64 → `chorus-cli --help` 正常 →
+  **真实运行一遍**（daemon 起 + 创建会话 + 列表 + 导出成果 Markdown）全部成功
+- CI 状态：10 个 job 全绿（ubuntu/macos/windows rust + 2 spikes + 3 cross-check + docs）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
