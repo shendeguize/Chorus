@@ -3164,6 +3164,17 @@
   并断言新会话 agent 为 shell
 - 结论：TUI 创建会话路径与提示一致，且纳入常规 E2E；此前属于「有 UI 无验证」的盲区
 
+## V-2026-12-10-272 · 回归体检（TUI 创建修复后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=441.8s
+  round 2: PASS tests=144 e2e=79 用时=439.1s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：TUI 键位修复与新 e2e 用例合入后，严格门禁连续两轮稳定
+- 观察：当前为「功能收敛 + 反馈等待」阶段；继续扩功能的边际收益已低于维护成本
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
