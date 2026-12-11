@@ -77,6 +77,8 @@ pub struct PtySession {
     output_taken: bool,
     pid: u32,
     exited: bool,
+    /// 最近一次观察到的退出码（terminate 收尸后 wait() 可直接返回）。
+    last_exit_code: Option<i32>,
     /// Windows Job Object：关闭时整棵进程树一起结束（ADR-0020）。
     #[cfg(windows)]
     job: Option<win_job::JobHandle>,
@@ -164,6 +166,7 @@ impl PtySession {
             output_taken: false,
             pid,
             exited: false,
+            last_exit_code: None,
             #[cfg(windows)]
             job,
         })
@@ -199,7 +202,9 @@ impl PtySession {
         match self.child.try_wait() {
             Ok(Some(status)) => {
                 self.exited = true;
-                Ok(Some(status.exit_code() as i32))
+                let code = status.exit_code() as i32;
+                self.last_exit_code = Some(code);
+                Ok(Some(code))
             }
             Ok(None) => Ok(None),
             Err(e) => Err(HostError::Io(e.to_string())),
@@ -228,15 +233,20 @@ impl PtySession {
 
     /// 等待进程退出并返回退出码；只调用一次。
     pub fn wait(&mut self) -> Result<i32, HostError> {
+        // terminate() 可能已完成收尸（并置 exited）——此时再 wait 会得到
+        // "session already waited"。这对调用方是正常路径（先 terminate 再取退出码），
+        // 因此返回最近一次观察到的退出码而不是报错。
         if self.exited {
-            return Err(HostError::Io("session already waited".into()));
+            return Ok(self.last_exit_code.unwrap_or(0));
         }
         self.exited = true;
         let status = self
             .child
             .wait()
             .map_err(|e| HostError::Io(e.to_string()))?;
-        Ok(status.exit_code() as i32)
+        let code = status.exit_code() as i32;
+        self.last_exit_code = Some(code);
+        Ok(code)
     }
 
     /// 先 SIGTERM 整组，宽限期后 SIGKILL；返回是否在宽限期内优雅退出。
@@ -260,8 +270,9 @@ impl PtySession {
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
             match self.child.try_wait() {
-                Ok(Some(_)) => {
+                Ok(Some(status)) => {
                     self.exited = true;
+                    self.last_exit_code = Some(status.exit_code() as i32);
                     return Ok(true);
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
@@ -279,7 +290,11 @@ impl PtySession {
         let reap_deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < reap_deadline {
             match self.child.try_wait() {
-                Ok(Some(_)) | Err(_) => break,
+                Ok(Some(status)) => {
+                    self.last_exit_code = Some(status.exit_code() as i32);
+                    break;
+                }
+                Err(_) => break,
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             }
         }
@@ -518,7 +533,12 @@ mod windows_job_tests {
 
     #[test]
     fn pty_output_is_delivered_on_windows() {
-        let spec = PtySpawn::new("cmd", ["/C", "echo chorus-windows-ok"]);
+        // ConPTY 在短命进程下可能来不及 flush 输出：让命令保持存活一小段时间，
+        // 确保读取侧能收到数据（真实 agent 都是长驻交互进程）。
+        let spec = PtySpawn::new(
+            "cmd",
+            ["/C", "echo chorus-windows-ok & ping -n 3 127.0.0.1 > NUL"],
+        );
         let mut session = PtySession::spawn(&spec).expect("spawn");
         let mut collected = String::new();
         let deadline = Instant::now() + Duration::from_secs(10);
