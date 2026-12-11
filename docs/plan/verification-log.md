@@ -3305,6 +3305,27 @@
 - 本机实测：claude-code/codex/claude-acp/cursor-cli 四个 installed（cursor 来自 .app 内置 bin）
 - 新增 `e2e-agents`（4 断言全过，接入常规 CI）；单测 144→147；桌面 `dialog-ok: agents loaded n=8`
 
+## V-2026-12-12-286 · 上线 GitHub 并打通跨平台 CI
+
+- 仓库上线：`https://github.com/shendeguize/Chorus`（public），main 与 tag `v0.1.0-m1` 已推送
+- 首次 CI 暴露并修复 6 类跨平台问题：
+  1. **Linux 无桌面壳**：GPUI → `zed-async-tar` → `xattr 0.2.3` 引用不存在的 `libc::ENOATTR`。
+     改为平台条件依赖（`cfg(not(target_os = "linux"))`），Linux 入口打印提示并指向 TUI/Web（ADR-0007）
+  2. **CI 矩阵**：Linux 的 clippy/test/cross-check 排除 `chorus-desktop`；aarch64 目标补
+     `gcc-aarch64-linux-gnu` 交叉链接器
+  3. **docs hygiene**：验证日志里的个人绝对路径 `/Users/<name>` → `<HOME>`
+  4. **Windows unused**：`nvm_bin_dir`/`version_key`/`extra_search_dirs`/`find_in_dirs`/`OnceLock`
+     加 `cfg(unix)`；TUI `connect` 闭包 `allow(unused_variables)`
+  5. **Windows 编译**：desktop `connect_unix`/`UnixStream` 不可用 → `connect` 在非 unix 要求 `--tcp`；
+     `autospawn_daemon`/`socket_alive` 整体 `cfg(unix)`
+  6. **测试机器假设**：`session_e2e` 事件数下限（PTY 分块 macOS 4KB vs Linux 64KB）、
+     压缩后日志上界（阈值 4MiB + 尾部增量）改为机器无关；`chorus-host` Windows 用例改为
+     「terminate 后可取退出码」与「ConPTY 通道收到非空输出」
+- 结果：CI 10 个 job 全绿（ubuntu/macos/windows rust + 2 spikes + 3 cross-check + docs）
+- 新增发布流水线 `.github/workflows/release.yml`：tag 触发，构建 4 平台 CLI/TUI/daemon 与
+  macOS `.app`，自动发布 GitHub Release
+- 新增 `CHANGELOG.md` 0.1.0 条目与 README「下载与安装」章节
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
