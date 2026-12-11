@@ -724,17 +724,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             outln!("{}", serde_json::to_string_pretty(&snap)?);
         }
         "agents" => {
-            let value = client.call(serde_json::json!({"cmd":"agents"}))?;
-            for agent in value["agents"].as_array().cloned().unwrap_or_default() {
-                let id = agent["id"].as_str().unwrap_or("?");
-                let installed = agent["installed"].as_bool().unwrap_or(false);
-                let version = agent["version"].as_str().unwrap_or("-");
-                outln!(
-                    "{}\t{}\t{}",
-                    id,
-                    if installed { "installed" } else { "missing" },
-                    version
-                );
+            let refresh = cmd_args.iter().any(|arg| arg == "--refresh");
+            let value = client.call(serde_json::json!({
+                "cmd": "agents",
+                "refresh": refresh,
+            }))?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value["agents"])?);
+            } else {
+                for agent in value["agents"].as_array().cloned().unwrap_or_default() {
+                    let id = agent["id"].as_str().unwrap_or("?");
+                    let installed = agent["installed"].as_bool().unwrap_or(false);
+                    let version = agent["version"].as_str().unwrap_or("-");
+                    outln!(
+                        "{}\t{}\t{}\t{}",
+                        id,
+                        if installed { "installed" } else { "missing" },
+                        version,
+                        agent["description"].as_str().unwrap_or("")
+                    );
+                }
             }
         }
         "info" => {

@@ -1,12 +1,13 @@
 # E2E 覆盖矩阵
 
-共 **81** 个 E2E 脚本：常规 CI 运行 75 个，按需（`--real-agent` / `--gpui`）6 个。
+共 **82** 个 E2E 脚本：常规 CI 运行 76 个，按需（`--real-agent` / `--gpui`）6 个。
 
 | 脚本 | 类别 | 覆盖点 | 运行方式 |
 | --- | --- | --- | --- |
 | `e2e-approval-policy-ui.sh` | 审批 | 审批策略 UI：TUI --policy 展示规则，Web 页面可添加/移除规则。 | 是 |
 | `e2e-approval-policy.sh` | 审批 | 审批自动通过策略：白名单工作区的审批自动批准（保留 request 审计），规则持久化，移除后恢复人工。 | 是 |
 | `e2e-approval-watch.sh` | 审批 | 审批自动探测：agent 输出信任提示 → daemon 自动发 ApprovalRequested（去重）→ TUI 显示 → CLI 审批写回。 | 是 |
+| `e2e-agents.sh` | 协议与事件 | agent 目录 E2E：8 适配器自动识别、refresh 强制重探测、未安装 agent 拒建。 | 是 |
 | `e2e-audit-filter.sh` | 运维与安全 | 审计筛选与导出：--source 过滤来源，--export 导出 JSONL。 | 是 |
 | `e2e-audit-retention.sh` | 运维与安全 | 审计保留策略：统一上限（CHORUS_AUDIT_MAX_BYTES），策略/凭据审计超限后自动裁剪且不影响查询。 | 是 |
 | `e2e-audit-ui.sh` | 运维与安全 | 统一审计 UI：TUI --audit 与 Web 安全审计区展示策略/轮换合并时间线。 | 是 |

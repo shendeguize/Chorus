@@ -8,7 +8,9 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 
 - **同一份状态**：daemon 权威 + append-only 事件日志，桌面 / TUI / Web / 手机看到同一条事件流。
 - **多机多环境**：每台机器一个 daemon，可选 server 做控制面；Agent 永远跑在它所在的 Host 上。
-- **多 Agent 并行**：每个 Agent 独立 worktree、独立 PTY、独立审批，互不污染。
+- **多 Agent 并行**：每个 Agent 独立 worktree、独立 PTY、独立审批，互不污染；
+  内置 8 适配器目录（claude-code / codex / claude-acp / cursor-cli / opencode / gemini-cli / crush / goose），
+  自动识别已安装项，GUI 场景也能找到 nvm 等非默认 PATH 里的可执行文件。
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
@@ -24,7 +26,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**144 个测试**、**84 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**147 个测试**、**85 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
@@ -100,7 +102,7 @@ TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出
 
 ```bash
 chorus-cli --socket /tmp/chorus.sock list                 # 会话列表
-chorus-cli --socket /tmp/chorus.sock agents               # 探测本机 agent（installed/version）
+chorus-cli --socket /tmp/chorus.sock agents               # 探测本机 agent（8 适配器目录）
 chorus-cli --socket /tmp/chorus.sock create --program claude --agent claude-code --workspace /tmp
 chorus-cli --socket /tmp/chorus.sock events <id> --json   # 事件负载（JSONL）
 chorus-cli --socket /tmp/chorus.sock export-results --to report.md

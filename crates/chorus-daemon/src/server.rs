@@ -799,6 +799,22 @@ pub(crate) fn execute(
         }
         "ping" => Outcome::Reply(json!({"ok": true})),
         "create" => {
+            // agent 在目录中但未安装时给出明确错误（而不是静默 fallback 到 sh）
+            if let Some(agent_id) = request.get("agent").and_then(Value::as_str) {
+                if agent_id != "shell" && agent_id != "unknown" {
+                    let known = chorus_plugins_official::agents::catalog()
+                        .into_iter()
+                        .find(|adapter| adapter.id() == agent_id);
+                    if let Some(adapter) = known {
+                        if !adapter.detect().installed {
+                            return Outcome::Reply(json!({
+                                "ok": false,
+                                "error": format!("agent 未安装: {}（program={}）", agent_id, adapter.program()),
+                            }));
+                        }
+                    }
+                }
+            }
             let program = request
                 .get("program")
                 .and_then(Value::as_str)
@@ -1311,26 +1327,36 @@ pub(crate) fn execute(
             }
         }
         "agents" => {
-            // 适配器探测带 60s 缓存，避免每次打开对话框都 spawn 子进程
+            // 适配器探测带 60s 缓存（refresh=true 时强制重探测），避免频繁 spawn 子进程
+            let want_refresh = request
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             static AGENTS_CACHE: std::sync::Mutex<Option<(std::time::Instant, Value)>> =
                 std::sync::Mutex::new(None);
-            let cached = AGENTS_CACHE.lock().ok().and_then(|slot| {
-                slot.as_ref().and_then(|(at, value)| {
-                    (at.elapsed() < std::time::Duration::from_secs(60)).then(|| value.clone())
+            let cached = if want_refresh {
+                None
+            } else {
+                AGENTS_CACHE.lock().ok().and_then(|slot| {
+                    slot.as_ref().and_then(|(at, value)| {
+                        (at.elapsed() < std::time::Duration::from_secs(60)).then(|| value.clone())
+                    })
                 })
-            });
+            };
             let value = match cached {
                 Some(value) => value,
                 None => {
-                    use chorus_plugins_official::agents::{AgentAdapter, ClaudeCode, Codex};
+                    use chorus_plugins_official::agents::catalog;
                     let mut list = Vec::new();
-                    for adapter in [&ClaudeCode as &dyn AgentAdapter, &Codex] {
+                    for adapter in catalog() {
                         let detection = adapter.detect();
                         list.push(json!({
                             "id": adapter.id(),
                             "program": adapter.program(),
                             "installed": detection.installed,
                             "version": detection.version,
+                            "description": adapter.description(),
+                            "protocol": adapter.protocol(),
                         }));
                     }
                     let value = json!({"ok": true, "agents": list});

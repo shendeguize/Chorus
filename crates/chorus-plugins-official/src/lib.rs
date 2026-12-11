@@ -7,4 +7,7 @@
 
 pub mod agents;
 
-pub use agents::{AgentAdapter, ClaudeCode, Codex, Detection, detect_program};
+pub use agents::{
+    AgentAdapter, ClaudeAcp, ClaudeCode, Codex, CursorCli, Detection, GeminiCli, Goose, OpenCode,
+    catalog, detect_program, merged_path, resolve_program,
+};

@@ -3291,6 +3291,20 @@
 - 附带：macOS 分发签名/公证钩子（Developer ID 自动发现 + notarytool），本机无证书回退 ad-hoc
 - 结论：功能面可用且可验证；剩余限制均与外部条件相关（Windows/Kotlin/额度/手感/证书）
 
+## V-2026-12-10-284 · GUI/交互重设计 V2（一）：适配器目录 8 个 + PATH 修复
+
+- 背景：用户要求「覆盖所有 agent 工具、自动识别」；原目录仅 2 个适配器
+- `chorus-plugins-official` 新增 8 适配器：claude-code / codex / claude-acp / cursor-cli /
+  opencode / gemini-cli / crush / goose（`description` + `protocol` 元数据；claude-acp 标注 acp）
+- **PATH 修复（关键缺陷）**：daemon 在 GUI/非登录 shell 下启动时 PATH 缺 nvm → claude 探测失败。
+  新增 `resolve_program`（当前 PATH → 登录 shell PATH 合并 → nvm 最新 bin / .local/bin /
+  .cargo/bin / homebrew / /usr/local/bin → /Applications/**.app/Contents/Resources/app/bin），
+  `detect_program` 走解析后的绝对路径
+- daemon `agents`：走 `catalog()`，支持 `refresh:true`；`create` 对目录内未安装 agent 明确报错
+- CLI：`agents` 增加 description 列 + `--refresh`
+- 本机实测：claude-code/codex/claude-acp/cursor-cli 四个 installed（cursor 来自 .app 内置 bin）
+- 新增 `e2e-agents`（4 断言全过，接入常规 CI）；单测 144→147；桌面 `dialog-ok: agents loaded n=8`
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
