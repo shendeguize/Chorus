@@ -630,6 +630,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let snap = client.snapshot(id, 4096)?;
             outln!("{}", serde_json::to_string_pretty(&snap)?);
         }
+        "agents" => {
+            let value = client.call(serde_json::json!({"cmd":"agents"}))?;
+            for agent in value["agents"].as_array().cloned().unwrap_or_default() {
+                let id = agent["id"].as_str().unwrap_or("?");
+                let installed = agent["installed"].as_bool().unwrap_or(false);
+                let version = agent["version"].as_str().unwrap_or("-");
+                outln!(
+                    "{}\t{}\t{}",
+                    id,
+                    if installed { "installed" } else { "missing" },
+                    version
+                );
+            }
+        }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
             if client.protocol_mismatch() {

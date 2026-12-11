@@ -116,14 +116,16 @@ PY
 
   # 2a3) 新建会话对话框：--dialog-demo 走「打开对话框→选 codex→提交」路径
   set +e
-  timeout 30 $DESKTOP --socket "$tmp/d.sock" --dialog-demo --auto-quit-ms 3000 >"$tmp/gui-dialog.log" 2>&1
+  CHORUS_DESKTOP_DEBUG=1 timeout 30 $DESKTOP --socket "$tmp/d.sock" --dialog-demo --auto-quit-ms 3000 >"$tmp/gui-dialog.log" 2>&1
   dialog_status=$?
   set -e
   [ "$dialog_status" -eq 0 ] || { echo "新建会话对话框场景退出码异常: $dialog_status"; tail -8 "$tmp/gui-dialog.log"; exit 1; }
   grep -q "created session" "$tmp/gui-dialog.log" || { echo "对话框未创建会话"; tail -8 "$tmp/gui-dialog.log"; exit 1; }
   ./target/debug/chorus-cli --socket "$tmp/d.sock" list | grep -q "codex" \
     || { echo "对话框创建后未出现 codex 会话"; ./target/debug/chorus-cli --socket "$tmp/d.sock" list; exit 1; }
-  echo "dialog-ok: $(grep -o 'created session [a-z0-9]*' "$tmp/gui-dialog.log" | head -1)"
+  grep -qE "agents loaded n=[1-9]" "$tmp/gui-dialog.log" \
+    || { echo "对话框未从 daemon 加载 agent 列表"; tail -8 "$tmp/gui-dialog.log"; exit 1; }
+  echo "dialog-ok: $(grep -o 'created session [a-z0-9]*' "$tmp/gui-dialog.log" | head -1) · $(grep -o 'agents loaded n=[0-9]*' "$tmp/gui-dialog.log" | head -1)"
 
   # 2a4) 历史待审批：桌面后启动时，回放中的 ApprovalRequested 必须恢复到首屏
   approval_session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" list | head -1 | cut -f1)

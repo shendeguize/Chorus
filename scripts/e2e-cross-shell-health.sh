@@ -109,4 +109,12 @@ node scripts/cdp-drive.mjs script "http://${http}/static/index.html?ws=ws://${ws
   || { echo "WASM 健康一致性失败"; tail -8 "$tmp/wasm.err"; exit 1; }
 grep -o "CDP-PASS.*" "$tmp/wasm.out" | tail -1
 
-echo "e2e-cross-shell-health OK: 成果数=2 与审批提示在 CLI/桌面/TUI/Web/WASM 一致"
+# 6) agent 探测：CLI 能列出本机适配器（已安装/版本）
+./target/debug/chorus-cli --socket "$tmp/d.sock" agents >"$tmp/agents.txt"
+grep -qE "claude-code\t(installed|missing)" "$tmp/agents.txt" \
+  || { echo "agents 命令缺少 claude-code"; cat "$tmp/agents.txt"; exit 1; }
+grep -qE "codex\t(installed|missing)" "$tmp/agents.txt" \
+  || { echo "agents 命令缺少 codex"; cat "$tmp/agents.txt"; exit 1; }
+echo "agents-ok: $(tr '\n' ';' <"$tmp/agents.txt")"
+
+echo "e2e-cross-shell-health OK: 成果数=2、审批提示与 agent 探测在 CLI/桌面/TUI/Web/WASM 一致"

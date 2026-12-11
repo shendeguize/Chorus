@@ -175,6 +175,14 @@ fn render_tail(raw: &str) -> String {
     emulator.screen_text()
 }
 
+/// agent 适配器信息（来自 daemon `agents`）。
+#[derive(Clone, Debug, Default)]
+struct AgentInfo {
+    id: String,
+    installed: bool,
+    version: String,
+}
+
 /// 会话健康信息（成果数 / 待审批），来自 daemon `list health=1`。
 #[derive(Clone, Debug, Default)]
 struct SessionHealth {
@@ -192,6 +200,8 @@ struct Snapshot {
     daemon: Option<String>,
     /// 一次性提示（如「已恢复会话」），poll 时消费。
     notice: Option<String>,
+    /// agent 适配器列表（daemon 探测结果）。
+    agents: Vec<AgentInfo>,
 }
 
 /// 读取 daemon 版本/运行时长，用于头部状态显示。
@@ -235,6 +245,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         approval: None,
         daemon,
         notice: None,
+        agents: Vec::new(),
     })
 }
 fn export_markdown_for(
@@ -390,6 +401,7 @@ enum Request {
     ExportResults {
         path: PathBuf,
     },
+    LoadAgents,
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -421,6 +433,7 @@ fn spawn_worker(
             approval: None,
             daemon: None,
             notice: None,
+            agents: Vec::new(),
         };
 
         let publish = |snapshot: &Snapshot| {
@@ -450,6 +463,39 @@ fn spawn_worker(
                         client = None;
                         subscription = None;
                         continue;
+                    }
+                }
+                Ok(Request::LoadAgents) => {
+                    if let Some(active_client) = client.as_mut() {
+                        if let Ok(value) = active_client.call(serde_json::json!({"cmd":"agents"})) {
+                            last_snapshot.agents = value["agents"]
+                                .as_array()
+                                .map(|rows| {
+                                    rows.iter()
+                                        .map(|row| AgentInfo {
+                                            id: row["id"].as_str().unwrap_or("?").to_string(),
+                                            installed: row["installed"].as_bool().unwrap_or(false),
+                                            version: row["version"]
+                                                .as_str()
+                                                .unwrap_or("")
+                                                .to_string(),
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                eprintln!(
+                                    "desktop: agents loaded n={} installed={}",
+                                    last_snapshot.agents.len(),
+                                    last_snapshot
+                                        .agents
+                                        .iter()
+                                        .filter(|agent| agent.installed)
+                                        .count()
+                                );
+                            }
+                            publish(&last_snapshot);
+                        }
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
@@ -844,6 +890,7 @@ struct Desktop {
     /// 新建会话对话框是否打开。
     new_session_open: bool,
     /// 对话框：agent 候选与当前下标。
+    agents: Vec<AgentInfo>,
     new_session_agents: Vec<String>,
     new_session_agent: usize,
     /// 对话框：工作区路径输入。
@@ -978,6 +1025,16 @@ impl Desktop {
             self.active = snapshot.active;
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
+            self.agents = snapshot.agents.clone();
+            if self.new_session_open && !self.agents.is_empty() {
+                self.new_session_agents =
+                    self.agents.iter().map(|agent| agent.id.clone()).collect();
+                // shell 不是 agent CLI，但保留为排障/演示选项
+                self.new_session_agents.push("shell".into());
+                if self.new_session_agent >= self.new_session_agents.len() {
+                    self.new_session_agent = 0;
+                }
+            }
             if let Some(notice) = snapshot.notice.clone() {
                 if self.last_notice.as_deref() != Some(notice.as_str()) {
                     self.status = notice.clone();
@@ -1011,6 +1068,7 @@ impl Desktop {
     }
 
     fn open_new_session(&mut self) {
+        let _ = self.requests.send(Request::LoadAgents);
         self.new_session_open = true;
         self.new_session_focus = 0;
         self.status = "新建会话：↑↓ 选 agent · Tab 切到工作区 · Enter 创建 · Esc 取消".into();
@@ -2205,6 +2263,19 @@ impl gpui::Render for Desktop {
                                 .children(self.new_session_agents.iter().enumerate().map(
                                     |(index, agent)| {
                                         let active = index == self.new_session_agent;
+                                        let info = self
+                                            .agents
+                                            .iter()
+                                            .find(|info| &info.id == agent)
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        let label = if info.installed {
+                                            format!("{agent}  ·  {}", info.version)
+                                        } else if info.id.is_empty() {
+                                            agent.clone()
+                                        } else {
+                                            format!("{agent}  ·  未安装")
+                                        };
                                         div()
                                             .px_3()
                                             .py_2()
@@ -2220,7 +2291,11 @@ impl gpui::Render for Desktop {
                                             } else {
                                                 c(theme::MUTED)
                                             })
-                                            .child(format!("{}{}", if active { "▸ " } else { "  " }, agent))
+                                            .child(format!(
+                                                "{}{}",
+                                                if active { "▸ " } else { "  " },
+                                                label
+                                            ))
                                     },
                                 ))
                                 .child(
@@ -2379,6 +2454,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 approval: None,
                 daemon: None,
                 notice: None,
+                agents: Vec::new(),
             },
             format!("未连接 daemon（{err}）· 启动 daemon 后按 r 重试"),
         ),
@@ -2430,7 +2506,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         last_notice: None,
         empty_state_logged: false,
         new_session_open: options_dialog,
-        new_session_agents: vec!["claude".into(), "codex".into(), "shell".into()],
+        agents: Vec::new(),
+        new_session_agents: vec!["claude-code".into(), "codex".into(), "shell".into()],
         new_session_agent: 0,
         new_session_workspace: std::env::current_dir()
             .map(|dir| dir.display().to_string())

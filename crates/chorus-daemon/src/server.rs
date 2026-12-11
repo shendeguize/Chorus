@@ -1270,6 +1270,38 @@ pub(crate) fn execute(
                 Err(err) => Outcome::Reply(error_json(&err)),
             }
         }
+        "agents" => {
+            // 适配器探测带 60s 缓存，避免每次打开对话框都 spawn 子进程
+            static AGENTS_CACHE: std::sync::Mutex<Option<(std::time::Instant, Value)>> =
+                std::sync::Mutex::new(None);
+            let cached = AGENTS_CACHE.lock().ok().and_then(|slot| {
+                slot.as_ref().and_then(|(at, value)| {
+                    (at.elapsed() < std::time::Duration::from_secs(60)).then(|| value.clone())
+                })
+            });
+            let value = match cached {
+                Some(value) => value,
+                None => {
+                    use chorus_plugins_official::agents::{AgentAdapter, ClaudeCode, Codex};
+                    let mut list = Vec::new();
+                    for adapter in [&ClaudeCode as &dyn AgentAdapter, &Codex] {
+                        let detection = adapter.detect();
+                        list.push(json!({
+                            "id": adapter.id(),
+                            "program": adapter.program(),
+                            "installed": detection.installed,
+                            "version": detection.version,
+                        }));
+                    }
+                    let value = json!({"ok": true, "agents": list});
+                    if let Ok(mut slot) = AGENTS_CACHE.lock() {
+                        *slot = Some((std::time::Instant::now(), value.clone()));
+                    }
+                    value
+                }
+            };
+            Outcome::Reply(value)
+        }
         "info" => Outcome::Reply(json!({
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),

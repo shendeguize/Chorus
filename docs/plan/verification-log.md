@@ -2766,6 +2766,22 @@
 - 结论：门禁仍能抓真实退化，但不再被 10–100ms 区间的抖动误伤；
   连续两轮严格门禁稳定
 
+## V-2026-12-10-238 · daemon `agents` 探测 + 桌面对话框动态列表
+
+- 新增 daemon `agents` 命令：用 official 适配器实际探测本机 CLI（`--version`，5s 超时），
+  结果缓存 60s；返回 `{id, program, installed, version}`
+- CLI `agents` 输出表格；实测本机：
+  ```
+  claude-code  installed  2.1.318 (Claude Code)
+  codex        installed  codex-cli 0.166.0
+  ```
+- 桌面新建对话框改为从 daemon 拉取列表（保留 `shell` 排障项），显示版本或「未安装」
+- 验证：
+  - `e2e-desktop` dialog 阶段断言 `agents loaded n=2`
+  - `e2e-cross-shell-health` 断言 CLI `agents` 含 claude-code/codex
+  - 截图 `docs/assets/desktop-new-session.png` 更新
+- 结论：对话框里看到的是**本机真实可用**的 agent，而不是写死的名字
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
