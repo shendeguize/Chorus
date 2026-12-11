@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -78,6 +79,7 @@ pub fn merged_path() -> String {
     std::env::var("PATH").unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn find_in_dirs(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in dirs {
         let candidate = dir.join(program);
@@ -97,6 +99,7 @@ fn find_in_dirs(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 }
 
 /// nvm 下的 node bin 目录（取版本号最大的）。
+#[cfg(unix)]
 fn nvm_bin_dir() -> Option<PathBuf> {
     let home = std::env::var("HOME").ok()?;
     let versions = PathBuf::from(&home).join(".nvm/versions/node");
@@ -118,6 +121,7 @@ fn nvm_bin_dir() -> Option<PathBuf> {
 }
 
 /// 简易版本比较键：v24.22.0 → (24, 22, 0)。
+#[cfg(unix)]
 fn version_key(name: &str) -> (u32, u32, u32) {
     let mut parts = [0u32; 3];
     for (slot, part) in name.split('.').take(3).enumerate() {
@@ -127,6 +131,7 @@ fn version_key(name: &str) -> (u32, u32, u32) {
 }
 
 /// 扩展探测目录：常见包管理器 + nvm 最新 node bin。
+#[cfg(unix)]
 fn extra_search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
@@ -471,6 +476,7 @@ mod tests {
         assert!(detection.version.is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolves_nvm_program_beyond_current_path() {
         // 本机 nvm bin 里装了 claude；即使当前 PATH 不含它也应解析到
@@ -487,6 +493,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn version_key_orders_semver_like_names() {
         assert!(version_key("v24.22.0") > version_key("v20.10.1"));
