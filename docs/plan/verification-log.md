@@ -3218,6 +3218,13 @@
 - 结论：项目进入收敛守护状态；功能面、跨端一致性、真实 claude 链路、打包、文档门禁均已实测
   并通过，严格门禁连续多轮无失败。剩余外部输入为用户实机试用与真实 prompt 授权。
 
+## V-2026-12-10-277 · 桌面主界面截图更新
+
+- `docs/assets/desktop-shell.png` 更新为当前实机界面（对话流 + 成果卡片 + 侧栏健康徽章）
+- 像素核验：对话区底色/面板色正确，成果卡底色 411 采样
+- README 桌面壳小节加入该截图（此前只展示 Web 壳）
+- 结论：文档展示与当前 UI 一致，不再出现「截图落后于实现」
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -39,6 +39,8 @@ E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本
 
 ### 桌面壳（macOS）
 
+![Chorus 桌面壳](docs/assets/desktop-shell.png)
+
 ```bash
 ./scripts/build-macos-app.sh --install     # 生成并安装 ~/Applications/Chorus.app
 open ~/Applications/Chorus.app             # 双击同样可以
