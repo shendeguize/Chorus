@@ -2934,6 +2934,17 @@
 - 接入常规 E2E（83 组）
 - 结论：Web 端 daemon 重启对用户可见、可自愈
 
+## V-2026-12-10-251 · TUI agent 面板支持工作区输入
+
+- 面板新增工作区行（默认 `/tmp`）：`Tab` 在「列表 ↔ 工作区」间切换焦点，
+  聚焦时直接输入/退格编辑，`Enter` 按当前工作区创建会话
+- 与桌面/Web 的工作区能力对齐（此前 TUI 固定 /tmp）
+- 验证：
+  - 单测：面板测试扩展焦点切换、追加/退格、空值回退 /tmp
+  - `e2e-tui-export` 断言快照含 `工作区: /tmp`
+  - TUI 单测 30 通过、全量 142 通过
+- 结论：四端新建会话都可指定工作区（WASM 仍固定 /tmp，属最小壳限制）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

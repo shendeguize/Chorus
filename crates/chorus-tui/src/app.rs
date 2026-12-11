@@ -181,6 +181,10 @@ pub struct AgentPanel {
     pub rows: Vec<AgentRow>,
     /// 当前选中下标。
     pub selected: usize,
+    /// 工作区路径（可编辑）。
+    pub workspace: String,
+    /// 焦点：true=工作区输入，false=列表。
+    pub editing_workspace: bool,
 }
 
 /// 设备配对面板状态。
@@ -728,7 +732,12 @@ impl App {
                 version: "排障/演示".into(),
             });
         }
-        self.agent_panel = Some(AgentPanel { rows, selected: 0 });
+        self.agent_panel = Some(AgentPanel {
+            rows,
+            selected: 0,
+            workspace: "/tmp".into(),
+            editing_workspace: false,
+        });
     }
 
     /// 关闭 agent 面板。
@@ -750,6 +759,41 @@ impl App {
         } else {
             (next as usize) % panel.rows.len()
         };
+    }
+
+    /// 切换面板焦点（列表 ↔ 工作区输入）。
+    pub fn agent_toggle_focus(&mut self) {
+        if let Some(panel) = self.agent_panel.as_mut() {
+            panel.editing_workspace = !panel.editing_workspace;
+        }
+    }
+
+    /// 编辑工作区路径（追加字符）。
+    pub fn agent_workspace_push(&mut self, ch: char) {
+        if let Some(panel) = self.agent_panel.as_mut() {
+            panel.workspace.push(ch);
+        }
+    }
+
+    /// 删除工作区末尾字符。
+    pub fn agent_workspace_backspace(&mut self) {
+        if let Some(panel) = self.agent_panel.as_mut() {
+            panel.workspace.pop();
+        }
+    }
+
+    /// 当前工作区路径（空则回退 /tmp）。
+    pub fn agent_workspace(&self) -> String {
+        let value = self
+            .agent_panel
+            .as_ref()
+            .map(|panel| panel.workspace.trim().to_string())
+            .unwrap_or_default();
+        if value.is_empty() {
+            "/tmp".into()
+        } else {
+            value
+        }
     }
 
     /// 当前选中的 agent（未安装返回 None）。
@@ -1260,7 +1304,17 @@ impl App {
                 }
             }
             lines.push(Line::from(String::new()));
-            lines.push(Line::from("工作区固定 /tmp；Enter 用所选 agent 新建会话"));
+            let cursor = if panel.editing_workspace { "▌" } else { "" };
+            let workspace_line = format!("工作区: {}{cursor}", panel.workspace);
+            lines.push(if panel.editing_workspace {
+                Line::styled(
+                    workspace_line,
+                    Style::default().fg(Color::Black).bg(Color::White),
+                )
+            } else {
+                Line::from(workspace_line)
+            });
+            lines.push(Line::from("Tab 切换列表/工作区 · Enter 创建 · Esc 关闭"));
             Paragraph::new(Text::from(lines))
                 .block(Block::default().borders(Borders::ALL).title("新建会话"))
                 .wrap(Wrap { trim: false })

@@ -895,7 +895,8 @@ fn run_interactive(
                     }
                     KeyCode::Char('a') if app.agent_panel.is_some() => {
                         if let Some(agent) = app.selected_agent() {
-                            match client.create(&agent.program, &[], &agent.id, "/tmp") {
+                            let workspace = app.agent_workspace();
+                            match client.create(&agent.program, &[], &agent.id, &workspace) {
                                 Ok(id) => {
                                     app.close_agents();
                                     app.status = format!(
@@ -912,6 +913,23 @@ fn run_interactive(
                         } else {
                             app.status = "该 agent 未安装".into();
                         }
+                    }
+                    KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    KeyCode::Backspace
+                        if app
+                            .agent_panel
+                            .as_ref()
+                            .is_some_and(|panel| panel.editing_workspace) =>
+                    {
+                        app.agent_workspace_backspace()
+                    }
+                    KeyCode::Char(ch)
+                        if app
+                            .agent_panel
+                            .as_ref()
+                            .is_some_and(|panel| panel.editing_workspace) =>
+                    {
+                        app.agent_workspace_push(ch)
                     }
                     KeyCode::Up if app.agent_panel.is_some() => app.agent_move(-1),
                     KeyCode::Down if app.agent_panel.is_some() => app.agent_move(1),
