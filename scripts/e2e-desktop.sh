@@ -86,6 +86,18 @@ assert "cargo test --workspace" in text, text[:600]
 print("export-ok: 成果与命令清单完整")
 PY
 
+# 1b) HTML 导出：自包含 + 转义
+$DESKTOP --socket "$tmp/d.sock" --export-html "$tmp/report.html" >/dev/null
+grep -q "<!doctype html>" "$tmp/report.html" || { echo "桌面 HTML 导出缺 doctype"; exit 1; }
+grep -q "Chorus 会话成果" "$tmp/report.html" || { echo "桌面 HTML 导出缺标题"; exit 1; }
+grep -q "测试通过" "$tmp/report.html" || { echo "桌面 HTML 导出缺成果"; exit 1; }
+python3 - "$tmp/report.html" <<'PY'
+import sys
+html = open(sys.argv[1], encoding="utf-8").read()
+assert "<script>" not in html.split("<style>")[0], "头部不应出现原始 script 标签"
+print("html-export-ok: 自包含 HTML 导出正常")
+PY
+
 # 2) GUI：需要 macOS + Metal 工具链（否则 SKIP 这部分）
 if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
   # 2a) 自动退出冒烟：窗口创建 + 存活

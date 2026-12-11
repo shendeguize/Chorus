@@ -2991,6 +2991,20 @@
   - 实测：`HTML 已写入 /tmp/htmlx/out.html`
 - 结论：成果除了 Markdown，还能一键导出给人看的 HTML（可离线打开/分享）
 
+## V-2026-12-10-256 · HTML 导出铺到桌面与 Web
+
+- daemon `results` 支持 `html: true` 时返回 `html` 字段（按需生成，轮询不算）
+- Web：成果区新增「导出成果 HTML」按钮（请求 → Blob 下载）
+- 桌面：`H` 键导出 HTML（写 `CHORUS_EXPORT_DIR`），CLI 模式 `--export-html <path>`；
+  导出助手按扩展名选择 Markdown/HTML
+- 顺带修复：搜索高亮渲染路径未遵守「阅读位置/跟随尾部」，导致滚动位置被拉回底部
+  （长输出 + 搜索 + 上滚时必现；已按非搜索路径同样处理）
+- 验证：
+  - 桌面：`html-export-ok`（doctype/标题/成果/无原始脚本）
+  - Web：`window.resultsHtml` 含 doctype 与成果，且注入的 `<script>` 被转义
+  - `e2e-shell-results`、长输出上滚断言恢复通过
+- 结论：成果可导出为「给人看的 HTML」，桌面/CLI/Web 三处可达
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

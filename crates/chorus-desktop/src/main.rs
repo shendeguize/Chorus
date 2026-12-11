@@ -15,7 +15,7 @@ use std::time::Duration;
 use chorus_client::{DaemonClient, SessionRow};
 use chorus_core::report::{
     Block, SessionMeta, block_matches, collect_results, format_timestamp, parse_blocks,
-    results_markdown,
+    results_html, results_markdown,
 };
 use chorus_term::Emulator;
 use gpui::AppContext as _;
@@ -87,6 +87,7 @@ struct Options {
     dialog_demo: bool,
     approval_feedback_demo: bool,
     export_results: Option<PathBuf>,
+    export_html: Option<PathBuf>,
     demo: bool,
     demo_reconnect: bool,
     tail_bytes: usize,
@@ -105,6 +106,7 @@ fn parse_args() -> Options {
         dialog_demo: false,
         approval_feedback_demo: false,
         export_results: None,
+        export_html: None,
         demo: false,
         demo_reconnect: false,
         tail_bytes: DEFAULT_TAIL_BYTES,
@@ -125,6 +127,7 @@ fn parse_args() -> Options {
             "--dialog" => options.dialog = true,
             "--dialog-demo" => options.dialog_demo = true,
             "--approval-feedback-demo" => options.approval_feedback_demo = true,
+            "--export-html" => options.export_html = args.next().map(PathBuf::from),
             "--export-results" => {
                 options.export_results = Some(PathBuf::from(
                     args.next().expect("--export-results 需要路径"),
@@ -270,12 +273,16 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         agents: Vec::new(),
     })
 }
-fn export_markdown_for(
+fn export_report_for(
     client: &mut DaemonClient,
     row: &SessionRow,
     tail_bytes: usize,
     path: &std::path::Path,
 ) -> std::io::Result<()> {
+    let html = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"));
     let snapshot = client.snapshot(&row.id, tail_bytes)?;
     let tail = render_tail(snapshot["tail"].as_str().unwrap_or_default());
     let blocks = parse_blocks(&tail);
@@ -290,13 +297,36 @@ fn export_markdown_for(
         workspace: &row.workspace,
         state: &state,
     };
-    let markdown = results_markdown(&meta, &blocks, &human_timestamp());
+    let content = if html {
+        results_html(&meta, &blocks, &human_timestamp())
+    } else {
+        results_markdown(&meta, &blocks, &human_timestamp())
+    };
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
     }
-    std::fs::write(path, markdown)?;
+    std::fs::write(path, content)?;
+    Ok(())
+}
+
+/// 导出当前（或第一个运行中）会话的成果 HTML。
+fn export_html(options: &Options, path: &std::path::Path) -> std::io::Result<()> {
+    let mut client = connect(options)?;
+    let sessions = client.list()?;
+    let Some(row) = sessions
+        .iter()
+        .find(|row| row.exit_code.is_none() && !row.interrupted)
+        .or_else(|| sessions.first())
+    else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "没有可导出的会话",
+        ));
+    };
+    export_report_for(&mut client, row, options.tail_bytes, path)?;
+    println!("{}", path.display());
     Ok(())
 }
 
@@ -314,7 +344,7 @@ fn export_results(options: &Options, path: &std::path::Path) -> std::io::Result<
             "没有可导出的会话",
         ));
     };
-    export_markdown_for(&mut client, row, options.tail_bytes, path)?;
+    export_report_for(&mut client, row, options.tail_bytes, path)?;
     println!("{}", path.display());
     Ok(())
 }
@@ -550,12 +580,8 @@ fn spawn_worker(
                             .or_else(|| last_snapshot.sessions.first())
                             .cloned();
                         if let Some(row) = row {
-                            match export_markdown_for(
-                                active_client,
-                                &row,
-                                options.tail_bytes,
-                                &path,
-                            ) {
+                            match export_report_for(active_client, &row, options.tail_bytes, &path)
+                            {
                                 Ok(()) => eprintln!("desktop: exported {}", path.display()),
                                 Err(err) => eprintln!("desktop worker export failed: {err}"),
                             }
@@ -1203,6 +1229,28 @@ impl Desktop {
         self.status = format!("已导出成果到 {}", path.display());
     }
 
+    fn export_html(&mut self) {
+        let Some(row) = self.sessions.get(self.selected) else {
+            self.status = "没有可导出的会话".into();
+            return;
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let dir = std::env::var("CHORUS_EXPORT_DIR")
+            .map(PathBuf::from)
+            .or_else(|_| {
+                std::env::var("HOME").map(|home| PathBuf::from(home).join(".chorus-exports"))
+            })
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let path = dir.join(format!("chorus-{}-{stamp}.html", short_id(&row.id)));
+        let _ = self
+            .requests
+            .send(Request::ExportResults { path: path.clone() });
+        self.status = format!("已导出 HTML 到 {}", path.display());
+    }
+
     fn resolve_approval(&mut self, approved: bool) {
         let target = self
             .approval
@@ -1385,6 +1433,7 @@ impl Desktop {
             "enter" if event.keystroke.modifiers.shift => self.input.push('\n'),
             "r" => self.refresh(),
             "e" => self.export(),
+            "H" => self.export_html(),
             "g" => self
                 .scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
@@ -2532,6 +2581,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         dialog_demo: false,
         approval_feedback_demo: false,
         export_results: None,
+        export_html: None,
         demo: false,
         demo_reconnect: false,
         tail_bytes: options.tail_bytes,
@@ -2865,7 +2915,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
 
 fn main() {
     let options = parse_args();
-    let result = if let Some(path) = options.export_results.clone() {
+    let result = if let Some(path) = options.export_html.clone() {
+        export_html(&options, &path)
+    } else if let Some(path) = options.export_results.clone() {
         export_results(&options, &path)
     } else if options.probe {
         probe(&options)

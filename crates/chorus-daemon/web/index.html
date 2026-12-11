@@ -85,7 +85,10 @@
   <div id="config-detail" style="display:none;font-size:11px;color:#666"></div>
   <h4 style="margin:14px 0 6px">成果</h4>
   <div id="results-list" style="font-size:12px;color:#444">（暂无成果）</div>
-  <div class="row"><button id="results-export" style="font-size:11px">导出成果 Markdown</button></div>
+  <div class="row">
+    <button id="results-export" style="font-size:11px">导出成果 Markdown</button>
+    <button id="results-export-html" style="font-size:11px">导出成果 HTML</button>
+  </div>
   <h4 style="margin:14px 0 6px">运行时自检</h4>
   <div class="row">
     <button id="doctor-refresh">运行 doctor</button>
@@ -196,7 +199,13 @@ function renderOutput() {
   box.textContent = "";
   box.appendChild(fragment);
   if (hits) hits.textContent = count + " 处命中";
-  if (firstMark) box.scrollTop = Math.max(0, firstMark.offsetTop - 40);
+  const id = session || "";
+  const following = followTail[id] !== false;
+  if (following) {
+    if (firstMark) box.scrollTop = Math.max(0, firstMark.offsetTop - 40);
+  } else {
+    box.scrollTop = outputScroll[id] || 0;
+  }
 }
 document.getElementById("output-search").addEventListener("input", () => render());
 document.getElementById("output").addEventListener("scroll", (event) => {
@@ -785,6 +794,13 @@ window.lastResultsRefreshMs = 0;
 window.__resultsHandler = (msg) => {
   window.resultsData = msg.results;
   window.resultsMarkdown = msg.markdown || "";
+  if (msg.html) {
+    window.resultsHtml = msg.html;
+    if (window.pendingHtmlDownload) {
+      window.pendingHtmlDownload = false;
+      downloadText(window.resultsHtml, "text/html;charset=utf-8", "chorus-results-" + (session || "session") + ".html");
+    }
+  }
   window.resultsCommandCount = msg.command_count || 0;
   window.renderResults();
 };
@@ -816,6 +832,21 @@ window.refreshResults = (force) => {
   window.lastResultsRefreshMs = now;
   send({cmd: "results", session});
   return true;
+};
+window.downloadText = (text, mime, filename) => {
+  const blob = new Blob([text], { type: mime });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+};
+document.getElementById("results-export-html").onclick = () => {
+  if (!session) return;
+  window.pendingHtmlDownload = true;
+  send({cmd: "results", session, html: true});
 };
 document.getElementById("results-export").onclick = () => {
   const markdown = window.resultsMarkdown || "";

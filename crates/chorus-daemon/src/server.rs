@@ -1254,18 +1254,30 @@ pub(crate) fn execute(
                         workspace: &snap.workspace,
                         state: &state,
                     };
-                    let markdown = chorus_core::report::results_markdown(
-                        &meta,
-                        &blocks,
-                        &chorus_core::report::format_timestamp(server_now_ms() / 1000),
-                    );
-                    Outcome::Reply(json!({
+                    let generated_at =
+                        chorus_core::report::format_timestamp(server_now_ms() / 1000);
+                    let markdown =
+                        chorus_core::report::results_markdown(&meta, &blocks, &generated_at);
+                    // 只有显式请求时才生成 HTML（页面按钮导出用），避免轮询时白算
+                    let want_html = request
+                        .get("html")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let mut reply = json!({
                         "ok": true,
                         "session": snap.id,
                         "results": results,
                         "command_count": command_count,
                         "markdown": markdown,
-                    }))
+                    });
+                    if want_html {
+                        reply["html"] = json!(chorus_core::report::results_html(
+                            &meta,
+                            &blocks,
+                            &generated_at
+                        ));
+                    }
+                    Outcome::Reply(reply)
                 }
                 Err(err) => Outcome::Reply(error_json(&err)),
             }

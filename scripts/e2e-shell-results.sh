@@ -37,6 +37,11 @@ web_script="(async () => {
   await sleep(400);
   const sessionsText = document.getElementById('sessions')?.textContent || '';
   if (!sessionsText.includes('✓')) return 'FAIL session-badge:' + sessionsText.slice(0, 80);
+  // HTML 导出（Web 按钮）：请求带 html 后应得到自包含文档
+  document.getElementById('results-export-html').click();
+  for (let i = 0; i < 40 && !(window.resultsHtml || '').includes('<!doctype html>'); i++) await sleep(200);
+  if (!(window.resultsHtml || '').includes('<!doctype html>')) return 'FAIL html-export';
+  if (!(window.resultsHtml || '').includes('测试通过')) return 'FAIL html-content';
   const marks = document.querySelectorAll('#output mark').length;
   const hits = document.getElementById('output-hits')?.textContent || '';
   if (marks < 1 || !hits.includes('处命中')) return 'FAIL search marks=' + marks + ' hits=' + hits;
