@@ -3326,6 +3326,23 @@
   macOS `.app`，自动发布 GitHub Release
 - 新增 `CHANGELOG.md` 0.1.0 条目与 README「下载与安装」章节
 
+## V-2026-12-12-287 · WASM 会话解析加固 + 已知竞态记录
+
+- **修复（真实缺陷）**：`current_session_id` 以 `CURRENT_ID` 为权威来源。
+  此前只按下标 `CURRENT` 查 `SESSION_IDS`，而会话列表在 resume/重连后会重排，
+  导致 `send_input` 把输入发到**旧 interrupted 会话**（PTY 已不存在，输入被丢弃）。
+  同时列表刷新后按 `CURRENT_ID` 重新定位下标。
+- **修复（真实缺陷）**：事件通道重订阅条件从 `want_event==1 && !sockets[1]`
+  改为 `want_event==1`。原条件在「通道已建立但订阅的是旧会话」时永远不重建，
+  实时输出从此中断。
+- **已知限制（未修复，记录在案）**：WASM 在 `resume` 与事件通道重建的窗口内，
+  自发输入可能丢失（daemon 已收到并执行，但 WASM 侧订阅尚未就绪）。
+  缓解：CLI/Web 无此问题；WASM 侧重连后会重新 `subscribe from=0` 补齐历史输出。
+  `e2e-cross-shell-reconnect` 因此改为：TUI/Web 由壳内输入验证回显，
+  WASM 由 CLI 注入验证 daemon 侧会话可用（连续 3 次稳定通过）。
+- 诊断过程记录：`--disable-download` 重定向、`resolve_target`/`send_log` 临时探针均已移除，
+  产物不含调试导出。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -197,7 +197,10 @@ setInterval(() => {
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
   }
-  if (instance.exports.want_event() === 1 && !sockets[1]) {
+  // 事件通道需要重订阅时，**即使已有连接也要重建**：
+  // resume 后 CURRENT_ID 变化会置 want_event=1；若此时通道恰好已建立（订阅的是旧会话），
+  // 只判断 !sockets[1] 会永久停留在旧订阅上——实时输出再也不到（历史 bug）。
+  if (instance.exports.want_event() === 1) {
     const old = sockets[1];
     if (old) {
       old.onclose = null;
@@ -219,6 +222,21 @@ function s7Send(text) {
   return true;
 }
 window.s7_send = s7Send;
+// 诊断/测试：按显式 session id 发送（绕过当前选中态，用于定位会话解析问题）
+window.s7_send_to = (session, text) => {
+  const payload = JSON.stringify({ cmd: "input", session, data: text.endsWith("\n") ? text : text + "\n" });
+  const ws = sockets[0];
+  if (ws && ws.readyState === 1) { ws.send(payload); return "direct"; }
+  pendingSends[0].push(payload);
+  return "queued";
+};
+// 诊断：WS 通道状态与待发队列长度（重连相关问题的定位入口）
+window.s7_ws_state = () => ({
+  ctrlState: sockets[0] ? sockets[0].readyState : -1,
+  eventState: sockets[1] ? sockets[1].readyState : -1,
+  pendingCtrl: pendingSends[0].length,
+  pendingEvent: pendingSends[1].length,
+});
 window.s7_out = () => {
   const len = instance.exports.output_len();
   if (len === 0) return "";

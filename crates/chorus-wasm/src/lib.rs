@@ -1282,6 +1282,13 @@ mod wasm_impl {
                     .join("\n");
                 unsafe {
                     SESSION_COUNT = ids.len();
+                    // 列表可能重排：优先用 CURRENT_ID 重新定位，避免下标与 id 失配
+                    // （失配会把输入发到旧的 interrupted 会话，PTY 已不在）
+                    if !CURRENT_ID.is_empty() {
+                        if let Some(position) = ids.iter().position(|id| *id == CURRENT_ID) {
+                            CURRENT = position;
+                        }
+                    }
                     SESSION_IDS = ids;
                     SESSIONS_TEXT = rows_text;
                 }
@@ -1402,12 +1409,17 @@ mod wasm_impl {
     }
 
     fn current_session_id() -> Option<String> {
-        let index = unsafe { CURRENT };
         let ids = unsafe { SESSION_IDS.clone() };
+        let current_id = unsafe { CURRENT_ID.clone() };
+        // CURRENT_ID 是权威来源（显式选择过的会话）；只要它还在列表里就用它，
+        // 避免列表重排后下标漂移把输入发到别的会话。
+        if !current_id.is_empty() && ids.iter().any(|id| *id == current_id) {
+            return Some(current_id);
+        }
+        let index = unsafe { CURRENT };
         if let Some(id) = ids.get(index) {
             return Some(id.clone());
         }
-        let current_id = unsafe { CURRENT_ID.clone() };
         if !current_id.is_empty() {
             return Some(current_id);
         }
