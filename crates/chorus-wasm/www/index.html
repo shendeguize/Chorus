@@ -197,10 +197,9 @@ setInterval(() => {
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
   }
-  // 事件通道需要重订阅时，**即使已有连接也要重建**：
-  // resume 后 CURRENT_ID 变化会置 want_event=1；若此时通道恰好已建立（订阅的是旧会话），
-  // 只判断 !sockets[1] 会永久停留在旧订阅上——实时输出再也不到（历史 bug）。
-  if (instance.exports.want_event() === 1) {
+  // want_event 由 wasm 在需要（重）订阅时置 1，on_ws_open 会清零；
+  // 因此这里只在「确实没有事件通道」时重建，避免 100ms 循环反复重订阅掐断实时输出。
+  if (instance.exports.want_event() === 1 && !sockets[1]) {
     const old = sockets[1];
     if (old) {
       old.onclose = null;
@@ -570,8 +569,17 @@ let auditRequested = false;
 let auditRefreshDue = 0;
 let policyRefreshDue = 0;
 window.s7_select_last = () => {
-  const count = instance.exports.session_count();
-  return count > 0 ? window.s7_select(count - 1) : false;
+  // 以会话列表文本为准（wasm 内部 session_count 与最新列表可能短暂不同步）
+  const rows = (window.s7_sessions_text ? window.s7_sessions_text() : "").split("\n").filter(Boolean);
+  if (!rows.length) return false;
+  return window.s7_select(rows.length - 1);
+};
+// 按会话 id 选中（resume/新建后列表顺序可能与预期不同，用 id 最稳）
+window.s7_select_by_id = (id) => {
+  const text = window.s7_sessions_text ? window.s7_sessions_text() : "";
+  const index = text.split("\n").filter(Boolean).findIndex((line) => line.split("|")[0] === id);
+  if (index < 0) return false;
+  return window.s7_select(index);
 };
 window.s7_drop = () => {
   for (const channel of [0, 1]) {

@@ -114,7 +114,13 @@ script='(async () => {
   function instanceCount() {
     return window.s7_session_count ? window.s7_session_count() : 0;
   }
-  if (!window.s7_select_last()) return "FAIL select-last";
+  // 按最新会话的 id 选中（列表顺序在 create 后可能短暂不同步）
+  const newestId = (window.s7_sessions_text ? window.s7_sessions_text() : "")
+    .split("\n").filter(Boolean).pop()?.split("|")[0];
+  const selected = newestId
+    ? window.s7_select_by_id(newestId)
+    : window.s7_select_last();
+  if (!selected) return "FAIL select-last newest=" + newestId;
   if (!(await waitRaw("hello from wasm-shell"))) return "FAIL no-new-session; raw=" + JSON.stringify(raw().slice(-200));
   evidence.push("step-create");
   window.s7_send("shell-input");
