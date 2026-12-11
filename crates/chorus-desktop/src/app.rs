@@ -1066,6 +1066,8 @@ struct Desktop {
     palette_selected: usize,
     /// 上滚阅读时来了新内容 → 显示「↓ 新内容」浮标。
     new_content: bool,
+    /// 轮询循环是否已启动（render 每帧都会执行，避免重复 spawn 出多条循环）。
+    poll_spawned: bool,
     status: String,
 }
 
@@ -1183,6 +1185,14 @@ fn workspace_name(path: &str) -> String {
 
 impl Desktop {
     fn poll(&mut self) {
+        // 调试：确认只有一条轮询循环（多循环会把计数推高数倍）
+        static POLL_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+            let n = POLL_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if n % 20 == 0 {
+                eprintln!("desktop: poll_count={n}");
+            }
+        }
         let fresh = self
             .shared
             .lock()
@@ -1766,23 +1776,34 @@ impl gpui::Render for Desktop {
             });
         }
 
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                let alive = this
-                    .update(cx, |state, cx| {
-                        state.poll();
-                        cx.notify();
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
+        // 轮询循环只启动一次：render 每帧都会跑，重复 spawn 会叠加多条循环（CPU 空转 + 抢占）。
+        // 间隔自适应：等待 agent 输出时 40ms（更跟手），空闲时 200ms（更省电）。
+        if !self.poll_spawned {
+            self.poll_spawned = true;
+            cx.spawn(async move |this, cx| {
+                loop {
+                    let busy = this
+                        .update(cx, |state, _cx| state.awaiting_since.is_some())
+                        .unwrap_or(false);
+                    let interval = if busy {
+                        Duration::from_millis(40)
+                    } else {
+                        Duration::from_millis(200)
+                    };
+                    cx.background_executor().timer(interval).await;
+                    let alive = this
+                        .update(cx, |state, cx| {
+                            state.poll();
+                            cx.notify();
+                        })
+                        .is_ok();
+                    if !alive {
+                        break;
+                    }
                 }
-            }
-        })
-        .detach();
+            })
+            .detach();
+        }
 
         // 会话栏：对话对象优先（agent 名 + 工作区 + 状态点）
         let sessions = self
@@ -3195,6 +3216,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         palette_query: String::new(),
         palette_selected: 0,
         new_content: false,
+        poll_spawned: false,
         status: initial_status,
     };
     let started = std::time::Instant::now();
@@ -3221,29 +3243,15 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         .expect("open_window")
         .update(cx, |_, window, _| window.set_rem_size(gpui::px(saved_rem)))
         .ok();
-        // 单一轮询循环：读取后台线程发布的快照并重绘（150ms 足够顺滑，避免空转）
+        // 轮询与重绘由 Render 内的一次性循环负责；这里只保留窗口尺寸定时保存。
         let weak = desktop_entity.downgrade();
-        let mut last_saved = std::time::Instant::now();
         cx.spawn(async move |cx: &mut gpui::AsyncApp| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                let alive = weak
-                    .update(cx, |state, cx| {
-                        state.poll();
-                        cx.notify();
-                    })
-                    .is_ok();
-                if !alive {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                if weak.update(cx, |_state, _cx| {}).is_err() {
                     break;
                 }
-                // 每 ~2s 记录一次窗口尺寸，退出后下次启动恢复
-                let now = std::time::Instant::now();
-                if now.duration_since(last_saved) >= Duration::from_secs(2) {
-                    last_saved = now;
-                    save_window_size(cx, &weak);
-                }
+                save_window_size(cx, &weak);
             }
         })
         .detach();
