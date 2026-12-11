@@ -177,7 +177,14 @@ fn parse_args() -> Options {
 fn connect(options: &Options) -> std::io::Result<DaemonClient> {
     let mut client = match &options.tcp {
         Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+        #[cfg(unix)]
         None => DaemonClient::connect_unix(&options.socket)?,
+        #[cfg(not(unix))]
+        None => {
+            return Err(std::io::Error::other(
+                "Windows 请使用 --tcp <addr> --token <t> 连接 daemon",
+            ));
+        }
     };
     if let Some(token) = &options.token {
         client.authenticate(token)?;
@@ -3033,18 +3040,17 @@ fn save_window_size(cx: &mut gpui::AsyncApp, weak: &gpui::WeakEntity<Desktop>) {
 
 /// 尝试自动拉起 daemon（GUI 双击场景）。
 /// 返回 Some(说明) 表示我们启动了它；连接失败/已在跑返回 None。
+#[cfg(unix)]
 fn socket_alive(socket: &std::path::Path) -> bool {
-    #[cfg(unix)]
-    {
-        std::os::unix::net::UnixStream::connect(socket).is_ok()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = socket;
-        false
-    }
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
 }
 
+#[cfg(not(unix))]
+fn autospawn_daemon(_options: &Options) -> Option<String> {
+    None
+}
+
+#[cfg(unix)]
 fn autospawn_daemon(options: &Options) -> Option<String> {
     // 只在 Unix socket 且显式要求自动拉起（默认开，可用环境变量关）时执行
     if options.tcp.is_some() {
@@ -3084,11 +3090,7 @@ fn autospawn_daemon(options: &Options) -> Option<String> {
     // data 目录先建好
     let _ = std::fs::create_dir_all(&data_dir);
     // 用登录 shell 启动，继承 nvm 等 PATH；detached 不带控制终端
-    #[cfg(not(unix))]
-    return None;
-    #[cfg(unix)]
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    #[cfg(unix)]
     let status = std::process::Command::new(&shell)
         .arg("-l")
         .arg("-c")
