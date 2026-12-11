@@ -2969,6 +2969,16 @@
 - 验证：wasm 三组 E2E 全过（成果面板/导出、审批双路径、跨壳一致性），`check-docs` 通过
 - 结论：不牺牲功能回收了部分余量；WASM 仍属「高水位」，新增能力优先走 Web 壳
 
+## V-2026-12-10-254 · 回归体检（WASM 体积优化与四端工作区后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=142 e2e=78 用时=420.2s
+  round 2: PASS tests=142 e2e=78 用时=422.8s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：WASM 构建配置调整、四端工作区能力上线后，严格门禁连续两轮稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
