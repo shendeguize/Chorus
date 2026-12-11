@@ -12,20 +12,25 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
-> 状态：v0（M1 收尾 / M2 进行中）。已落地：事件日志（批量落盘 + 崩溃恢复 + 压缩/LogTruncated）、会话管理、
-> daemon 控制面（Unix + TCP + WS，强制配对鉴权 + 设备吊销）、客户端、TUI、CLI、Web 壳、WASM 客户端、
-> 插件宿主（capability manifest + WASM 沙箱 + 签名/多信任根 + 审计轮转）、凭据保险库（X25519+AEAD，
-> Ed25519 签名、seq 防重放、LWW 合并、主密钥轮换与 epoch 广播）。
+> 状态：v0（M1 收尾 / M2 进行中）。四个壳（桌面 / TUI / Web / WASM）已对齐同一套能力，
+> 并且都在常规 CI 里做端到端验证：
 >
-> 三个薄壳（TUI / Web / WASM）已对齐同一套能力：会话、配对、凭据、插件、同步状态。
-> 真实 `claude` CLI 已验证到「信任提示 → 按键 → 进入 REPL」的交互闭环（不发模型 prompt）。
-> S1（GPUI）已解锁：Xcode 27 + Metal Toolchain 下窗口可创建（`--gpui` 冒烟，非默认 CI）。
+> - **会话**：实时输出、断线重连、daemon 重启自动续接、历史待审批回放
+> - **新建会话**：四端均可选择本机探测到的 agent（claude / codex）与工作区
+> - **搜索**：桌面 `/` 过滤 + 命中高亮 + `n/N` 跳转；TUI `Ctrl+F` + 高亮 + `n/N`；Web/WASM 输出搜索
+> - **成果**：成果面板（四端）+ Markdown/HTML 导出 + **只读分享链接**（24h、免鉴权打开）
+> - **健康与审批**：会话行显示成果数/待审批；审批卡片带触发上下文，结论有绿/红反馈条
+> - **体验**：桌面命令面板（`Cmd+K`）、UI 字号缩放（`Cmd +/-`）、窗口尺寸记忆、空态引导
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**144 个测试**、**84 组 E2E**（含 4 组真实 claude）、**6 个 spike**，本地跑
-> `scripts/ci.sh --cross --spikes --e2e --real-agent`。Web 壳：`chorus-daemon --http 127.0.0.1:8080
-> --ws 127.0.0.1:8081 --token <t>` 后打开 `http://127.0.0.1:8080/`（支持 `?token=<t>&demo=1`）。
+> 验证规模：**144 个测试**、**84 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
+> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
+>
+> **已知限制**：Windows 仅 CI 编译验证（未真机跑）；Kotlin/Android 绑定未构建（缺 JDK）；
+> WASM 体积接近门禁（249KB/260KB），新能力优先走 Web 壳；真实 agent 的「完整 prompt 流程」
+> 尚未在本仓库自动验证（需消耗用户额度，等授权）。
 
 ![Chorus Web 壳](docs/assets/web-shell.png)
 
@@ -39,6 +44,32 @@ open ~/Applications/Chorus.app             # 双击同样可以
 ```
 
 没有 daemon 时窗口也会打开并提示「未连接 daemon」，启动 daemon 后按 `r` 重试即可。
+
+常用按键：
+
+| 按键 | 作用 |
+| --- | --- |
+| `N` | 新建会话（对话框：↑↓ 选 agent，Tab 切工作区） |
+| `Cmd+K` | 命令面板（新建 / 刷新 / 导出 / 分享 / 搜索 / 退出） |
+| `/` · `n`/`N` | 搜索对话 · 在命中之间跳转 |
+| `e` / `H` | 导出成果 Markdown / HTML |
+| `y` / `n` | 批准 / 拒绝待审批 |
+| `Cmd +/-` / `Cmd+0` | 调整 / 复位 UI 字号 |
+
+TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、`R` 成果面板。
+
+## 常用 CLI
+
+```bash
+chorus-cli --socket /tmp/chorus.sock list                 # 会话列表
+chorus-cli --socket /tmp/chorus.sock agents               # 探测本机 agent（installed/version）
+chorus-cli --socket /tmp/chorus.sock create --program claude --agent claude-code --workspace /tmp
+chorus-cli --socket /tmp/chorus.sock events <id> --json   # 事件负载（JSONL）
+chorus-cli --socket /tmp/chorus.sock export-results --to report.md
+chorus-cli --socket /tmp/chorus.sock export-html --to report.html
+chorus-cli --socket /tmp/chorus.sock share <id> --ttl 86400   # 输出只读分享链接
+chorus-cli --socket /tmp/chorus.sock doctor / diagnostics --to diag.json / config / storage
+```
 
 ## 运维快速上手
 

@@ -3084,6 +3084,16 @@
   ```
 - 结论：Web/桌面分享入口、e2e 清理逻辑调整后，严格门禁连续两轮稳定
 
+## V-2026-12-10-265 · 文档收尾：README 现状 + 验证日志索引
+
+- README 重写状态段：四端现状、能力清单、验证规模、**已知限制**（Windows 未真机 / Kotlin 未构建 /
+  WASM 体积水位 / 真实 prompt 待授权）
+- README 增补：桌面常用按键表、TUI 对应按键、常用 CLI（agents/events --json/导出/分享）
+- 新增 `docs/plan/verification-log-index.md`：264 条验证记录按 7 个主题分组索引
+  （协议/核心 38 · Daemon/安全/同步 65 · 桌面 22 · TUI 28 · Web/WASM 38 · CLI/运维/测试 37 · 其它 36）
+- `check-docs` 通过（测试数/ E2E 组数 / ADR / wasm 体积事实一致）
+- 结论：新人或后续会话可从 README + 索引在几分钟内掌握项目现状与证据位置
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
