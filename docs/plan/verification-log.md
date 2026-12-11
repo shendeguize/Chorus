@@ -3109,6 +3109,16 @@
   ```
 - 结论：分享链接可审计、可即时止损；无需等 TTL 到期
 
+## V-2026-12-10-267 · 回归体检（分享管理后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=435.6s
+  round 2: PASS tests=144 e2e=79 用时=436.0s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：分享存储结构（会话来源/列表/撤销）与 CLI 命令调整后，严格门禁连续两轮稳定
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
