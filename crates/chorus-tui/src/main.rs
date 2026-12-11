@@ -418,6 +418,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         (None, Some(path)) => path.display().to_string(),
         (None, None) => return Err(std::io::Error::other("需要 --socket 或 --tcp")),
     };
+    #[allow(unused_variables)]
     let connect = |tcp: &Option<String>, socket: &Option<PathBuf>, token: &Option<String>| {
         let mut client = match tcp {
             Some(addr) => DaemonClient::connect_tcp(addr.clone())?,

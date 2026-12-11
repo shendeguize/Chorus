@@ -288,7 +288,9 @@ fn exit_compaction_keeps_all_events_after_stabilization() {
         }
     }
     let (last_seq, kept) = stable.expect("等待日志稳定后 last_seq 应与日志最大序号一致（无丢失）");
-    assert!(last_seq > 10_000, "高吞吐会话事件数异常: {last_seq}");
+    // 事件数依赖 PTY 分块大小（macOS 约 4KB/块，Linux 可达 64KB/块），
+    // 只要求「足够多且已触发压缩」；压缩确实发生由上面的 snapshot.truncated 保证。
+    assert!(last_seq > 1_000, "高吞吐会话事件数异常: {last_seq}");
     assert!(kept < last_seq as usize, "压缩后应只保留部分事件");
     std::fs::remove_dir_all(dir).ok();
 }
