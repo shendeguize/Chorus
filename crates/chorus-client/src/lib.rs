@@ -604,6 +604,13 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing session"))
     }
 
+    /// 列出 agent 适配器探测结果。
+    pub fn agents(&mut self) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"agents"}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["agents"].as_array().cloned().unwrap_or_default())
+    }
+
     /// 列出会话（含健康信息：成果数、待审批）。
     pub fn list_health(&mut self) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"list","health":true}))?;

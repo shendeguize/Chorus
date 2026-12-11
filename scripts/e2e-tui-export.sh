@@ -71,4 +71,10 @@ echo "$search_plain" | grep -qE "命中[0-9]+/[0-9]+" || { echo "n/N 跳转状�
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 >"$tmp/health.txt" 2>&1 || true
 tr -d ' ' <"$tmp/health.txt" | grep -qE "✓[0-9]+" || { echo "TUI 会话健康徽章缺失"; head -6 "$tmp/health.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 均验证通过"
+# 6) agent 选择面板（--agents）：列表来自 daemon 探测
+./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --agents >"$tmp/agents.txt" 2>&1 || true
+tr -d ' ' <"$tmp/agents.txt" | grep -q "新建会话" || { echo "TUI agent 面板未渲染"; head -8 "$tmp/agents.txt"; exit 1; }
+tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-code" || { echo "TUI agent 面板缺少 claude-code"; head -8 "$tmp/agents.txt"; exit 1; }
+tr -d ' ' <"$tmp/agents.txt" | grep -q "codex" || { echo "TUI agent 面板缺少 codex"; head -8 "$tmp/agents.txt"; exit 1; }
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / agent 面板 均验证通过"

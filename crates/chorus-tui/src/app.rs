@@ -161,6 +161,28 @@ pub struct ResultsPanel {
     pub selected: usize,
 }
 
+/// agent 选择面板一行。
+#[derive(Debug, Clone, Default)]
+pub struct AgentRow {
+    /// 适配器 id（写入会话的 agent 字段）。
+    pub id: String,
+    /// 实际启动的可执行文件。
+    pub program: String,
+    /// 是否已安装。
+    pub installed: bool,
+    /// 版本串。
+    pub version: String,
+}
+
+/// agent 选择面板。
+#[derive(Debug, Clone, Default)]
+pub struct AgentPanel {
+    /// 候选行（最后一行固定为 shell）。
+    pub rows: Vec<AgentRow>,
+    /// 当前选中下标。
+    pub selected: usize,
+}
+
 /// 设备配对面板状态。
 #[derive(Debug, Clone, Default)]
 pub struct PairingPanel {
@@ -228,6 +250,8 @@ pub struct App {
     pub audit_panel: Option<AuditPanel>,
     /// 成果面板（`R` 打开）。
     pub results_panel: Option<ResultsPanel>,
+    /// agent 选择面板（`a` 打开）。
+    pub agent_panel: Option<AgentPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
 }
@@ -263,6 +287,7 @@ impl App {
             policy_panel: None,
             audit_panel: None,
             results_panel: None,
+            agent_panel: None,
             running: true,
         }
     }
@@ -691,6 +716,50 @@ impl App {
     pub fn open_results(&mut self, items: Vec<(bool, String)>) {
         self.results_panel = Some(ResultsPanel { selected: 0, items });
         self.status = "成果面板（↑/↓ 选择 · E 导出 · Esc 关闭）".into();
+    }
+
+    /// 打开 agent 选择面板。
+    pub fn open_agents(&mut self, mut rows: Vec<AgentRow>) {
+        if !rows.iter().any(|row| row.id == "shell") {
+            rows.push(AgentRow {
+                id: "shell".into(),
+                program: "sh".into(),
+                installed: true,
+                version: "排障/演示".into(),
+            });
+        }
+        self.agent_panel = Some(AgentPanel { rows, selected: 0 });
+    }
+
+    /// 关闭 agent 面板。
+    pub fn close_agents(&mut self) {
+        self.agent_panel = None;
+    }
+
+    /// 面板内移动选中项（回环）。
+    pub fn agent_move(&mut self, delta: isize) {
+        let Some(panel) = self.agent_panel.as_mut() else {
+            return;
+        };
+        if panel.rows.is_empty() {
+            return;
+        }
+        let next = panel.selected as isize + delta;
+        panel.selected = if next < 0 {
+            panel.rows.len() - 1
+        } else {
+            (next as usize) % panel.rows.len()
+        };
+    }
+
+    /// 当前选中的 agent（未安装返回 None）。
+    pub fn selected_agent(&self) -> Option<AgentRow> {
+        let panel = self.agent_panel.as_ref()?;
+        panel
+            .rows
+            .get(panel.selected)
+            .filter(|row| row.installed)
+            .cloned()
     }
 
     /// 关闭成果面板。
@@ -1160,7 +1229,42 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.results_panel {
+        let output_body = if let Some(panel) = &self.agent_panel {
+            let mut lines = vec![Line::from(
+                "选择 agent（↑/↓ 移动 · Enter 创建 · Esc 关闭）：",
+            )];
+            for (index, row) in panel.rows.iter().enumerate() {
+                let marker = if index == panel.selected { "▶" } else { " " };
+                let state = if row.installed {
+                    if row.version.is_empty() {
+                        "已安装".to_string()
+                    } else {
+                        row.version.clone()
+                    }
+                } else {
+                    "未安装".to_string()
+                };
+                let text = format!("{marker} {} · {state}", row.id);
+                if index == panel.selected {
+                    lines.push(Line::styled(
+                        text,
+                        Style::default()
+                            .fg(Color::Black)
+                            .bg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                } else if row.installed {
+                    lines.push(Line::from(text));
+                } else {
+                    lines.push(Line::styled(text, Style::default().fg(Color::DarkGray)));
+                }
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from("工作区固定 /tmp；Enter 用所选 agent 新建会话"));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("新建会话"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.results_panel {
             let mut lines = vec![Line::from(format!(
                 "本次会话成果（{}）：",
                 panel.items.len()
@@ -1510,6 +1614,33 @@ trait Bold {
 impl Bold for &'static str {
     fn bold(self) -> ratatui::text::Span<'static> {
         ratatui::text::Span::styled(self, Style::default().add_modifier(Modifier::BOLD))
+    }
+}
+
+#[cfg(test)]
+mod agent_panel_tests {
+    use super::{AgentRow, App};
+
+    #[test]
+    fn agent_panel_appends_shell_and_wraps_selection() {
+        let mut app = App::new("/tmp/chorus.sock".into(), Vec::new(), 0);
+        app.open_agents(vec![AgentRow {
+            id: "claude-code".into(),
+            program: "claude".into(),
+            installed: true,
+            version: "2.1.318".into(),
+        }]);
+        let panel = app.agent_panel.as_ref().expect("panel");
+        assert_eq!(panel.rows.len(), 2, "应自动追加 shell 行");
+        assert_eq!(panel.rows[1].id, "shell");
+        app.agent_move(-1);
+        assert_eq!(app.agent_panel.as_ref().unwrap().selected, 1);
+        app.agent_move(1);
+        assert_eq!(app.agent_panel.as_ref().unwrap().selected, 0);
+        assert_eq!(
+            app.selected_agent().map(|row| row.program),
+            Some("claude".into())
+        );
     }
 }
 

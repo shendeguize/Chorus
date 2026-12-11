@@ -2870,6 +2870,20 @@
 - 接入常规 E2E（82 组）
 - 结论：Web 端多会话阅读不会被切换或新输出打断
 
+## V-2026-12-10-246 · TUI agent 选择面板
+
+- TUI 新增 `a` 打开「新建会话」面板：列表来自 daemon `agents` 探测（id · 版本，未安装置灰），
+  末尾固定 shell 排障项；`↑/↓` 移动、`Enter` 创建（工作区 /tmp）、`Esc` 关闭
+- 与既有 `c`（快速 Claude）并存；修掉与审批策略面板 `a` 键冲突（键位顺序调整）
+- 快照新增 `--agents`，实测：
+  ```
+  ▶ claude-code · 2.1.318 (Claude Code)
+    codex · codex-cli 0.166.0
+    shell · 排障/演示
+  ```
+- 验证：TUI 单测 30 个（新增面板 shell 追加/选中回环/selected_agent）；`e2e-tui-export` 断言面板内容
+- 结论：桌面/TUI/Web/WASM 四端都能按真实探测结果选 agent 新建会话（TUI 工作区暂固定 /tmp）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

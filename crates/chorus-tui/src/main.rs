@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use chorus_client::DaemonClient;
 use chorus_proto::EventRecord;
 
-use app::{App, InputTarget, PluginRow, encode_key, format_audit_entry, format_policy_history};
+use app::{
+    AgentRow, App, InputTarget, PluginRow, encode_key, format_audit_entry, format_policy_history,
+};
 use std::sync::mpsc::Receiver;
 
 static TUI_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -41,6 +43,7 @@ fn main() {
     let mut sync_config_detail = false;
     let mut results_panel = false;
     let mut search_arg: Option<String> = None;
+    let mut agents_panel = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -64,6 +67,7 @@ fn main() {
             "--sync-config" => sync_config_detail = true,
             "--results" => results_panel = true,
             "--search" => search_arg = args.next(),
+            "--agents" => agents_panel = true,
             "--wait-ms" => {
                 wait_ms = args.next().and_then(|v| v.parse().ok()).unwrap_or(800);
             }
@@ -93,6 +97,7 @@ fn main() {
         sync_config_detail,
         results_panel,
         search_arg,
+        agents_panel,
     }) {
         eprintln!("chorus-tui failed: {err}");
         std::process::exit(1);
@@ -118,6 +123,7 @@ struct RunOptions {
     sync_config_detail: bool,
     results_panel: bool,
     search_arg: Option<String>,
+    agents_panel: bool,
 }
 
 /// 快照模式下可选输出启动耗时（`CHORUS_TUI_TIMING=1` 写到 stderr，不污染快照）。
@@ -359,6 +365,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         sync_config_detail,
         results_panel,
         search_arg,
+        agents_panel,
     } = options;
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
@@ -552,6 +559,20 @@ fn run(options: RunOptions) -> std::io::Result<()> {
             app.search_hit_index = 0;
             app.search_scroll_line = 0;
             app.search_jump(0);
+        }
+        if agents_panel {
+            let rows = client
+                .agents()
+                .unwrap_or_default()
+                .iter()
+                .map(|value| AgentRow {
+                    id: value["id"].as_str().unwrap_or("?").to_string(),
+                    program: value["program"].as_str().unwrap_or("").to_string(),
+                    installed: value["installed"].as_bool().unwrap_or(false),
+                    version: value["version"].as_str().unwrap_or("").to_string(),
+                })
+                .collect();
+            app.open_agents(rows);
         }
         if results_panel {
             let blocks = chorus_core::report::parse_blocks(&app.output_text());
@@ -872,6 +893,29 @@ fn run_interactive(
                             }
                         }
                     }
+                    KeyCode::Char('a') if app.agent_panel.is_some() => {
+                        if let Some(agent) = app.selected_agent() {
+                            match client.create(&agent.program, &[], &agent.id, "/tmp") {
+                                Ok(id) => {
+                                    app.close_agents();
+                                    app.status = format!(
+                                        "已创建 {} 会话（{}）",
+                                        agent.id,
+                                        &id[..id.len().min(12)]
+                                    );
+                                    if let Ok(sessions) = client.list() {
+                                        app.replace_sessions(sessions, &id);
+                                    }
+                                }
+                                Err(err) => app.status = format!("创建失败: {err}"),
+                            }
+                        } else {
+                            app.status = "该 agent 未安装".into();
+                        }
+                    }
+                    KeyCode::Up if app.agent_panel.is_some() => app.agent_move(-1),
+                    KeyCode::Down if app.agent_panel.is_some() => app.agent_move(1),
+                    KeyCode::Esc if app.agent_panel.is_some() => app.close_agents(),
                     KeyCode::Up if app.results_panel.is_some() => app.results_move(-1),
                     KeyCode::Down if app.results_panel.is_some() => app.results_move(1),
                     KeyCode::Esc if app.results_panel.is_some() => app.close_results(),
@@ -1186,6 +1230,20 @@ fn run_interactive(
                         if let Err(err) = app.create_demo(client) {
                             app.status = format!("create failed: {err}");
                         }
+                    }
+                    KeyCode::Char('a') => {
+                        let rows = client.agents().unwrap_or_default();
+                        let rows = rows
+                            .iter()
+                            .map(|value| AgentRow {
+                                id: value["id"].as_str().unwrap_or("?").to_string(),
+                                program: value["program"].as_str().unwrap_or("").to_string(),
+                                installed: value["installed"].as_bool().unwrap_or(false),
+                                version: value["version"].as_str().unwrap_or("").to_string(),
+                            })
+                            .collect();
+                        app.open_agents(rows);
+                        app.status = "选择 agent：↑/↓ 移动 · Enter 创建 · Esc 关闭".into();
                     }
                     KeyCode::Char('c') => {
                         if let Err(err) = app.create_claude(client) {
