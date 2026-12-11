@@ -42,7 +42,7 @@ impl ShareStore {
         let mut buffer = [0u8; 16];
         if getrandom::fill(&mut buffer).is_err() {
             // 极端情况下退回时间派生（仍然不可预测性较低，但不至于失败）
-            let seed = Instant::now().elapsed().as_nanos() as u128;
+            let seed: u128 = Instant::now().elapsed().as_nanos();
             buffer.copy_from_slice(&seed.to_le_bytes());
         }
         let token: String = buffer.iter().map(|byte| format!("{byte:02x}")).collect();
