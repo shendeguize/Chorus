@@ -3193,6 +3193,20 @@
   避免启动真实 agent；其等价路径已由 `e2e-real-agent-binary` 覆盖）
 - 结论：文档示例与实际行为一致，仓库无可清理的显性技术债
 
+## V-2026-12-10-275 · 按需 E2E 全量复跑（GPUI / 打包 / 真实 claude）
+
+- 本轮把 6 个「按需」E2E 全部复跑（此前只跑常规 CI 内的 75 个）：
+  ```
+  e2e-gpui-spike OK: 窗口创建 134ms，debug 构建，10 万行虚拟列表已挂载
+  e2e-desktop-bundle OK: .app 打包（Info.plist dev.chorus.desktop 0.1.0 / 图标 / 签名）与运行
+  e2e-real-agent OK: claude 已在 PTY 中启动
+  e2e-tui-claude OK: 真实 claude 会话在 TUI 中渲染并命中信任提示引导
+  e2e-claude-trust OK: 交互式 REPL 已就绪（claude-code running）
+  e2e-tui-claude-drive OK: TUI 原始按键驱动真实 claude 进入 REPL
+  ```
+- 结论：**真实 claude 交互链路（启动 → 信任提示 → 按键 → REPL）今日实测通过**，
+  仅未发送模型 prompt（额度原因，需用户授权）；GPUI 与 .app 打包同样实测可用
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
