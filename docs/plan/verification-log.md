@@ -2849,6 +2849,16 @@
   「适配器 program 映射 + PTY + 退出事件」最短真实链路
 - 结论：真实 agent 二进制链路已在 CI 中持续可见；完整 prompt 流程仍待用户授权额度
 
+## V-2026-12-10-244 · 回归体检（真实 agent 二进制用例加入后）
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=141 e2e=76 用时=412.1s
+  round 2: PASS tests=141 e2e=76 用时=410.1s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：新增「真实 agent 二进制启动」用例后连续两轮严格门禁稳定（e2e 组数 75→76）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
