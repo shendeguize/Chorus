@@ -120,14 +120,6 @@ impl ShareStore {
             .cloned();
         matched.is_some_and(|token| entries.remove(&token).is_some())
     }
-
-    /// 当前有效分享数量。
-    pub fn len(&self) -> usize {
-        self.entries
-            .lock()
-            .map(|entries| entries.len())
-            .unwrap_or(0)
-    }
 }
 
 /// 处理一个 HTTP 连接：`/` 返回页面，`POST /sync/<pubkey>` 接收加密快照，其余 404。
