@@ -3233,6 +3233,14 @@
 - `check-docs` 通过（链接可达、体积门禁）
 - 结论：新会话接手时可 3 分钟掌握「做到哪、怎么验、缺什么」
 
+## V-2026-12-10-279 · M1 收尾里程碑打标
+
+- 在当前 HEAD 打 annotated tag `v0.1.0-m1`，作为 M1 收尾基线：
+  四端能力对齐 + 144 单测 + 84 组 E2E + 成果导出（MD/HTML）+ 只读分享（生成/列表/撤销）
+  + 命令面板 + 审批闭环（含 detail 与结论反馈）+ 文档三件套（README/验证索引/覆盖矩阵/状态快照）
+- 之后的新工作以该 tag 为对比基线
+- 结论：仓库有可引用的稳定基线，便于回滚与对照
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
