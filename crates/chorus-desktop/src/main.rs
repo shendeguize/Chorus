@@ -179,8 +179,27 @@ fn render_tail(raw: &str) -> String {
 #[derive(Clone, Debug, Default)]
 struct AgentInfo {
     id: String,
+    program: String,
     installed: bool,
     version: String,
+}
+
+/// 由 agent 选择解析出实际启动的 program（shell 用 `sh`，其它用适配器 program）。
+fn resolve_agent_program(agents: &[AgentInfo], agent: &str) -> Option<String> {
+    if agent == "shell" {
+        return Some("sh".to_string());
+    }
+    agents
+        .iter()
+        .find(|info| info.id == agent)
+        .filter(|info| info.installed)
+        .map(|info| {
+            if info.program.is_empty() {
+                agent.to_string()
+            } else {
+                info.program.clone()
+            }
+        })
 }
 
 /// 会话健康信息（成果数 / 待审批），来自 daemon `list health=1`。
@@ -474,6 +493,10 @@ fn spawn_worker(
                                     rows.iter()
                                         .map(|row| AgentInfo {
                                             id: row["id"].as_str().unwrap_or("?").to_string(),
+                                            program: row["program"]
+                                                .as_str()
+                                                .unwrap_or("")
+                                                .to_string(),
                                             installed: row["installed"].as_bool().unwrap_or(false),
                                             version: row["version"]
                                                 .as_str()
@@ -1085,9 +1108,13 @@ impl Desktop {
             self.status = "工作区不能为空".into();
             return;
         }
+        let Some(program) = resolve_agent_program(&self.agents, &agent) else {
+            self.status = format!("{agent} 未安装：先在终端安装并登录，再回来新建");
+            return;
+        };
         self.new_session_open = false;
         let _ = self.requests.send(Request::CreateSession {
-            program: "sh".into(),
+            program,
             agent: agent.clone(),
             workspace: workspace.clone(),
         });
@@ -2574,7 +2601,11 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 demo_view
                     .update(cx, |state, cx| {
                         state.open_new_session();
-                        state.new_session_agent = 1; // codex
+                        state.new_session_agent = state
+                            .new_session_agents
+                            .iter()
+                            .position(|agent| agent == "shell")
+                            .unwrap_or(0);
                         state.new_session_workspace = "/tmp".into();
                         state.submit_new_session();
                         cx.notify();
@@ -2797,7 +2828,10 @@ fn main() {
 
 #[cfg(test)]
 mod ui_tests {
-    use super::{history_step, input_preview_lines, match_ranges, render_window};
+    use super::{
+        AgentInfo, history_step, input_preview_lines, match_ranges, render_window,
+        resolve_agent_program,
+    };
 
     #[test]
     fn render_window_keeps_tail() {
@@ -2805,6 +2839,33 @@ mod ui_tests {
         assert_eq!(render_window(200, 200), (0, 0));
         assert_eq!(render_window(250, 200), (50, 50));
         assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn resolve_agent_program_maps_shell_and_adapters() {
+        let agents = vec![
+            AgentInfo {
+                id: "claude-code".into(),
+                program: "claude".into(),
+                installed: true,
+                version: "1".into(),
+            },
+            AgentInfo {
+                id: "codex".into(),
+                program: "codex".into(),
+                installed: false,
+                version: String::new(),
+            },
+        ];
+        assert_eq!(
+            resolve_agent_program(&agents, "claude-code").as_deref(),
+            Some("claude")
+        );
+        assert_eq!(
+            resolve_agent_program(&agents, "shell").as_deref(),
+            Some("sh")
+        );
+        assert_eq!(resolve_agent_program(&agents, "codex"), None);
     }
 
     #[test]

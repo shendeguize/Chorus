@@ -2782,6 +2782,19 @@
   - 截图 `docs/assets/desktop-new-session.png` 更新
 - 结论：对话框里看到的是**本机真实可用**的 agent，而不是写死的名字
 
+## V-2026-12-10-239 · 桌面新建会话真正启动 agent CLI（功能缺口）
+
+- **真实缺口**：桌面 `CreateSession` 一直把 `program` 写死为 `sh`，所以「新建 claude-code 会话」
+  实际起的是 shell —— agent 标签只是标注，并没有运行 agent CLI（对比 TUI 走适配器 `spawn_spec` 是正确路径）
+- 修复：`AgentInfo` 增加 `program`；新增 `resolve_agent_program(agents, id)`：
+  - `shell` → `sh`
+  - 已安装适配器 → 其真实 program（claude / codex）
+  - 未安装 → 提示「未安装：先在终端安装并登录」，不启动
+- E2E `--dialog-demo` 改为选 `shell`，避免 CI 启动真实 agent CLI 消耗账号额度；
+  真实映射由单测 `resolve_agent_program_maps_shell_and_adapters` 覆盖
+- 验证：桌面单测 5 个通过；e2e-desktop 全绿；全量 140 测试
+- 结论：桌面对话框现在创建的是**真实 agent 会话**，而非带标签的 shell
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
