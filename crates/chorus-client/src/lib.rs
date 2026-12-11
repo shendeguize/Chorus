@@ -611,6 +611,13 @@ impl DaemonClient {
         Ok(reply["agents"].as_array().cloned().unwrap_or_default())
     }
 
+    /// 强制重新探测 agent 目录（跳过 daemon 缓存）。
+    pub fn agents_refresh(&mut self) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"agents","refresh":true}))?;
+        ensure_ok(&reply)?;
+        Ok(reply["agents"].as_array().cloned().unwrap_or_default())
+    }
+
     /// 列出会话（含健康信息：成果数、待审批）。
     pub fn list_health(&mut self) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"list","health":true}))?;

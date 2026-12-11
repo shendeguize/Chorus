@@ -86,6 +86,19 @@ web_script="(async () => {
   if (!options.includes('claude-code') || !options.includes('codex')) {
     return 'FAIL agent-options:' + options;
   }
+  // V2：8 适配器目录 + description + 未安装 disabled
+  if (!(await wait(() => select.options.length >= 9))) return 'FAIL agent-catalog:' + select.options.length;
+  if (!options.includes('claude-acp') || !options.includes('cursor-cli') || !options.includes('goose')) {
+    return 'FAIL agent-catalog-ids:' + options;
+  }
+  if (!options.includes('Anthropic Claude Code')) return 'FAIL agent-desc:' + options;
+  if (!options.includes('ACP')) return 'FAIL agent-acp-tag:' + options;
+  const missingOpt = [...select.options].find((option) => option.textContent.includes('未安装'));
+  if (missingOpt && !missingOpt.disabled) return 'FAIL agent-missing-enabled:' + missingOpt.textContent;
+  const refreshBtn = document.getElementById('agents-refresh');
+  if (!refreshBtn) return 'FAIL agents-refresh-btn';
+  refreshBtn.click();
+  if (!(await wait(() => select.options.length >= 9))) return 'FAIL agents-refresh-noop';
   // 用 shell 选项创建会话（不启动真实 agent，避免消耗额度）
   const sessionsBefore = (document.getElementById('sessions')?.textContent || '').length;
   select.value = 'shell';

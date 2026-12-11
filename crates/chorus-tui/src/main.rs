@@ -616,6 +616,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     program: value["program"].as_str().unwrap_or("").to_string(),
                     installed: value["installed"].as_bool().unwrap_or(false),
                     version: value["version"].as_str().unwrap_or("").to_string(),
+                    description: value["description"].as_str().unwrap_or("").to_string(),
                 })
                 .collect();
             app.open_agents(rows);
@@ -961,6 +962,26 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    KeyCode::Char('r') if app.agent_panel.is_some() => {
+                        if let Ok(value) = client.agents_refresh() {
+                            let rows = value
+                                .iter()
+                                .map(|v| AgentRow {
+                                    id: v["id"].as_str().unwrap_or("?").to_string(),
+                                    program: v["program"].as_str().unwrap_or("").to_string(),
+                                    installed: v["installed"].as_bool().unwrap_or(false),
+                                    version: v["version"].as_str().unwrap_or("").to_string(),
+                                    description: v["description"]
+                                        .as_str()
+                                        .unwrap_or("")
+                                        .to_string(),
+                                })
+                                .collect();
+                            app.refresh_agents(rows);
+                        } else {
+                            app.status = "刷新 agent 失败".into();
+                        }
+                    }
                     KeyCode::Backspace
                         if app
                             .agent_panel
@@ -1259,6 +1280,10 @@ fn run_interactive(
                                 program: value["program"].as_str().unwrap_or("").to_string(),
                                 installed: value["installed"].as_bool().unwrap_or(false),
                                 version: value["version"].as_str().unwrap_or("").to_string(),
+                                description: value["description"]
+                                    .as_str()
+                                    .unwrap_or("")
+                                    .to_string(),
                             })
                             .collect();
                         app.open_agents(rows);

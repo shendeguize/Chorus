@@ -186,6 +186,54 @@ PY
   grep -q "Chorus 会话成果" "$tmp/share.html" || { echo "分享页内容异常"; exit 1; }
   echo "share-ok: $(echo "$share_url" | sed 's#\(http://[^/]*\).*#\1/share/…#')"
 
+  # 2a8) 中断语义：Ctrl+C() 作为输入写入 PTY，会话可接收后续输入
+  int_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "trap '' INT; while read l; do echo \"got:\$l\"; sleep 300; done" --agent shell --workspace /tmp)
+  sleep 0.5
+  $CLI --socket "$tmp/d.sock" send "$int_session" "first" >/dev/null
+  sleep 0.3
+  python3 - "$tmp/d.sock" "$int_session" <<'PY' || { echo "发送中断失败"; exit 1; }
+import socket, json, sys, time
+sock_path, sid = sys.argv[1], sys.argv[2]
+conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); conn.connect(sock_path)
+conn.sendall((json.dumps({"cmd":"input","session":sid,"data":"\u0003"})+"\n").encode())
+time.sleep(0.3)
+reply = json.loads(conn.recv(65536).decode())
+assert reply.get("ok"), reply
+PY
+  $CLI --socket "$tmp/d.sock" send "$int_session" "after-interrupt" >/dev/null
+  sleep 0.6
+  $CLI --socket "$tmp/d.sock" snapshot "$int_session" | grep -q "after-interrupt" \
+    || { echo "中断后会话未恢复接收输入"; exit 1; }
+  echo "interrupt-ok: \x03 写入 PTY 且会话保持可用"
+
+  # 2a9) daemon 自动拉起：独立目录起 GUI，daemon 应被拉起并可探测
+  spawn_dir="$tmp/autospawn"
+  mkdir -p "$spawn_dir"
+  rm -f "$spawn_dir/d.sock" "$spawn_dir/data" -rf
+  CHORUS_DATA_DIR="$spawn_dir" CHORUS_DESKTOP_DEBUG=1 timeout 30 $DESKTOP \
+    --socket "$spawn_dir/d.sock" --auto-quit-ms 2500 >"$spawn_dir/gui.log" 2>&1
+  grep -q "autospawn=Some" "$spawn_dir/gui.log" || { echo "自动拉起未生效"; tail -6 "$spawn_dir/gui.log"; exit 1; }
+  $CLI --socket "$spawn_dir/d.sock" agents 2>/dev/null | grep -q "claude-code" \
+    || { echo "自动拉起的 daemon 未就绪"; exit 1; }
+  echo "autospawn-ok: 双击场景 daemon 自动启动"
+
+  # 2a10) 键盘焦点修复回归：--focus-demo 注入按键并验证到达 PTY
+  focus_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "while read l; do echo \"got:\$l\"; done" --agent shell --workspace /tmp)
+  sleep 0.5
+  set +e
+  CHORUS_DESKTOP_DEBUG=1 timeout 40 $DESKTOP --socket "$tmp/d.sock" --focus-demo \
+    --focus-session "$focus_session" --auto-quit-ms 6000 >"$tmp/gui-focus.log" 2>&1
+  focus_status=$?
+  set -e
+  [ "$focus_status" -eq 0 ] || { echo "焦点场景退出码异常: $focus_status"; tail -6 "$tmp/gui-focus.log"; exit 1; }
+  grep -q "desktop: focus send ok" "$tmp/gui-focus.log" || { echo "焦点注入发送失败"; tail -6 "$tmp/gui-focus.log"; exit 1; }
+  sleep 0.8
+  $CLI --socket "$tmp/d.sock" snapshot "$focus_session" | grep -q "got:focus" \
+    || { echo "注入的按键未回显到 PTY"; exit 1; }
+  echo "focus-ok: 键盘焦点修复（按键→输入→PTY 回显）"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -228,4 +276,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/实时回显/审批/断线重连均验证通过"

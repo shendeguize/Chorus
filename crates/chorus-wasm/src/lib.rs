@@ -59,6 +59,9 @@ mod wasm_impl {
     static mut DIAGNOSTICS_TEXT: String = String::new();
     static mut AUDIT_TEXT: String = String::new();
     static mut AUDIT_SOURCE: String = String::new();
+    /// 全量审计条目（本地过滤用，避免 set_source 后等网络往返）。
+    static mut AUDIT_ALL: Vec<(String, String, String)> = Vec::new();
+    static mut AUDIT_REQ_ID: u64 = 0;
     static mut AUDIT_SINCE_AGO_MS: u64 = 0;
     static mut AUDIT_REQUESTS: u32 = 0;
     static mut PLUGINS_TEXT: String = String::new();
@@ -471,7 +474,9 @@ mod wasm_impl {
     pub extern "C" fn audit_refresh() {
         let source = unsafe { AUDIT_SOURCE.clone() };
         let since_ago = unsafe { AUDIT_SINCE_AGO_MS };
-        let mut request = json!({"cmd":"audit","limit":20});
+        unsafe { AUDIT_REQ_ID = AUDIT_REQ_ID.wrapping_add(1) };
+        let req_id = unsafe { AUDIT_REQ_ID };
+        let mut request = json!({"cmd":"audit","limit":20,"audit_req_id":req_id});
         if !source.is_empty() {
             request["source"] = json!(source);
         }
@@ -508,7 +513,27 @@ mod wasm_impl {
         let source = unsafe { std::slice::from_raw_parts(ptr, len) };
         let source = String::from_utf8_lossy(source).into_owned();
         unsafe { AUDIT_SOURCE = source };
+        // 本地立即重渲染（不等网络往返）；后台请求仍会刷新全量缓存
+        unsafe { render_audit_from_cache() };
         audit_refresh();
+    }
+
+    /// 用本地缓存（全量条目 + 当前来源筛选）立即重渲染审计文本。
+    unsafe fn render_audit_from_cache() {
+        let source = AUDIT_SOURCE.clone();
+        let joined = AUDIT_ALL
+            .iter()
+            .filter(|(entry_source, _, _)| source.is_empty() || entry_source == &source)
+            .map(|(entry_source, action, detail)| format!("{entry_source} {action} {detail}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        AUDIT_TEXT = joined;
+    }
+
+    /// 最近一次审计请求的编号（调试/测试用）。
+    #[no_mangle]
+    pub extern "C" fn audit_last_req_id() -> u64 {
+        unsafe { AUDIT_REQ_ID }
     }
 
     /// 统一审计文本（每行 `source action detail`）。
@@ -665,7 +690,7 @@ mod wasm_impl {
     /// 拉取 agent 适配器探测结果。
     #[no_mangle]
     pub extern "C" fn agents_refresh() {
-        send("{\"cmd\":\"agents\"}", CTRL);
+        send("{\"cmd\":\"agents\",\"refresh\":true}", CTRL);
     }
 
     /// agent 列表文本：每行 `id|program|version或未安装`。
@@ -1144,19 +1169,32 @@ mod wasm_impl {
         }
         if channel == CTRL {
             if let Some(unified) = value.get("unified").and_then(Value::as_array) {
-                let joined = unified
-                    .iter()
-                    .map(|entry| {
-                        format!(
-                            "{} {} {}",
-                            entry.get("source").and_then(Value::as_str).unwrap_or("?"),
-                            entry.get("action").and_then(Value::as_str).unwrap_or("?"),
-                            entry.get("detail").and_then(Value::as_str).unwrap_or("")
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                unsafe { AUDIT_TEXT = joined };
+                // 全量响应（无 source 筛选）→ 更新本地缓存；随后按当前筛选立即重渲染
+                let is_full = value
+                    .get("audit_source")
+                    .and_then(Value::as_str)
+                    .map_or(true, str::is_empty);
+                if is_full {
+                    let all: Vec<(String, String, String)> = unified
+                        .iter()
+                        .filter_map(|entry| {
+                            let source = entry.get("source")?.as_str()?.to_string();
+                            let action = entry
+                                .get("action")
+                                .and_then(Value::as_str)
+                                .unwrap_or("?")
+                                .to_string();
+                            let detail = entry
+                                .get("detail")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            Some((source, action, detail))
+                        })
+                        .collect();
+                    unsafe { AUDIT_ALL = all };
+                }
+                unsafe { render_audit_from_cache() };
             }
             if let Some(policy) = value.get("policy").and_then(Value::as_array) {
                 let joined = policy

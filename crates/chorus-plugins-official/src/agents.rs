@@ -3,6 +3,9 @@
 //! 适配器目录（8 个）覆盖主流 agent CLI；「怎么装、怎么起」在这里，
 //! agent 行为由外部 CLI 决定（ADR-0005）。未安装的项在 UI 灰显，不阻塞其它。
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -30,10 +33,8 @@ impl Detection {
     }
 }
 
+/// 登录 shell 的 PATH（进程内缓存一次；非 Unix 返回空）。
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-
-/// 登录 shell 的 PATH（进程内缓存一次）。
 fn login_shell_path() -> &'static str {
     static LOGIN_PATH: OnceLock<String> = OnceLock::new();
     LOGIN_PATH.get_or_init(|| {
@@ -55,6 +56,7 @@ fn login_shell_path() -> &'static str {
 }
 
 /// GUI/非登录环境可能缺 nvm 等目录：把登录 shell PATH 合并到当前 PATH 后面。
+#[cfg(unix)]
 pub fn merged_path() -> String {
     let current = std::env::var("PATH").unwrap_or_default();
     let login = login_shell_path();
@@ -71,13 +73,23 @@ pub fn merged_path() -> String {
 }
 
 /// 在目录列表中查找可执行文件（Unix：x 权限即可）。
+#[cfg(not(unix))]
+pub fn merged_path() -> String {
+    std::env::var("PATH").unwrap_or_default()
+}
+
 fn find_in_dirs(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in dirs {
         let candidate = dir.join(program);
         let Ok(meta) = std::fs::metadata(&candidate) else {
             continue;
         };
+        #[cfg(unix)]
         if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+            return Some(candidate);
+        }
+        #[cfg(not(unix))]
+        if meta.is_file() {
             return Some(candidate);
         }
     }
@@ -155,27 +167,33 @@ pub fn resolve_program(program: &str) -> Option<PathBuf> {
     if let Ok(found) = which_lite(program) {
         return Some(found);
     }
-    // 2) 登录 shell PATH 合并后再找
-    let merged = merged_path();
-    if let Ok(found) = Command::new("/usr/bin/which")
-        .env("PATH", &merged)
-        .arg(program)
-        .stdin(Stdio::null())
-        .output()
+    #[cfg(unix)]
     {
-        if found.status.success() {
-            let path = String::from_utf8_lossy(&found.stdout).trim().to_string();
-            if !path.is_empty() {
-                return Some(PathBuf::from(path));
+        // 2) 登录 shell PATH 合并后再找（zsh -lc 或 /usr/bin/which）
+        let merged = merged_path();
+        if let Ok(found) = Command::new("/usr/bin/which")
+            .env("PATH", &merged)
+            .arg(program)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+        {
+            if found.status.success() {
+                let path = String::from_utf8_lossy(&found.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Some(PathBuf::from(path));
+                }
             }
         }
+        // 3) 常见目录逐个试（含 nvm / .app 内置 bin）
+        find_in_dirs(program, &extra_search_dirs())
     }
-    // 3) 常见目录逐个试
-    find_in_dirs(program, &extra_search_dirs())
+    #[cfg(not(unix))]
+    None
 }
 
 fn which_lite(program: &str) -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     for dir in std::env::var("PATH").unwrap_or_default().split(':') {
         if dir.is_empty() {
             continue;
@@ -184,7 +202,12 @@ fn which_lite(program: &str) -> std::io::Result<PathBuf> {
         let Ok(meta) = std::fs::metadata(&candidate) else {
             continue;
         };
+        #[cfg(unix)]
         if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+            return Ok(candidate);
+        }
+        #[cfg(not(unix))]
+        if meta.is_file() {
             return Ok(candidate);
         }
     }

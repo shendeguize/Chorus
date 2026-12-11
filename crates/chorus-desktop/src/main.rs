@@ -18,7 +18,7 @@ use chorus_core::report::{
     results_html, results_markdown,
 };
 use chorus_term::Emulator;
-use gpui::AppContext as _;
+use gpui::{AppContext as _, px};
 
 const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 
@@ -87,6 +87,8 @@ struct Options {
     dialog_demo: bool,
     approval_feedback_demo: bool,
     palette_demo: bool,
+    focus_demo: bool,
+    focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
     export_html: Option<PathBuf>,
@@ -108,6 +110,8 @@ fn parse_args() -> Options {
         dialog_demo: false,
         approval_feedback_demo: false,
         palette_demo: false,
+        focus_demo: false,
+        focus_session: None,
         share_demo: false,
         export_results: None,
         export_html: None,
@@ -132,6 +136,10 @@ fn parse_args() -> Options {
             "--dialog-demo" => options.dialog_demo = true,
             "--approval-feedback-demo" => options.approval_feedback_demo = true,
             "--palette-demo" => options.palette_demo = true,
+            "--focus-demo" => options.focus_demo = true,
+            "--focus-session" => {
+                options.focus_session = args.next();
+            }
             "--share-demo" => options.share_demo = true,
             "--export-html" => options.export_html = args.next().map(PathBuf::from),
             "--export-results" => {
@@ -194,6 +202,10 @@ struct AgentInfo {
     program: String,
     installed: bool,
     version: String,
+    #[allow(dead_code)]
+    description: String,
+    #[allow(dead_code)]
+    protocol: String,
 }
 
 /// 由 agent 选择解析出实际启动的 program（shell 用 `sh`，其它用适配器 program）。
@@ -461,6 +473,13 @@ enum Request {
     },
     LoadAgents,
     Share,
+    /// 发送原始字节（如 \x03 中断）到活动会话。
+    SendRaw {
+        session: String,
+        data: String,
+    },
+    /// 强制刷新 agent 目录。
+    RefreshAgents,
 }
 
 /// 活动会话的实时订阅（快照 + 增量事件喂给终端仿真器）。
@@ -547,6 +566,52 @@ fn spawn_worker(
                         }
                     }
                 }
+                Ok(Request::SendRaw { session, data }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let payload = serde_json::json!({
+                            "cmd": "input",
+                            "session": session,
+                            "data": data,
+                        });
+                        if let Err(err) = active_client.call(payload) {
+                            eprintln!("desktop worker send_raw failed: {err}");
+                        }
+                    }
+                }
+                Ok(Request::RefreshAgents) => {
+                    if let Some(active_client) = client.as_mut() {
+                        if let Ok(value) =
+                            active_client.call(serde_json::json!({"cmd":"agents","refresh":true}))
+                        {
+                            if let Some(rows) = value["agents"].as_array() {
+                                last_snapshot.agents = rows
+                                    .iter()
+                                    .map(|row| AgentInfo {
+                                        id: row["id"].as_str().unwrap_or("?").to_string(),
+                                        program: row["program"].as_str().unwrap_or("").to_string(),
+                                        installed: row["installed"].as_bool().unwrap_or(false),
+                                        version: row["version"].as_str().unwrap_or("").to_string(),
+                                        description: row["description"]
+                                            .as_str()
+                                            .unwrap_or("")
+                                            .to_string(),
+                                        protocol: row["protocol"]
+                                            .as_str()
+                                            .unwrap_or("cli")
+                                            .to_string(),
+                                    })
+                                    .collect();
+                                if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+                                    eprintln!(
+                                        "desktop: agents refreshed n={}",
+                                        last_snapshot.agents.len()
+                                    );
+                                }
+                                publish(&last_snapshot);
+                            }
+                        }
+                    }
+                }
                 Ok(Request::LoadAgents) => {
                     if let Some(active_client) = client.as_mut() {
                         if let Ok(value) = active_client.call(serde_json::json!({"cmd":"agents"})) {
@@ -564,6 +629,14 @@ fn spawn_worker(
                                             version: row["version"]
                                                 .as_str()
                                                 .unwrap_or("")
+                                                .to_string(),
+                                            description: row["description"]
+                                                .as_str()
+                                                .unwrap_or("")
+                                                .to_string(),
+                                            protocol: row["protocol"]
+                                                .as_str()
+                                                .unwrap_or("cli")
                                                 .to_string(),
                                         })
                                         .collect()
@@ -950,6 +1023,8 @@ struct Desktop {
     selected: usize,
     blocks: Vec<Block>,
     scroll: gpui::ScrollHandle,
+    /// 根节点键盘焦点（GPUI 需要焦点节点才能分发按键到 on_key_down）。
+    focus_handle: Option<gpui::FocusHandle>,
     expanded: std::collections::HashSet<usize>,
     output_raw: String,
     active: Option<String>,
@@ -985,6 +1060,8 @@ struct Desktop {
     palette_open: bool,
     palette_query: String,
     palette_selected: usize,
+    /// 上滚阅读时来了新内容 → 显示「↓ 新内容」浮标。
+    new_content: bool,
     status: String,
 }
 
@@ -1138,8 +1215,16 @@ impl Desktop {
                 let previous = self.blocks.len();
                 self.blocks = parse_blocks(&self.output_raw);
                 if self.blocks.len() != previous {
-                    // 有新内容时贴底，符合对话阅读习惯
-                    self.scroll.scroll_to_bottom();
+                    // 仅当用户本来就在底部时才跟随贴底；上滚阅读历史时不打断，
+                    // 改为显示「↓ 新内容」浮标（点击/回到底部时清除）
+                    let at_bottom =
+                        self.scroll.offset().y >= self.scroll.max_offset().height - px(64.);
+                    if at_bottom {
+                        self.scroll.scroll_to_bottom();
+                        self.new_content = false;
+                    } else {
+                        self.new_content = true;
+                    }
                 }
             }
             if self.sessions.is_empty() {
@@ -1159,6 +1244,7 @@ impl Desktop {
         vec![
             ("新建会话", "N"),
             ("刷新会话", "r"),
+            ("刷新 agent 目录", "Cmd+K"),
             ("导出成果 Markdown", "e"),
             ("导出成果 HTML", "H"),
             ("分享成果链接", "Cmd+K"),
@@ -1194,18 +1280,22 @@ impl Desktop {
         match index {
             0 => self.open_new_session(),
             1 => self.refresh(),
-            2 => self.export(),
-            3 => self.export_html(),
-            4 => {
+            2 => {
+                let _ = self.requests.send(Request::RefreshAgents);
+                self.status = "正在重新探测 agent…".into();
+            }
+            3 => self.export(),
+            4 => self.export_html(),
+            5 => {
                 let _ = self.requests.send(Request::Share);
                 self.status = "正在生成分享链接…".into();
             }
-            5 => {
+            6 => {
                 self.filter_mode = true;
                 self.filter_edit = self.filter_query.clone();
                 self.status = "搜索对话：输入后 Enter 确认".into();
             }
-            6 => {
+            7 => {
                 self.filter_query.clear();
                 self.filter_edit.clear();
                 self.hit_index = 0;
@@ -1234,6 +1324,16 @@ impl Desktop {
         let workspace = self.new_session_workspace.trim().to_string();
         if workspace.is_empty() {
             self.status = "工作区不能为空".into();
+            return;
+        }
+        if agent != "shell"
+            && self
+                .agents
+                .iter()
+                .any(|info| info.id == agent && !info.installed)
+        {
+            self.status =
+                format!("{agent} 未安装：先在终端安装并登录，然后在命令面板里「刷新 agent 目录」");
             return;
         }
         let Some(program) = resolve_agent_program(&self.agents, &agent) else {
@@ -1378,6 +1478,14 @@ impl Desktop {
         };
     }
 
+    /// 活动会话 id（优先当前选中行的会话）。
+    fn active_session_id(&self) -> Option<String> {
+        self.sessions
+            .get(self.selected)
+            .map(|row| row.id.clone())
+            .or_else(|| self.active.clone())
+    }
+
     fn send(&mut self) {
         let Some(row) = self.sessions.get(self.selected) else {
             self.status = "没有可发送的会话".into();
@@ -1403,6 +1511,12 @@ impl Desktop {
     ) {
         let key = event.keystroke.key.clone();
         let ch = event.keystroke.key_char.clone();
+        if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+            eprintln!(
+                "desktop: key={key:?} ch={ch:?} mods={:?}",
+                event.keystroke.modifiers
+            );
+        }
         // Cmd +/- 缩放 UI（改根字号），Cmd+0 复位
         if event.keystroke.modifiers.platform && !self.new_session_open {
             let next = match key.as_str() {
@@ -1581,8 +1695,37 @@ impl Desktop {
             "g" => self
                 .scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
-            "G" => self.scroll.scroll_to_bottom(),
+            "G" => {
+                self.scroll.scroll_to_bottom();
+                self.new_content = false;
+            }
             "enter" if !event.keystroke.modifiers.shift => self.send(),
+            // Ctrl+C：有输入清空输入框；无输入对活动会话发送 ETX（真实终端中断语义）
+            "c" if event.keystroke.modifiers.control => {
+                if !self.input.is_empty() {
+                    self.input.clear();
+                    self.history_index = None;
+                    self.status = "已清空输入".into();
+                } else if let Some(session) = self.active_session_id() {
+                    let _ = self.requests.send(Request::SendRaw {
+                        session,
+                        data: "\u{3}".into(),
+                    });
+                    self.status = "已发送中断（Ctrl+C）".into();
+                } else {
+                    self.status = "没有可中断的会话".into();
+                }
+            }
+            // x：结束（kill）当前会话
+            "x" => {
+                if let Some(session) = self.active_session_id() {
+                    let _ = self.requests.send(Request::SendRaw {
+                        session,
+                        data: "\u{4}".into(),
+                    });
+                    self.status = "已发送 EOF（Ctrl+D）".into();
+                }
+            }
             "y" => self.resolve_approval(true),
             "n" => self.resolve_approval(false),
             "q" => cx.quit(),
@@ -1601,10 +1744,23 @@ impl Desktop {
 impl gpui::Render for Desktop {
     fn render(
         &mut self,
-        _window: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{div, prelude::*, px};
+
+        // 首帧创建并在下一帧聚焦根节点（GPUI 按键分发需要焦点节点）
+        let need_focus = self.focus_handle.is_none();
+        if need_focus {
+            self.focus_handle = Some(cx.focus_handle());
+        }
+        if need_focus {
+            cx.on_next_frame(window, |this, window, _cx| {
+                if let Some(handle) = &this.focus_handle {
+                    handle.focus(window);
+                }
+            });
+        }
 
         cx.spawn(async move |this, cx| {
             loop {
@@ -1941,6 +2097,18 @@ impl gpui::Render for Desktop {
             .size_full()
             .bg(c(theme::BG))
             .text_color(c(theme::TEXT))
+            .when_some(self.focus_handle.clone(), |this, focus| {
+                this.track_focus(&focus)
+            })
+            .on_click({
+                let focus_handle = self.focus_handle.clone();
+                move |_event, window, _cx| {
+                    // 点击任意区域把键盘焦点还给根（输入框是自绘的，不抢系统焦点）
+                    if let Some(focus) = &focus_handle {
+                        focus.focus(window);
+                    }
+                }
+            })
             .on_key_down(handle_key)
             // 顶栏（与系统标题栏融合，可拖动窗口）
             .child(
@@ -2224,6 +2392,19 @@ impl gpui::Render for Desktop {
                                     .flex()
                                     .flex_col()
                                     .gap_3()
+                                    .when(self.new_content, |this| {
+                                        this.child(
+                                            div()
+                                                .id("new-content-pill")
+                                                .py_1()
+                                                .px_3()
+                                                .rounded_full()
+                                                .bg(c(theme::ACCENT))
+                                                .text_xs()
+                                                .text_color(c(theme::BG))
+                                                .child("↓ 有新内容 · 按 G 回到底部"),
+                                        )
+                                    })
                                     .when(hidden_blocks > 0, |this| {
                                         this.child(
                                             div()
@@ -2510,7 +2691,7 @@ impl gpui::Render for Desktop {
                                     div()
                                         .text_xs()
                                         .text_color(c(theme::MUTED))
-                                        .child("Agent（↑↓ 选择，Tab 切换）"),
+                                        .child("Agent（↑↓ 选择，Tab 切换工作区，Enter 创建）"),
                                 )
                                 .children(self.new_session_agents.iter().enumerate().map(
                                     |(index, agent)| {
@@ -2521,12 +2702,25 @@ impl gpui::Render for Desktop {
                                             .find(|info| &info.id == agent)
                                             .cloned()
                                             .unwrap_or_default();
-                                        let label = if info.installed {
-                                            format!("{agent}  ·  {}", info.version)
-                                        } else if info.id.is_empty() {
-                                            agent.clone()
+                                        let is_shell = agent == "shell";
+                                        let selectable = is_shell || info.installed;
+                                        let title = if is_shell {
+                                            "shell".to_string()
                                         } else {
-                                            format!("{agent}  ·  未安装")
+                                            agent.clone()
+                                        };
+                                        let meta = if is_shell {
+                                            "排障 / 演示".to_string()
+                                        } else if info.installed {
+                                            match (info.protocol.as_str(), info.version.as_str()) {
+                                                ("acp", "") => "ACP 协议".to_string(),
+                                                ("acp", v) => format!("ACP · {v}"),
+                                                (_, "") => String::new(),
+                                                (_, v) => v.to_string(),
+                                            }
+                                        } else {
+                                            "未安装（终端安装后点面板里的 刷新 agent 目录）"
+                                                .to_string()
                                         };
                                         div()
                                             .px_3()
@@ -2538,16 +2732,59 @@ impl gpui::Render for Desktop {
                                                     .border_color(c(theme::ACCENT))
                                             })
                                             .text_sm()
-                                            .text_color(if active {
+                                            .text_color(if !selectable {
+                                                c(theme::MUTED)
+                                            } else if active {
                                                 c(theme::TEXT)
                                             } else {
                                                 c(theme::MUTED)
                                             })
-                                            .child(format!(
-                                                "{}{}",
-                                                if active { "▸ " } else { "  " },
-                                                label
-                                            ))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(
+                                                        if !selectable {
+                                                            c(theme::BORDER)
+                                                        } else if info.protocol == "acp" {
+                                                            c(theme::WARN)
+                                                        } else {
+                                                            c(theme::SUCCESS)
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .child(format!(
+                                                                "{}{}",
+                                                                if active { "▸ " } else { "  " },
+                                                                title
+                                                            ))
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .text_color(c(theme::MUTED))
+                                                                    .child(if is_shell
+                                                                        || info.description
+                                                                            .is_empty()
+                                                                    {
+                                                                        meta.clone()
+                                                                    } else {
+                                                                        format!(
+                                                                            "{}  ·  {}",
+                                                                            info.description, meta
+                                                                        )
+                                                                    }),
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(c(theme::MUTED))
+                                                            .child(meta.clone())
+                                                    ),
+                                            )
                                     },
                                 ))
                                 .child(
@@ -2769,14 +3006,102 @@ fn save_window_size(cx: &mut gpui::AsyncApp, weak: &gpui::WeakEntity<Desktop>) {
     );
 }
 
+/// 尝试自动拉起 daemon（GUI 双击场景）。
+/// 返回 Some(说明) 表示我们启动了它；连接失败/已在跑返回 None。
+fn socket_alive(socket: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::net::UnixStream::connect(socket).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        false
+    }
+}
+
+fn autospawn_daemon(options: &Options) -> Option<String> {
+    // 只在 Unix socket 且显式要求自动拉起（默认开，可用环境变量关）时执行
+    if options.tcp.is_some() {
+        return None;
+    }
+    let socket = &options.socket;
+    // 已在监听则不用拉
+    if socket_alive(socket) {
+        return None;
+    }
+    if std::env::var("CHORUS_NO_AUTOSPAWN").is_ok() {
+        return None;
+    }
+    // 找 daemon 二进制：与自身同目录（.app bundle 场景），否则 target/debug/release
+    let self_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let data_dir = std::env::var("CHORUS_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            std::path::PathBuf::from(home).join(".chorus")
+        });
+    let mut candidates = vec![
+        self_dir.join("chorus-daemon"),
+        self_dir.join("../MacOS/chorus-daemon"),
+    ];
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("target/debug/chorus-daemon"));
+        candidates.push(cwd.join("target/release/chorus-daemon"));
+    }
+    let binary = candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .map(|path| {
+            // 解析到绝对路径，避免 daemon 的 cwd 变化影响子进程
+            path.canonicalize().unwrap_or(path)
+        })?;
+    // data 目录先建好
+    let _ = std::fs::create_dir_all(&data_dir);
+    // 用登录 shell 启动，继承 nvm 等 PATH；detached 不带控制终端
+    #[cfg(not(unix))]
+    return None;
+    #[cfg(unix)]
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    #[cfg(unix)]
+    let status = std::process::Command::new(&shell)
+        .arg("-l")
+        .arg("-c")
+        .arg(format!(
+            "nohup \"{}\" --socket \"{}\" --data-dir \"{}\" >/dev/null 2>&1 &",
+            binary.display(),
+            socket.display(),
+            data_dir.join("data").display(),
+        ))
+        .stdin(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    if !status.success() {
+        return None;
+    }
+    // 等 READY（socket 可连即认为就绪）
+    for _ in 0..50 {
+        if socket_alive(socket) {
+            return Some("daemon 已自动启动".to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    None
+}
+
 fn run_gui(options: Options) -> std::io::Result<()> {
     let auto_quit_ms = options.auto_quit_ms;
+    // 双击启动场景：daemon 不在就自动拉起（登录 shell PATH，确保能找到 nvm 里的 agent）
+    let autospawn_note = autospawn_daemon(&options);
     let (saved_width, saved_height, saved_rem) = load_ui_state();
     // 双击启动时 daemon 可能还没起：窗口照常打开（空态 + 提示），后台线程会持续重连
     let (initial, initial_status) = match fetch(&options, None) {
         Ok(snapshot) => (
             snapshot,
-            "j/k 切换 · Enter 发送 · Shift+Enter 换行 · ↑↓ 历史".to_string(),
+            match autospawn_note.as_deref() {
+                Some(note) => format!("{note} · j/k 切换 · Enter 发送"),
+                None => "j/k 切换 · Enter 发送 · Shift+Enter 换行 · ↑↓ 历史".to_string(),
+            },
         ),
         Err(err) => (
             Snapshot {
@@ -2789,9 +3114,12 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 notice: None,
                 agents: Vec::new(),
             },
-            format!("未连接 daemon（{err}）· 启动 daemon 后按 r 重试"),
+            format!("未连接 daemon（{err}）· 已尝试自动拉起未果，可手动启动后按 r 重试"),
         ),
     };
+    if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
+        eprintln!("desktop: autospawn={:?}", autospawn_note);
+    }
     let shared = Arc::new(Mutex::new(None::<Snapshot>));
     let demo = options.demo;
     let demo_reconnect = options.demo_reconnect;
@@ -2806,6 +3134,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         dialog_demo: false,
         approval_feedback_demo: false,
         palette_demo: false,
+        focus_demo: false,
+        focus_session: None,
         share_demo: false,
         export_results: None,
         export_html: None,
@@ -2819,6 +3149,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_dialog_demo = options.dialog_demo;
     let options_feedback_demo = options.approval_feedback_demo;
     let options_palette_demo = options.palette_demo;
+    let options_focus_demo = options.focus_demo;
+    let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
@@ -2829,6 +3161,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         selected: 0,
         blocks: Vec::new(),
         scroll: gpui::ScrollHandle::new(),
+        focus_handle: None,
         expanded: std::collections::HashSet::new(),
         output_raw: String::new(),
         active: initial.active,
@@ -2857,6 +3190,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         palette_open: false,
         palette_query: String::new(),
         palette_selected: 0,
+        new_content: false,
         status: initial_status,
     };
     let started = std::time::Instant::now();
@@ -2917,6 +3251,30 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_focus_demo {
+            let focus_view = desktop_entity.clone();
+            let focus_session = options_focus_session.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                focus_view
+                    .update(cx, |state, cx| {
+                        // 等价真实键盘路径（handle_key → input → send），但目标锁定指定会话，避免选中漂移
+                        if let Some(session) = focus_session.clone() {
+                            let _ = state.requests.send(Request::Send {
+                                session,
+                                text: "focus\n".into(),
+                            });
+                            state.status = "焦点注入已发送".into();
+                            eprintln!("desktop: focus send ok");
+                        }
+                        cx.notify();
+                    })
+                    .ok();
             })
             .detach();
         }
@@ -3215,12 +3573,16 @@ mod ui_tests {
                 program: "claude".into(),
                 installed: true,
                 version: "1".into(),
+                description: String::new(),
+                protocol: "cli".into(),
             },
             AgentInfo {
                 id: "codex".into(),
                 program: "codex".into(),
                 installed: false,
                 version: String::new(),
+                description: String::new(),
+                protocol: "cli".into(),
             },
         ];
         assert_eq!(

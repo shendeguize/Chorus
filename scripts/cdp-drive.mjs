@@ -5,7 +5,7 @@
 //   node cdp-drive.mjs session <page-url>
 // 输出：PASS 行，失败则非零退出。
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,13 +18,16 @@ if (!mode || !pageUrl) {
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const port = 9333 + Math.floor(Math.random() * 400);
 const profile = mkdtempSync(join(tmpdir(), "chorus-cdp-"));
+// 下载一律落到临时 profile，绝不污染系统 ~/Downloads
+const downloadDir = join(profile, "downloads");
 const launchArgs = () => [
   "--headless=new",
   "--disable-gpu",
   "--no-first-run",
   "--no-default-browser-check",
-  `--remote-debugging-port=${port}`,
   `--user-data-dir=${profile}`,
+  `--disk-cache-dir=${join(profile, "cache")}`,
+  `--remote-debugging-port=${port}`,
   pageUrl,
 ];
 const chromeStdio = process.env.CDP_DEBUG ? "inherit" : "ignore";
@@ -117,6 +120,17 @@ async function waitFor(expression, timeoutMs = 15000) {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// 下载重定向到临时目录（page 级），防止落到 ~/Downloads
+try {
+  await send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
+} catch {
+  try {
+    await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
+  } catch (e) {
+    if (process.env.CDP_DEBUG) console.error("setDownloadBehavior failed:", e.message);
+  }
+}
+mkdirSync(downloadDir, { recursive: true });
 if (process.env.CDP_RELOAD_ONCE) {
   await send("Page.navigate", { url: pageUrl });
   await sleep(1500);

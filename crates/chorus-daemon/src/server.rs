@@ -1430,6 +1430,7 @@ pub(crate) fn execute(
         })),
         "plugins" => Outcome::Reply(json!({"ok": true, "plugins": plugins.list()})),
         "audit" => {
+            let req_id = request.get("audit_req_id").cloned().unwrap_or(Value::Null);
             let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
             let source_filter = request
                 .get("source")
@@ -1501,7 +1502,14 @@ pub(crate) fn execute(
                 });
             }
             unified.truncate(limit);
-            Outcome::Reply(json!({"ok": true, "entries": entries, "unified": unified}))
+            Outcome::Reply(json!({
+                "ok": true,
+                "entries": entries,
+                "unified": unified,
+                // 回显请求筛选与请求号，客户端用它丢弃在途旧请求的响应
+                "audit_source": source_filter.clone().unwrap_or_default(),
+                "audit_req_id": req_id,
+            }))
         }
         "plugin-run" => {
             let id = request.get("id").and_then(Value::as_str).unwrap_or("");

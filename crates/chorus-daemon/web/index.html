@@ -32,6 +32,7 @@
   <h4 style="margin:14px 0 6px">新建会话</h4>
   <div class="row">
     <select id="agent-select" style="flex:1"></select>
+    <button id="agents-refresh" style="font-size:11px">刷新 agent</button>
   </div>
   <div class="row">
     <input id="workspace-input" placeholder="工作区路径（默认 /tmp）" style="flex:1">
@@ -628,9 +629,11 @@ function connect() {
         msg.agents.forEach((agent, index) => {
           const option = document.createElement("option");
           option.value = String(index);
+          const desc = agent.description ? ` · ${agent.description}` : "";
+          const protocol = agent.protocol === "acp" ? " · ACP" : "";
           option.textContent = agent.installed
-            ? `${agent.id} · ${agent.version || "已安装"}`
-            : `${agent.id} · 未安装`;
+            ? `${agent.id} · ${agent.version || "已安装"}${protocol}${desc}`
+            : `${agent.id} · 未安装${desc}`;
           if (!agent.installed) option.disabled = true;
           select.appendChild(option);
         });
@@ -673,6 +676,7 @@ function connect() {
 }
 $("connect").onclick = connect;
 $("refresh").onclick = () => send({cmd: "list", health: true});
+$("agents-refresh").onclick = () => { send({cmd: "agents", refresh: true}); };
 $("demo").onclick = () => send({cmd: "create", program: "sh", args: ["-c", "printf 'hello from web\\n'; while read line; do printf 'echo:%s\\n' \"$line\"; done"], agent: "demo-agent", workspace: "/tmp"});
 $("new-session-btn").onclick = () => {
   const select = $("agent-select");

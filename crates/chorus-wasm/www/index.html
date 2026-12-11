@@ -467,6 +467,8 @@ window.s7_audit_set_source = (source) => {
   return true;
 };
 window.s7_policy_refresh = () => { instance.exports.policy_refresh(); return true; };
+window.s7_audit_last_req_id = () => instance.exports.audit_last_req_id();
+window.s7_last_error = () => { const len = instance.exports.last_error_len(); return len ? new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.last_error_ptr(), len)) : ""; };
 window.s7_policy_add = (workspace) => {
   policyRefreshDue = Date.now() + 300;
   auditRefreshDue = Date.now() + 300;

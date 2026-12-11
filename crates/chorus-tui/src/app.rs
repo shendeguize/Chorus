@@ -172,6 +172,8 @@ pub struct AgentRow {
     pub installed: bool,
     /// 版本串。
     pub version: String,
+    /// 一句话说明（来自 daemon 目录）。
+    pub description: String,
 }
 
 /// agent 选择面板。
@@ -723,13 +725,32 @@ impl App {
     }
 
     /// 打开 agent 选择面板。
-    pub fn open_agents(&mut self, mut rows: Vec<AgentRow>) {
+    pub fn open_agents(&mut self, rows: Vec<AgentRow>) {
+        self.open_agents_inner(rows);
+    }
+
+    /// 面板打开后的刷新（保留当前选择）。
+    pub fn refresh_agents(&mut self, rows: Vec<AgentRow>) {
+        let Some(panel) = self.agent_panel.as_mut() else {
+            return;
+        };
+        let keep = panel.selected;
+        let _ = panel;
+        self.open_agents_inner(rows);
+        if let Some(panel) = self.agent_panel.as_mut() {
+            panel.selected = keep.min(panel.rows.len().saturating_sub(1));
+        }
+        self.status = "agent 目录已刷新".into();
+    }
+
+    fn open_agents_inner(&mut self, mut rows: Vec<AgentRow>) {
         if !rows.iter().any(|row| row.id == "shell") {
             rows.push(AgentRow {
                 id: "shell".into(),
                 program: "sh".into(),
                 installed: true,
                 version: "排障/演示".into(),
+                description: String::new(),
             });
         }
         self.agent_panel = Some(AgentPanel {
@@ -1288,7 +1309,12 @@ impl App {
                 } else {
                     "未安装".to_string()
                 };
-                let text = format!("{marker} {} · {state}", row.id);
+                let desc = if row.description.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", row.description)
+                };
+                let text = format!("{marker} {} · {state}{desc}", row.id);
                 if index == panel.selected {
                     lines.push(Line::styled(
                         text,
@@ -1314,7 +1340,9 @@ impl App {
             } else {
                 Line::from(workspace_line)
             });
-            lines.push(Line::from("Tab 切换列表/工作区 · Enter 创建 · Esc 关闭"));
+            lines.push(Line::from(
+                "Tab 切换列表/工作区 · Enter 创建 · r 刷新目录 · Esc 关闭",
+            ));
             Paragraph::new(Text::from(lines))
                 .block(Block::default().borders(Borders::ALL).title("新建会话"))
                 .wrap(Wrap { trim: false })
@@ -1683,6 +1711,7 @@ mod agent_panel_tests {
             program: "claude".into(),
             installed: true,
             version: "2.1.318".into(),
+            description: String::new(),
         }]);
         let panel = app.agent_panel.as_ref().expect("panel");
         assert_eq!(panel.rows.len(), 2, "应自动追加 shell 行");
