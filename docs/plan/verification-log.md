@@ -3207,6 +3207,17 @@
 - 结论：**真实 claude 交互链路（启动 → 信任提示 → 按键 → REPL）今日实测通过**，
   仅未发送模型 prompt（额度原因，需用户授权）；GPUI 与 .app 打包同样实测可用
 
+## V-2026-12-10-276 · 收尾回归体检
+
+- 体检：`scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency`
+  ```
+  round 1: PASS tests=144 e2e=79 用时=440.4s
+  round 2: PASS tests=144 e2e=79 用时=441.7s
+  结果: 2/2 轮全部通过
+  ```
+- 结论：项目进入收敛守护状态；功能面、跨端一致性、真实 claude 链路、打包、文档门禁均已实测
+  并通过，严格门禁连续多轮无失败。剩余外部输入为用户实机试用与真实 prompt 授权。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
