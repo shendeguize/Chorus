@@ -3182,6 +3182,17 @@
 - 实测当前 0 断链；该检查会拦住后续重构导致的文档 404
 - 结论：文档事实门禁从「数字一致」扩展到「引用可达」，降低长期维护成本
 
+## V-2026-12-10-274 · 仓库健康检查 + README 命令实测
+
+- TODO/FIXME/HACK：`grep -rnE "(TODO|FIXME|HACK)(:|\()"` → **0 条**
+- 大文件：wasm 249KB、Cargo.lock 223KB、验证日志 201KB，均属合理；无异常产物入库
+- 规模：17 个 crate、21,854 行 Rust、87 个脚本、29 篇 plan/ADR 文档、129 个重复依赖条目（传递依赖重叠，属正常）
+- **README 命令逐条实测**（真实 daemon + shell 会话）：
+  `list` / `agents` / `events --json` / `export-results` / `export-html` / `share` /
+  `doctor` / `config` / `storage` 全部按文档工作（仅 `create --program claude` 示例未执行，
+  避免启动真实 agent；其等价路径已由 `e2e-real-agent-binary` 覆盖）
+- 结论：文档示例与实际行为一致，仓库无可清理的显性技术债
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
