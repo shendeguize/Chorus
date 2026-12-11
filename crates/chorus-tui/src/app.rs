@@ -1336,7 +1336,7 @@ impl App {
                 )));
             }
             lines.push(Line::from(String::new()));
-            lines.push(Line::from("E 导出 Markdown · Esc 关闭"));
+            lines.push(Line::from("E 导出 Markdown · H 导出 HTML · Esc 关闭"));
             Paragraph::new(Text::from(lines))
                 .block(Block::default().borders(Borders::ALL).title("成果"))
                 .wrap(Wrap { trim: false })

@@ -22,6 +22,52 @@ use std::sync::mpsc::Receiver;
 
 static TUI_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
+/// 导出当前会话成果（Markdown 或自包含 HTML），返回状态文案。
+fn export_report(client: &mut DaemonClient, app: &App, html: bool) -> String {
+    let text = app.output_text();
+    let blocks = chorus_core::report::parse_blocks(&text);
+    let row = match current_session_row(client, app) {
+        Ok(row) => row,
+        Err(err) => return format!("导出失败: {err}"),
+    };
+    let state = match row.exit_code {
+        Some(code) => format!("已退出（code={code}）"),
+        None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
+        None => "运行中".to_string(),
+    };
+    let meta = chorus_core::report::SessionMeta {
+        id: &row.id,
+        agent: &row.agent,
+        workspace: &row.workspace,
+        state: &state,
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let generated_at = chorus_core::report::format_timestamp(now);
+    let content = if html {
+        chorus_core::report::results_html(&meta, &blocks, &generated_at)
+    } else {
+        chorus_core::report::results_markdown(&meta, &blocks, &generated_at)
+    };
+    let dir = std::env::var("CHORUS_EXPORT_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|_| {
+            std::env::var("HOME").map(|home| std::path::PathBuf::from(home).join(".chorus-exports"))
+        })
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let suffix = if html { "html" } else { "md" };
+    let path = dir.join(format!("chorus-tui-{now}.{suffix}"));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match std::fs::write(&path, content) {
+        Ok(()) => format!("成果已导出到 {}", path.display()),
+        Err(err) => format!("导出失败: {err}"),
+    }
+}
+
 fn main() {
     let tui_start = std::time::Instant::now();
     TUI_START.get_or_init(|| tui_start);
@@ -1157,56 +1203,10 @@ fn run_interactive(
                     KeyCode::Char('q') | KeyCode::Esc => break,
                     // x：一键导出诊断包（doctor/storage/sessions/audit/事件尾部）
                     KeyCode::Char('E') => {
-                        let text = app.output_text();
-                        let blocks = chorus_core::report::parse_blocks(&text);
-                        let status = match current_session_row(client, app) {
-                            Ok(row) => {
-                                let state = match row.exit_code {
-                                    Some(code) => format!("已退出（code={code}）"),
-                                    None if row.interrupted => {
-                                        "可恢复（daemon 重启过）".to_string()
-                                    }
-                                    None => "运行中".to_string(),
-                                };
-                                let meta = chorus_core::report::SessionMeta {
-                                    id: &row.id,
-                                    agent: &row.agent,
-                                    workspace: &row.workspace,
-                                    state: &state,
-                                };
-                                let now = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_secs();
-                                let markdown = chorus_core::report::results_markdown(
-                                    &meta,
-                                    &blocks,
-                                    &chorus_core::report::format_timestamp(now),
-                                );
-                                let dir = std::env::var("CHORUS_EXPORT_DIR")
-                                    .map(std::path::PathBuf::from)
-                                    .or_else(|_| {
-                                        std::env::var("HOME").map(|home| {
-                                            std::path::PathBuf::from(home).join(".chorus-exports")
-                                        })
-                                    })
-                                    .unwrap_or_else(|_| std::env::temp_dir());
-                                let when = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_secs();
-                                let path = dir.join(format!("chorus-tui-{when}.md"));
-                                if let Some(parent) = path.parent() {
-                                    let _ = std::fs::create_dir_all(parent);
-                                }
-                                match std::fs::write(&path, markdown) {
-                                    Ok(()) => format!("成果已导出到 {}", path.display()),
-                                    Err(err) => format!("导出失败: {err}"),
-                                }
-                            }
-                            Err(err) => format!("导出失败: {err}"),
-                        };
-                        app.status = status;
+                        app.status = export_report(client, app, false);
+                    }
+                    KeyCode::Char('H') => {
+                        app.status = export_report(client, app, true);
                     }
                     KeyCode::Char('x') => match client.diagnostics() {
                         Ok(value) => {

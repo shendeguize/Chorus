@@ -53,6 +53,19 @@ assert "✅ 测试通过" in text, text[:500]
 print("tui-export-ok")
 PY
 
+# 2b) TUI H 键导出 HTML（自包含 + 转义）
+mkdir -p "$tmp/exports-html"
+( sleep 0.8; printf 'H'; sleep 1.2; printf 'q' ) | \
+  CHORUS_EXPORT_DIR="$tmp/exports-html" \
+  script -q /dev/null sh -c "stty rows 30 cols 100; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock" \
+  >"$tmp/tui-html.log" 2>&1 || true
+file=$(ls "$tmp/exports-html"/*.html 2>/dev/null | head -1)
+[ -n "$file" ] || { echo "TUI 未导出 HTML"; tail -8 "$tmp/tui-html.log"; exit 1; }
+grep -q "<!doctype html>" "$file" || { echo "TUI HTML 缺 doctype"; exit 1; }
+grep -q "Chorus 会话成果" "$file" || { echo "TUI HTML 缺标题"; exit 1; }
+if grep -q "<script>alert" "$file"; then echo "TUI HTML 存在未转义脚本"; exit 1; fi
+echo "tui-html-ok: H 键导出自包含 HTML"
+
 # 3) 成果面板（快照 --results）：标题、成果条目、操作提示
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --results >"$tmp/results.txt" 2>&1 || true
 plain=$(tr -d ' ' <"$tmp/results.txt")
@@ -91,4 +104,4 @@ tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-code" || { echo "TUI agent 面板
 tr -d ' ' <"$tmp/agents.txt" | grep -q "codex" || { echo "TUI agent 面板缺少 codex"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "工作区:/tmp" || { echo "TUI agent 面板缺少工作区"; head -8 "$tmp/agents.txt"; exit 1; }
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出 / agent 面板 均验证通过"
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板 均验证通过"
