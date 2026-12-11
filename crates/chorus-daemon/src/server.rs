@@ -1350,7 +1350,7 @@ pub(crate) fn execute(
                 .unwrap_or(24 * 3600);
             Outcome::Reply(match session_report_html(manager, session, 64 * 1024) {
                 Ok(html) => {
-                    let token = crate::web::shares().create(html, ttl);
+                    let token = crate::web::shares().create(session, html, ttl);
                     let base = server_info().lock().ok().and_then(|info| {
                         info.get("http").and_then(Value::as_str).map(str::to_string)
                     });
@@ -1367,10 +1367,27 @@ pub(crate) fn execute(
                 Err(err) => error_json(&err),
             })
         }
-        "share-list" => Outcome::Reply(json!({
-            "ok": true,
-            "count": crate::web::shares().len(),
-        })),
+        "share-list" => {
+            let rows = crate::web::shares().list();
+            Outcome::Reply(json!({
+                "ok": true,
+                "count": rows.len(),
+                "shares": rows
+                    .iter()
+                    .map(|row| json!({
+                        "token_prefix": row.token_prefix,
+                        "session": row.session,
+                        "age_seconds": row.age_seconds,
+                        "remaining_seconds": row.remaining_seconds,
+                    }))
+                    .collect::<Vec<_>>(),
+            }))
+        }
+        "share-revoke" => {
+            let token = request.get("token").and_then(Value::as_str).unwrap_or("");
+            let revoked = crate::web::shares().revoke(token);
+            Outcome::Reply(json!({"ok": true, "revoked": revoked}))
+        }
         "info" => Outcome::Reply(json!({
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),

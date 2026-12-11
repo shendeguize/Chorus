@@ -3094,6 +3094,21 @@
 - `check-docs` 通过（测试数/ E2E 组数 / ADR / wasm 体积事实一致）
 - 结论：新人或后续会话可从 README + 索引在几分钟内掌握项目现状与证据位置
 
+## V-2026-12-10-266 · 分享链接管理（列表 / 按前缀撤销）
+
+- `ShareStore` 记录来源会话；新增 `list()`（token 前 8 位、会话、存活/剩余秒数，按时间倒序）
+  与 `revoke()`（支持完整 token 或前 8 位前缀）
+- daemon 命令：`share-list` 返回明细行；`share-revoke {token}` 返回是否命中
+- CLI：`share-list` 打印表格；`share-revoke <前缀>`，未命中报错
+- 验证（扩展 `e2e-share`）：
+  ```
+  active_shares=1
+  0ab146e4  s18f…  age=0s  remaining=299s
+  share-revoke 0ab146e4 → revoked=true → 同一 URL curl 404
+  share-manage-ok: 列表可见 + 前缀撤销后立即失效
+  ```
+- 结论：分享链接可审计、可即时止损；无需等 TTL 到期
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

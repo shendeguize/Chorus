@@ -72,4 +72,16 @@ status=$(curl -s -o "$tmp/web-share.html" -w "%{http_code}" "$web_url")
 grep -q "Chorus 会话成果" "$tmp/web-share.html" || { echo "Web 分享页缺少内容"; exit 1; }
 echo "share-ui-ok: Web 按钮生成链接并可打开"
 
-echo "e2e-share OK: 只读分享链接（CLI+Web 生成 / 自包含 HTML / 无效 token 404 / 数量可查）"
+# 分享管理：列表可见 + 按前缀撤销后立即 404
+revoke_url=$($CLI --socket "$tmp/d.sock" share "$session" --ttl 120)
+revoke_prefix=$(printf '%s\n' "$revoke_url" | sed 's#.*/##' | cut -c1-8)
+list_out=$($CLI --socket "$tmp/d.sock" share-list)
+printf '%s\n' "$list_out" | grep -q "$revoke_prefix" || { echo "share-list 未列出分享"; printf '%s\n' "$list_out"; exit 1; }
+printf '%s\n' "$list_out" | grep -q "$session" || { echo "share-list 未显示会话"; printf '%s\n' "$list_out"; exit 1; }
+$CLI --socket "$tmp/d.sock" share-revoke "$revoke_prefix" | grep -q "revoked=true" \
+  || { echo "share-revoke 失败"; exit 1; }
+code=$(curl -s -o /dev/null -w "%{http_code}" "$revoke_url")
+[ "$code" = "404" ] || { echo "撤销后应 404，实际 $code"; exit 1; }
+echo "share-manage-ok: 列表可见 + 前缀撤销后立即失效"
+
+echo "e2e-share OK: 只读分享链接（CLI+Web 生成 / 列表与撤销 / 自包含 HTML / 无效 token 404）"

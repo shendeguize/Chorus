@@ -24,8 +24,22 @@ pub struct ShareStore {
 #[derive(Debug, Clone)]
 struct ShareEntry {
     html: String,
+    session: String,
     created: Instant,
     ttl: Duration,
+}
+
+/// 分享列表项（管理用，不含内容与完整 token）。
+#[derive(Debug, Clone)]
+pub struct ShareInfo {
+    /// token 前 8 位（便于识别，不足以访问）。
+    pub token_prefix: String,
+    /// 会话 id。
+    pub session: String,
+    /// 已存活秒数。
+    pub age_seconds: u64,
+    /// 剩余有效秒数。
+    pub remaining_seconds: u64,
 }
 
 /// 进程级分享存储（HTTP 路由与命令共用）。
@@ -38,7 +52,7 @@ pub fn shares() -> &'static ShareStore {
 
 impl ShareStore {
     /// 创建分享，返回 token（32 位十六进制）。
-    pub fn create(&self, html: String, ttl_seconds: u64) -> String {
+    pub fn create(&self, session: &str, html: String, ttl_seconds: u64) -> String {
         let mut buffer = [0u8; 16];
         if getrandom::fill(&mut buffer).is_err() {
             // 极端情况下退回时间派生（仍然不可预测性较低，但不至于失败）
@@ -53,6 +67,7 @@ impl ShareStore {
                 token.clone(),
                 ShareEntry {
                     html,
+                    session: session.to_string(),
                     created: Instant::now(),
                     ttl,
                 },
@@ -66,6 +81,44 @@ impl ShareStore {
         let mut entries = self.entries.lock().ok()?;
         entries.retain(|_, entry| entry.created.elapsed() < entry.ttl);
         entries.get(token).map(|entry| entry.html.clone())
+    }
+
+    /// 列出有效分享（按创建时间倒序）。
+    pub fn list(&self) -> Vec<ShareInfo> {
+        let Ok(mut entries) = self.entries.lock() else {
+            return Vec::new();
+        };
+        entries.retain(|_, entry| entry.created.elapsed() < entry.ttl);
+        let mut rows: Vec<ShareInfo> = entries
+            .iter()
+            .map(|(token, entry)| {
+                let age = entry.created.elapsed();
+                ShareInfo {
+                    token_prefix: token.chars().take(8).collect(),
+                    session: entry.session.clone(),
+                    age_seconds: age.as_secs(),
+                    remaining_seconds: entry.ttl.saturating_sub(age).as_secs(),
+                }
+            })
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.age_seconds));
+        rows
+    }
+
+    /// 撤销指定分享（可传完整 token 或前 8 位前缀）；返回是否命中。
+    pub fn revoke(&self, token_or_prefix: &str) -> bool {
+        let Ok(mut entries) = self.entries.lock() else {
+            return false;
+        };
+        entries.retain(|_, entry| entry.created.elapsed() < entry.ttl);
+        if entries.remove(token_or_prefix).is_some() {
+            return true;
+        }
+        let matched = entries
+            .keys()
+            .find(|token| token.starts_with(token_or_prefix))
+            .cloned();
+        matched.is_some_and(|token| entries.remove(&token).is_some())
     }
 
     /// 当前有效分享数量。

@@ -321,7 +321,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "share-list" => {
             let reply = client.call(serde_json::json!({"cmd":"share-list"}))?;
-            outln!("active_shares={}", reply["count"].as_u64().unwrap_or(0));
+            let count = reply["count"].as_u64().unwrap_or(0);
+            outln!("active_shares={count}");
+            for row in reply["shares"].as_array().cloned().unwrap_or_default() {
+                outln!(
+                    "{}\t{}\tage={}s\tremaining={}s",
+                    row["token_prefix"].as_str().unwrap_or("?"),
+                    row["session"].as_str().unwrap_or("?"),
+                    row["age_seconds"].as_u64().unwrap_or(0),
+                    row["remaining_seconds"].as_u64().unwrap_or(0)
+                );
+            }
+        }
+        "share-revoke" => {
+            let token = cmd_args
+                .first()
+                .ok_or("share-revoke 需要 <token 或前 8 位>")?;
+            let reply = client.call(serde_json::json!({
+                "cmd": "share-revoke",
+                "token": token,
+            }))?;
+            let revoked = reply["revoked"].as_bool().unwrap_or(false);
+            outln!("revoked={revoked}");
+            if !revoked {
+                return Err("没有匹配的分享".into());
+            }
         }
         "export-html" => {
             let session_id = flag(cmd_args, "--session");
@@ -961,7 +985,8 @@ fn print_help() {
          export-results [--session ID] [--to F]  导出会话成果 Markdown（默认输出到 stdout）\n  \
          export-html [--session ID] [--to F]     导出会话成果自包含 HTML（默认输出到 stdout）\n  \
          share <id> [--ttl s]           生成只读分享链接（默认 24h）\n  \
-         share-list                     查看有效分享数量\n  \
+         share-list                     列出有效分享（前缀/会话/剩余时间）\n  \
+         share-revoke <前缀>            撤销一个分享链接\n  \
          config                      配置快照（生效值/默认值/合法性）\n  \
          storage                     会话/数据目录占用统计\n  \
          prune [--keep N]             清理已退出会话日志\n  \
