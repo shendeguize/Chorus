@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-12
+
+### Fixed
+- **会话侧栏溢出（会话多时看不到）**：侧栏容器用的是 `overflow_hidden()`，会话一多
+  超出的部分直接消失，既不能滚动也无法保证选中项可见。
+  改为 `overflow_y_scroll()` + 独立滚动句柄，切换会话时自动滚到选中项。
+  实测 8 个会话全部可见（截图 `docs/assets/desktop-session-scroll.png`）。
+
+### Changed
+- `check-docs` 新增**文件名合法性**门禁：含换行/引号/反斜杠的文件名会让 Windows
+  `git checkout` 失败（v0.3.1 的 release 曾因此挂掉）。已实测能拦住故意构造的非法名。
+
 ## [0.3.1] - 2026-12-12
 
 ### Added
