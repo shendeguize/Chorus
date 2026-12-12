@@ -1044,6 +1044,7 @@ version = "0.7.0"
 dependencies = [
  "chorus-host",
  "chorus-proto",
+ "chorus-term",
  "serde",
  "serde_bytes",
  "serde_json",

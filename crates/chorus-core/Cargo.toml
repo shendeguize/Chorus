@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 chorus-proto = { path = "../chorus-proto" }
 chorus-host = { path = "../chorus-host" }
+chorus-term = { path = "../chorus-term" }
 thiserror.workspace = true
 serde.workspace = true
 serde_bytes.workspace = true

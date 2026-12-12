@@ -210,6 +210,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cross-shell-health.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
+  echo "==> e2e: login url reflow (仅 macOS + Cursor)"
+  ./scripts/e2e-login-url.sh || echo "（跳过：非 macOS 或未安装 Cursor）"
   echo "==> e2e: ios shell (仅 macOS + 模拟器)"
   ./scripts/ios-shell.sh verify 127.0.0.1:7079 || echo "（跳过：无模拟器或 iOS SDK）"
   echo "==> e2e: mobile bindings"

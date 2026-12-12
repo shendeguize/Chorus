@@ -4044,6 +4044,35 @@
   ```
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.0
 
+## V-2026-12-13-337 · 真实 cursor-agent 体检：折行登录链接不可复制（已修）
+
+- **实测**（本机 Cursor 3.27.22）：`cursor agent` 首次运行会自安装 `cursor-agent`，
+  然后要求浏览器登录，屏幕打印一条**远超终端宽度**的登录链接：
+  ```
+  https://cursor.com/loginDeepControl?challenge=...&uuid=...&mode=login&redirectTarget=cli&...
+  ```
+  该链接被终端硬折行、又被 TUI 边框裁切 —— **用户既点不了也复制不全**。
+- 修复分三层：
+  1. **`chorus_term::reflow_urls`**：把因折行断开的长 URL 拼回一行
+     （保守判定：行尾 URL 字符连续 + 续行以 URL 字符开头）
+  2. **`chorus_core::prompt`**：把「信任/登录提示识别 + URL 提取」抽成共享模块，
+     TUI 与桌面**同一份逻辑**（此前 TUI 有一份、桌面完全没有 —— 桌面上登录提示根本不显示）
+  3. **UI 落点**：
+     - TUI 状态栏折叠成「按 u 复制链接（192 字符）到剪贴板」，`Ctrl+U` 经 `pbcopy` 复制
+     - 桌面状态栏直接显示完整链接，`Cmd+Shift+U` 复制到剪贴板
+- 实测：
+  ```
+  tui-login-hint-ok: 状态栏给出复制提示（含完整长度）
+  desktop-login-url-ok: 192 字符
+  e2e-login-url OK: 折行登录链接在 TUI 与桌面均拼回完整形式
+  ```
+- **发现的边界（未修，记录在案）**：桌面 autospawn 场景下 cursor 会话会立刻 `exit=0`。
+  单独用同一命令在 CLI 起的 daemon 里则正常进入登录页。
+  差异尚未定位（已排除 PATH —— daemon 环境含 nvm；已排除 stderr 丢失 —— PTY 合并 stderr）。
+  该场景不影响本文修复的能力（桌面连既有 daemon 时提取正常）。
+- 新增 `e2e-login-url.sh`（macOS + Cursor 时运行），接入常规 CI。
+- 测试数 157 → 162（reflow 2 个 + prompt 5 个中的新增部分）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

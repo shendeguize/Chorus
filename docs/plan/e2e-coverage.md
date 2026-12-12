@@ -1,6 +1,6 @@
 # E2E 覆盖矩阵
 
-共 **86** 个 E2E 脚本：常规 CI 运行 79 个（另有 1 个需显式开关的真实 prompt 流程），按需（`--real-agent` / `--gpui`）6 个。
+共 **87** 个 E2E 脚本：常规 CI 运行 79 个（另有 1 个需显式开关的真实 prompt 流程），按需（`--real-agent` / `--gpui`）6 个。
 
 | 脚本 | 类别 | 覆盖点 | 运行方式 |
 | --- | --- | --- | --- |
@@ -71,6 +71,7 @@
 | `e2e-vault-sync-replay.sh` | 协议与事件 | 同步包防重放：手动 POST 同一个 bundle 两次，第二次必须被拒绝；单调序号的新包可接受。 | 是 |
 | `e2e-vault-sync.sh` | 运维与安全 | 凭据 E2EE 同步端到端：A 设备加密导出 → B 设备解密导入（本地，无网络）。 | 是 |
 | `e2e-worktree.sh` | 会话生命周期 | git worktree 并行隔离：两会话独立目录、主仓库不污染、prune 回收。 | 是 |
+| `e2e-login-url.sh` | 界面与搜索 | 折行登录链接：cursor-agent 的登录 URL 超宽被折断，验证 TUI 给出复制提示、桌面拼回完整形式。 | 是 |
 | `e2e-vscode-extension.sh` | 界面与搜索 | VSCode 扩展：tsc 严格编译 + 与真实 daemon 的 FIFO 协议交互（list health / snapshot）。 | 是 |
 | `e2e-mobile-bindings.sh` | 四端一致性 | 移动端绑定：uniffi 生成 Swift/Kotlin，Swift 侧真实连 daemon 列会话读输出。 | 是 |
 | `e2e-wasm-approval.sh` | 审批 | WASM 审批闭环：收到 ApprovalRequested 显示按钮 → 点击批准 → ApprovalResolved 清除。 | 是 |

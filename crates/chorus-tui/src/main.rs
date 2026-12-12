@@ -173,6 +173,35 @@ struct RunOptions {
 }
 
 /// 快照模式下可选输出启动耗时（`CHORUS_TUI_TIMING=1` 写到 stderr，不污染快照）。
+/// 复制文本到系统剪贴板（macOS 用 pbcopy；其它平台写到临时文件并提示路径）。
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        let mut child = std::process::Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|err| err.to_string())?;
+        if let Some(stdin) = child.stdin.as_mut() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|err| err.to_string())?;
+        }
+        let status = child.wait().map_err(|err| err.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("pbcopy 返回非 0".into())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let path = std::env::temp_dir().join("chorus-login-url.txt");
+        std::fs::write(&path, text).map_err(|err| err.to_string())?;
+        Err(format!("已写入 {}", path.display()))
+    }
+}
+
 fn report_snapshot_timing() {
     if std::env::var("CHORUS_TUI_TIMING").ok().as_deref() == Some("1") {
         if let Some(started) = TUI_START.get() {
@@ -1157,6 +1186,18 @@ fn run_interactive(
                                 }
                                 Err(err) => app.set_policy_message(format!("移除失败: {err}")),
                             }
+                        }
+                    }
+                    // Ctrl+U：复制登录链接（长 URL 在状态栏放不下，必须能整段取走）
+                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        match app.login_url() {
+                            Some(url) => match copy_to_clipboard(&url) {
+                                Ok(()) => {
+                                    app.status = format!("登录链接已复制（{} 字符）", url.len())
+                                }
+                                Err(err) => app.status = format!("复制失败: {err}（链接: {url}）"),
+                            },
+                            None => app.status = "当前屏幕没有可复制的链接".into(),
                         }
                     }
                     KeyCode::Char('u') => {

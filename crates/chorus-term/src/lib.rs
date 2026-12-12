@@ -53,6 +53,15 @@ impl Emulator {
         self.parser.screen().contents()
     }
 
+    /// 屏幕文本，但把**因终端折行而断开的长 URL**重新拼接成一行。
+    ///
+    /// 背景：登录链接常常超过终端宽度被硬折行，UI 里既不能点也无法完整复制。
+    /// 这里在纯文本层做重排：若某行末尾是未闭合的 URL（行尾无空白且以 `://` 片段开头，
+    /// 或续行紧接 URL 字符），则与下一行合并，直到 URL 结束。
+    pub fn screen_text_reflowed(&self) -> String {
+        reflow_urls(&self.screen_text())
+    }
+
     /// 屏幕是否包含某段文本（大小写敏感）。
     pub fn contains(&self, needle: &str) -> bool {
         self.screen_text().contains(needle)
@@ -180,6 +189,85 @@ fn osc_reply(body: &[u8]) -> Option<Vec<u8>> {
     } else {
         None
     }
+}
+
+/// 把被终端折行截断的 URL 重新拼回一行。
+///
+/// 判定规则（保守，避免误拼普通文本）：
+/// - 行内出现 `http://` 或 `https://`，且该 URL 一直延续到行尾（行尾字符非空白）
+/// - 后续行以 URL 合法字符开头，则视为同一 URL 的续行
+pub fn reflow_urls(text: &str) -> String {
+    fn is_url_char(c: char) -> bool {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '-' | '_'
+                    | '.'
+                    | '~'
+                    | ':'
+                    | '/'
+                    | '?'
+                    | '#'
+                    | '['
+                    | ']'
+                    | '@'
+                    | '!'
+                    | '$'
+                    | '&'
+                    | '\''
+                    | '('
+                    | ')'
+                    | '*'
+                    | '+'
+                    | ','
+                    | ';'
+                    | '='
+                    | '%'
+            )
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut pending: Option<String> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_end();
+        match pending.take() {
+            Some(mut acc) => {
+                // 续行：整行都是 URL 字符才算（避免把正文拼进 URL）
+                let continuation: String =
+                    trimmed.chars().take_while(|c| is_url_char(*c)).collect();
+                if continuation.is_empty() {
+                    out.push(acc);
+                    out.push(line.to_string());
+                } else {
+                    acc.push_str(&continuation);
+                    let rest = &trimmed[continuation.len()..];
+                    if rest.is_empty() {
+                        pending = Some(acc);
+                    } else {
+                        acc.push_str(rest);
+                        out.push(acc);
+                    }
+                }
+            }
+            None => {
+                out.push(line.to_string());
+            }
+        }
+        // 判断本行（或刚合并的结果）末尾是否有未闭合 URL
+        if pending.is_none()
+            && let Some(last) = out.last()
+            && let Some(pos) = last.rfind("https://").or_else(|| last.rfind("http://"))
+        {
+            let url = &last[pos..];
+            if url.chars().all(is_url_char) && url.len() > 12 {
+                let merged = out.pop().unwrap_or_default();
+                pending = Some(merged);
+            }
+        }
+    }
+    if let Some(acc) = pending {
+        out.push(acc);
+    }
+    out.join("\n")
 }
 
 #[cfg(test)]

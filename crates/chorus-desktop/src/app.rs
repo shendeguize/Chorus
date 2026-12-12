@@ -102,6 +102,8 @@ struct Options {
     scroll_demo: bool,
     truncation_demo: bool,
     quiet_demo: bool,
+    copy_url_demo: bool,
+    launch_cursor_login: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -134,6 +136,8 @@ fn parse_args() -> Options {
         scroll_demo: false,
         truncation_demo: false,
         quiet_demo: false,
+        copy_url_demo: false,
+        launch_cursor_login: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -169,6 +173,8 @@ fn parse_args() -> Options {
             "--scroll-demo" => options.scroll_demo = true,
             "--truncation-demo" => options.truncation_demo = true,
             "--quiet-demo" => options.quiet_demo = true,
+            "--copy-url-demo" => options.copy_url_demo = true,
+            "--launch-cursor-login" => options.launch_cursor_login = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -288,6 +294,8 @@ struct Snapshot {
     results_truncated: bool,
     /// 最后一次收到输出的时间（UI 提示静默用；由 worker 侧统计）。
     last_output_at: Option<std::time::Instant>,
+    /// CLI 前置提示（信任/登录）。登录时含完整可复制链接。
+    prompt_hint: Option<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -340,6 +348,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         agents: Vec::new(),
         results_truncated: false,
         last_output_at: None,
+        prompt_hint: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -577,6 +586,7 @@ fn spawn_worker(
             agents: Vec::new(),
             results_truncated: false,
             last_output_at: None,
+            prompt_hint: None,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -977,6 +987,10 @@ fn spawn_worker(
                                                         let _ = emulator.feed(data);
                                                         last_snapshot.last_output_at =
                                                             Some(std::time::Instant::now());
+                                                        last_snapshot.prompt_hint =
+                                                            chorus_core::prompt::detect_hint(
+                                                                &emulator.screen_text(),
+                                                            );
                                                     }
                                                     chorus_proto::Event::SessionResized {
                                                         rows,
@@ -1032,6 +1046,12 @@ fn spawn_worker(
                                                 }
                                                 continue;
                                             }
+                                            // 订阅时（回放已喂入 emulator）立即识别一次前置提示：
+                                            // 登录页是历史输出，不会再有 PtyChunk 触发检测。
+                                            last_snapshot.prompt_hint =
+                                                chorus_core::prompt::detect_hint(
+                                                    &emulator.screen_text(),
+                                                );
                                             if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
                                                 eprintln!(
                                                     "desktop: subscribed {id} replay={} screen_len={} pending_approval={}",
@@ -1208,6 +1228,8 @@ struct Desktop {
     results_truncated: bool,
     /// 最后一次收到输出的时间（用于「长时间无输出」提示）。
     last_output_at: Option<std::time::Instant>,
+    /// CLI 前置提示（信任/登录），由共享识别逻辑产出。
+    prompt_hint: Option<String>,
     /// 全局搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     search_scanned: usize,
@@ -1382,6 +1404,7 @@ impl Desktop {
             self.agents = snapshot.agents;
             self.results_truncated = snapshot.results_truncated;
             self.last_output_at = snapshot.last_output_at;
+            self.prompt_hint = snapshot.prompt_hint;
             self.search_hits = snapshot.search_hits;
             self.search_scanned = snapshot.search_scanned;
             self.search_query = snapshot.search_query;
@@ -1769,6 +1792,26 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+        }
+        // Cmd+Shift+U：复制状态栏里的登录 URL（cursor 等 agent 的登录链接常被折行，需可复制）
+        if event.keystroke.modifiers.platform && event.keystroke.modifiers.shift && key == "u" {
+            let source = self
+                .prompt_hint
+                .clone()
+                .unwrap_or_else(|| self.status.clone());
+            match chorus_term::reflow_urls(&source)
+                .split_whitespace()
+                .find(|token| token.starts_with("https://") || token.starts_with("http://"))
+                .map(str::to_string)
+            {
+                Some(url) => {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
+                    self.status = format!("登录链接已复制: {url}");
+                }
+                None => self.status = "当前没有可复制的链接".into(),
+            }
+            cx.notify();
+            return;
         }
         // Cmd+Shift+F：跨会话全局搜索
         if event.keystroke.modifiers.platform && event.keystroke.modifiers.shift && key == "f" {
@@ -3734,6 +3777,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 agents: Vec::new(),
                 results_truncated: false,
                 last_output_at: None,
+                prompt_hint: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -3768,6 +3812,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         scroll_demo: false,
         truncation_demo: false,
         quiet_demo: false,
+        copy_url_demo: false,
+        launch_cursor_login: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3795,6 +3841,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_scroll_demo = options.scroll_demo;
     let options_truncation_demo = options.truncation_demo;
     let options_quiet_demo = options.quiet_demo;
+    let options_copy_url_demo = options.copy_url_demo;
+    let options_launch_cursor_login = options.launch_cursor_login;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3844,6 +3892,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         results_filter: 0,
         results_truncated: false,
         last_output_at: None,
+        prompt_hint: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -3906,6 +3955,82 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_launch_cursor_login {
+            let cl_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                // 通过 daemon 创建 cursor-agent 会话并回车触发登录页（E2E 复现用）
+                cl_view
+                    .update(cx, |state, _cx| {
+                        let _ = state.requests.send(Request::CreateSession {
+                            program: "/Applications/Cursor.app/Contents/Resources/app/bin/cursor"
+                                .into(),
+                            agent: "cursor-cli".into(),
+                            workspace: std::env::var("CHORUS_CURSOR_WS")
+                                .unwrap_or_else(|_| "/tmp/cursor-login-ws".into()),
+                            worktree: false,
+                        });
+                    })
+                    .ok();
+                cx.background_executor()
+                    .timer(Duration::from_millis(18000))
+                    .await;
+                let session = cl_view
+                    .update(cx, |state, _cx| state.active_session_id())
+                    .ok()
+                    .flatten();
+                if let Some(session) = session {
+                    cl_view
+                        .update(cx, |state, _cx| {
+                            let _ = state.requests.send(Request::SendRaw {
+                                session,
+                                data: "\r".into(),
+                            });
+                        })
+                        .ok();
+                }
+                eprintln!("desktop: cursor-login triggered");
+            })
+            .detach();
+        }
+        if options_copy_url_demo {
+            let cu_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                // 轮询等待：登录页可能十几秒后才出现（agent 首次自安装）
+                let mut url_len = 0usize;
+                let mut hint: Option<String> = None;
+                for _ in 0..70 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500))
+                        .await;
+                    let measured = cu_view
+                        .update(cx, |state, _cx| {
+                            let source = state
+                                .prompt_hint
+                                .clone()
+                                .unwrap_or_else(|| state.status.clone());
+                            let url = chorus_term::reflow_urls(&source)
+                                .split_whitespace()
+                                .find(|t| t.starts_with("https://") || t.starts_with("http://"))
+                                .map(|t| t.len())
+                                .unwrap_or(0);
+                            (url, state.prompt_hint.clone())
+                        })
+                        .ok();
+                    if let Some((len, hint_now)) = measured {
+                        url_len = len;
+                        hint = hint_now;
+                        if url_len > 0 {
+                            break;
+                        }
+                    }
+                }
+                eprintln!(
+                    "desktop: copy-url-demo url_len={url_len} hint={}",
+                    hint.unwrap_or_else(|| "(none)".into())
+                );
             })
             .detach();
         }

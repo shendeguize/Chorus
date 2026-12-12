@@ -401,6 +401,32 @@ impl App {
     }
 
     /// 用户回话（发送输入）后清除「需要关注」状态。
+    /// 当前屏幕里的登录链接（完整形式，已把折行拼回）。
+    ///
+    /// 同时看「渲染后的屏幕」与「原始输出缓冲」：屏幕会把 URL 折行并混入边框字符，
+    /// 原始缓冲里则是连续的一整段，两者取更长的那个。
+    pub fn login_url(&self) -> Option<String> {
+        let from_screen = chorus_core::prompt::extract_url(&self.output_text());
+        let raw = String::from_utf8_lossy(&self.output).to_string();
+        let from_raw = chorus_core::prompt::extract_url(&raw);
+        match (from_screen, from_raw) {
+            (Some(a), Some(b)) => Some(if b.len() > a.len() { b } else { a }),
+            (Some(a), None) => Some(a),
+            (None, b) => b,
+        }
+    }
+
+    /// 状态栏文案：登录链接太长放不下，折叠成「按 u 复制」提示。
+    pub fn status_line(&self) -> String {
+        if let Some(url) = self.login_url() {
+            return format!(
+                "agent 需要登录：按 u 复制链接（{} 字符）到剪贴板，或用浏览器打开",
+                url.chars().count()
+            );
+        }
+        self.status.clone()
+    }
+
     /// 长时间无输出时的状态栏后缀（20s 起提示，帮用户区分「卡住」与「在等」）。
     pub fn quiet_suffix(&self) -> Option<String> {
         self.last_output_at
@@ -1596,9 +1622,9 @@ impl App {
         } else if self.raw_mode {
             format!("[RAW] Ctrl+B 退出 · {}", self.status)
         } else if let Some(suffix) = quiet {
-            format!("{} {suffix}", self.status)
+            format!("{} {suffix}", self.status_line())
         } else {
-            self.status.clone()
+            self.status_line()
         };
         let style = if self.needs_attention && !self.input_mode {
             Style::default().bg(Color::Yellow).fg(Color::Black)
@@ -1698,31 +1724,12 @@ fn strip_ansi(input: &str) -> String {
     out
 }
 
-/// 只保留小写字母与数字，便于跨「空格/控制序列」匹配。
-fn normalize(text: &str) -> String {
-    text.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
 /// 识别交互式 CLI 的前置提示（中英文），返回给用户的操作提示。
 ///
-/// CLI 输出常把单词拆开并插入光标移动序列，所以先 normalize 再匹配关键词。
+/// 与桌面共用 `chorus_core::prompt`：CLI 输出常把单词拆开并插入光标移动序列，
+/// 登录链接还会被终端宽度折行 —— 这些都收敛在共享实现里，避免两端行为漂移。
 fn detect_prompt_hint(text: &str) -> Option<String> {
-    let plain = normalize(&strip_ansi(text));
-    let last_pos = |patterns: &[&str]| patterns.iter().filter_map(|p| plain.rfind(p)).max();
-    let trust = last_pos(&["trustthisfolder", "doyoutrust", "quicksafetycheck"]);
-    let login = last_pos(&["selectloginmethod", "logini", "signin", "authenticate"]);
-    // 出现多个提示时，取文本中最后出现的那个（最能代表当前屏幕）
-    match (trust, login) {
-        (Some(t), Some(l)) if l > t => {
-            Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into())
-        }
-        (Some(_), _) => Some("agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into()),
-        (None, Some(_)) => Some("agent 需要登录：按 i 输入后回车，或先在该终端完成登录".into()),
-        (None, None) => None,
-    }
+    chorus_core::prompt::detect_hint(&strip_ansi(text))
 }
 
 /// 把按键编码为终端字节（原始按键转发用）。

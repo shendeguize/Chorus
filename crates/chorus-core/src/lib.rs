@@ -10,6 +10,7 @@
 pub mod acp;
 pub mod audit;
 pub mod log;
+pub mod prompt;
 pub mod report;
 pub mod session;
 
