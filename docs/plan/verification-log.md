@@ -3448,6 +3448,13 @@
   CI 中这两组已**移除 skip**，恢复正常运行。
 - **顺带收益**：WASM 壳空闲时的 IPC 请求量从 ~10/秒 降到 ~0.3/秒，daemon CPU 显著下降。
 
+## V-2026-12-12-295 · v0.1.2 发布（V-290 修复）
+
+- tag `v0.1.2` → release workflow 6 job 全绿；产物下载实测 `version=0.1.2`、`created_ms` 生效
+- 常规 CI（含恢复的 `e2e-wasm-client` 与 `e2e-wasm-reconnect`）全绿，85 组 E2E 全跑
+- 已知缺陷清单在 v0.1.2 后为**空**
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
