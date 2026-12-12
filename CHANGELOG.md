@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-12
+
+### Fixed
+- **桌面「Agent 思考中」指示从不出现**：`send()` 从未设置等待态；且 PTY 回显会在毫秒级
+  清除它。现在记录发送时的区块基线，只有「新增区块 + 1200ms 静默窗口」才算 agent 回复
+  （30s 超时兜底）。等待期间轮询自动切到 40ms，回复更跟手。
+- **UI 辅助文字对比度不达标**：`FAINT`（会话 id / 时间戳 / 辅助提示）在深色背景上
+  `3.15–3.35:1`，低于 WCAG AA 的 4.5:1。提升到 `0x828d99`，实测 `4.69–5.72:1`。
+  新增单测 `theme_contrast_meets_wcag_aa` 对 TEXT/MUTED/FAINT × 5 个背景面逐一断言，
+  后续调色若破坏对比度会直接测试失败。
+- **WASM 控制面刷新洪水**（V-290 根因）：100ms 循环无条件刷新 agents（每次都让 daemon
+  重新探测 8 个 agent CLI）与 results，40 秒内 213 + 218 次请求；现节流为
+  agents 5s、results 1s 且仅事件计数变化时刷新。
+
+### Changed
+- 桌面新增 `--await-demo` 与对应 E2E 断言；`e2e-desktop` 覆盖「等待指示」场景。
+- `e2e-wasm-client` / `e2e-wasm-reconnect` 从 CI 的 known-flaky 豁免中移除，恢复正常运行。
+
 ## [0.1.2] - 2026-12-12
 
 ### Fixed
