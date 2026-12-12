@@ -3526,6 +3526,14 @@
 - 实测（本机）：窗口自适应该屏为 **1250×814**，开窗 148ms。
 - 新增单测 `adaptive_window_size_clamps_to_readable_range`（小屏/中屏/大屏/无屏幕信息四种）。
 
+## V-2026-12-12-302 · v0.1.4 发布（对话优先布局）
+
+- tag `v0.1.4` → release workflow 6 job 全绿
+- 产物实测：下载 `Chorus-macos-app.zip` 解包得 `.app`，用其中的 `chorus-desktop --probe`
+  成功连上 daemon 并输出快照 JSON；同时 `chorus-cli info` 报 `version=0.1.4`
+- 本版：对话优先布局（默认 648→920px）、中文行高 1.71 倍、首启窗口自适应
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.4
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
