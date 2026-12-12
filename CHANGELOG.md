@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-13
+
+### Added
+- **ACP 审批显示「会改什么」**：上一版把 ACP 工具审批接进了审批流，但 detail 只有
+  `tool=Write id=0` —— 用户看到「Write /path/x.txt」就要决定批准，**等于盲签**。
+  ACP 的 `toolCall.content` 其实带着完整 diff，现在解析出来：
+  ```
+  新增 /private/tmp/demo3.txt（0 → 1 行）
+  tool=Write id=0
+  ```
+  - `AcpDiff { path, old_text, new_text }` + `summary()`（新增/修改 + 行数变化）
+    + `preview(limit)`（`-`/`+` 行预览，供后续面板展开）
+  - TUI 状态栏直接可见：`需审批: … Write …/t.txt · 新增 …/t.txt（0 → 1 行）`
+- 单测 2 个（`parses_diff_from_permission_request` / `diff_summary_marks_modification`），
+  测试数 172 → 174。
+- E2E：`acp-approval-diff-ok`。
+
+### Note
+- 本轮**第二次**踩到「改完代码忘了 `cargo build` 就验证」的坑（读旧二进制导致误判
+  diff 未生效）。已写进验证日志作为流程约束。
+
 ## [0.8.1] - 2026-12-13
 
 ### Fixed
