@@ -1043,6 +1043,7 @@ name = "chorus-core"
 version = "0.7.3"
 dependencies = [
  "chorus-host",
+ "chorus-plugins-official",
  "chorus-proto",
  "chorus-term",
  "serde",

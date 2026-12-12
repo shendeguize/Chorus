@@ -588,7 +588,12 @@ impl SessionManager {
         self.create_with_backend(Box::new(pty), &spec, agent, workspace)
     }
 
-    /// 用指定后端创建会话（ACP 等非 PTY 承载方式走这里）。
+    /// 用 PTY 后端创建会话（等价于 `create_with_backend_protocol(.., "cli")`）。
+    ///
+    /// **契约**：任何非 PTY 的承载方式（ACP 等）都必须走
+    /// [`Self::create_with_backend_protocol`] 并显式传入协议名。
+    /// 协议会写入 `<id>.meta.json`，`resume` 依赖它选择正确后端 ——
+    /// 漏传会导致会话恢复后变成「running 但无输出」的空会话（曾发生两次）。
     pub fn create_with_backend(
         &self,
         pty: Box<dyn AgentBackend>,

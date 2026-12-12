@@ -4143,6 +4143,29 @@
 - 本版：`SessionMeta` 持久化 `protocol`，resume 按协议选后端（ACP 会话不再变空会话）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.3
 
+## V-2026-12-13-343 · 把「协议一致性」从人肉检查变成机器审计
+
+- 背景：ACP 支持在两个入口各出一次同类问题（`create` 在 v0.7.0 修、`resume` 在 v0.7.3 修）。
+  上轮的教训是「新增承载方式时要检查所有创建入口」——本轮把它**固化成测试**，
+  而不是等着第三次暴露。
+- 先数清入口（这是关键一步）：
+  ```
+  daemon create           → 已按 protocol 分支（v0.7.0）
+  daemon resume           → 已按 meta.protocol 分支（v0.7.3）
+  桌面 create_with_worktree → 走 daemon create（继承修复）
+  demo / probe 脚本        → 走 client.create（cli 协议）
+  ```
+  确认只有 `create` 与 `resume` 两条派生路径，审计范围因此是完整的。
+- 新增 `crates/chorus-core/tests/protocol_consistency.rs`（3 个用例）：
+  1. `session_meta_records_protocol` —— 任何会话的 `meta.json` 必须含 `protocol`
+  2. `legacy_meta_without_protocol_is_readable` —— 手工删掉 `protocol` 字段后
+     仍能识别为中断会话并 resume（保证升级不砸历史数据）
+  3. `resume_preserves_acp_backend` —— ACP 会话 resume 后 `meta.json` 仍是 `acp`
+     （这是 v0.7.3 那个缺陷的**回归门禁**）
+- 另在 `SessionManager::create` 上写明契约：非 PTY 承载方式必须走
+  `create_with_backend_protocol` 并显式传协议名，漏传会导致恢复后变成空会话。
+- 测试数 166 → 169。这三个用例不需要人工场景即可拦住同类回归。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

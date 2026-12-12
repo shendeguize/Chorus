@@ -15,3 +15,6 @@ thiserror.workspace = true
 serde.workspace = true
 serde_bytes.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+chorus-plugins-official = { path = "../chorus-plugins-official" }
