@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+### Added
+- **每会话 git worktree（多 Agent 并行隔离）**：`create --worktree` 让每个会话在
+  `<repo>/.chorus/worktrees/<agent>-<ts>`（detached HEAD）里工作，同一仓库多个 agent
+  互不覆盖；`resume` 回到同一目录，`prune` 自动 `git worktree remove` 回收。
+  非 git 仓库明确报错。
+  此前 README 声称支持 worktree 但代码零实现，本版补齐并修正文案。
+
+### Fixed
+- **`--workspace` 此前未生效为 cwd（重要）**：`create` 的 `spec.cwd` 只取请求的 `cwd` 字段，
+  缺省时继承 daemon 自身工作目录。现在默认 `cwd = workspace`，所有会话都在用户指定目录里运行。
+
+### Changed
+- E2E 83 组（新增 `e2e-worktree`），单测 150。
+
 ## [0.1.4] - 2026-12-12
 
 ### Changed（布局与排版：对话优先）
