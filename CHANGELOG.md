@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-12
+
+### Added
+- TUI 会话隔离 E2E 断言：`--session` 指定两个会话时输出互不串扰（A 不串 B、B 不串 A）。
+
+### Changed
+- `CHORUS_TUI_DEBUG` 从写 stderr 改为写文件（TTY 下 stderr 会被全屏画面覆盖，此前实际看不到日志）。
+- 排查结论记录：桌面「切换会话内容不跟随」缺陷（v0.2.2 已修）在 Web 与 TUI **不存在**
+  —— Web 的点击直接重订阅，TUI 主循环按 `active != subscribed` 重建订阅。
+
 ## [0.2.2] - 2026-12-12
 
 ### Fixed
