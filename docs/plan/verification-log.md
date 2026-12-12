@@ -4204,6 +4204,12 @@
     拿不到可 load 的 id —— 这正是本轮实现时踩到的：第一版只写了 resume 路径）
 - 测试数 169 → 170。
 
+## V-2026-12-13-346 · v0.8.0 发布（ACP 上下文恢复）
+
+- tag `v0.8.0` → release workflow 6 job 全绿，Release 5 个产物
+- 本版：resume 时优先 `session/load` 恢复 ACP 对话上下文，失败回退新建
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
