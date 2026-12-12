@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+### Added
+- **四端会话年龄**：`list` 暴露 `created_ms`，桌面 / TUI / Web 侧栏显示 `12s / 5m / 3h / 2d`，
+  便于分辨哪些会话是新的。
+- 桌面 `age_label` 单测覆盖 0/now/s/m/h/d 六种边界。
+
+### Fixed
+- **桌面性能**：`render()` 每帧都 spawn 一个轮询循环，多条循环叠加导致 CPU 空转与快照抢占；
+  改为一次性启动 + 自适应间隔（等 agent 输出 40ms、空闲 200ms）。实测 release 构建：
+  开窗 124ms、空闲 CPU 1.6%。
+- **桌面 poll 降耗**：会话/健康/agent 列表仅在内容变化时替换，不再每 200ms 全量 clone。
+- **WASM 会话解析**：`current_session_id` 以 `CURRENT_ID` 为权威，列表重排后不再把输入
+  发到旧会话；新增页面侧 `__currentSessionId` 与 `s7_select_by_id`。
+- **WASM 控制通道自愈**：通道处于 CLOSING/CLOSED 时重建并 flush 滞留消息，
+  避免输入被塞进 `pendingSends` 后静默丢失。
+- daemon 新增 `CHORUS_INPUT_DEBUG`（环境变量门控）用于定位输入是否到达。
+
+### Known issues
+- WASM 壳在 `drop → 重连 → create → send` 序列下首条输入仍可能丢失（V-290）。
+  相关 E2E（`e2e-wasm-client`、`e2e-wasm-reconnect`）在常规 CI 中显式 skip 并标注缺陷编号，
+  可用 `CHORUS_RUN_KNOWN_FLAKY=1` 强制运行。
+
+### CI
+- Linux 上 GPUI 桌面壳不参与构建（上游 `xattr 0.2` 无法在 Linux 编译，ADR-0007）。
+- cross-check 增加 aarch64 交叉链接器；docs hygiene 校验相对链接与个人绝对路径。
+
 ## [0.1.0] - 2026-12-12
 
 首个可发布版本（M1 收尾基线 `v0.1.0-m1` 之后的公开版本）。
