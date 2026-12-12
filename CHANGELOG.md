@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-12
+
+### Fixed
+- **TUI 状态栏永久卡在「按 i 输入回答」**（真实 claude 链路实测暴露）：
+  确认信任目录、进入 REPL 后，状态栏仍然一直提示要回答信任问题。两层根因：
+  1. 原实现扫描「尾部 4000 字符」历史，信任页滚出屏幕后仍留在历史里 →
+     改为扫描**当前屏幕**。
+  2. 清除条件用 `status.starts_with("agent 在询问")` **匹配中文文案**，
+     文案对不上就永不清理 → 改为**显式标记字段** `prompt_hint_active`。
+  修后状态栏正确恢复为「已就绪」。
+
+### Added
+- `scripts/e2e-real-agent-prompt.sh`：真实 claude **完整链路**端到端 ——
+  信任页 → REPL → 发 prompt → 模型回复 → 成果导出，全部自动化断言。
+  **默认 SKIP**（消耗模型额度），需 `CHORUS_REAL_PROMPT=1` 才运行，故不进常规 CI。
+  实测通过：
+  ```
+  real-prompt-trust-hint-ok / real-prompt-repl-ok / real-prompt-hint-cleared-ok
+  real-prompt-reply-ok: 模型回复了 CHORUS_REAL_PROMPT_OK
+  real-prompt-results-ok
+  ```
+- 单测 `clears_prompt_hint_once_prompt_leaves_screen`（测试数 152 → 153）。
+
+### Changed
+- README 移除「真实 agent 完整 prompt 流程尚未验证」这条已知限制（现已验证）。
+
 ## [0.6.0] - 2026-12-12
 
 ### Added
