@@ -77,8 +77,8 @@ node scripts/cdp-drive.mjs script "http://${http_addr}/?token=web-token" "$web_s
   "!!document.getElementById('sessions')" >"$tmp/web.out" 2>"$tmp/web.err" \
   || { echo "Web 会话视图失败"; tail -8 "$tmp/web.err"; exit 1; }
 web_result=$(grep -o 'CDP-PASS script result="[^"]*"' "$tmp/web.out" | sed 's/.*result="//;s/"$//')
-web_run_id=$(printf '%s' "$web_result" | tr '|' '\n' | grep ' · run-agent · running$' | sed 's/ · .*//')
-web_exit_row=$(printf '%s' "$web_result" | tr '|' '\n' | grep " · exit-agent · exit=0$")
+web_run_id=$(printf '%s' "$web_result" | tr '|' '\n' | grep -E ' · run-agent · running( · [0-9]+[smhd])?$' | sed 's/ · .*//')
+web_exit_row=$(printf '%s' "$web_result" | tr '|' '\n' | grep -E " · exit-agent · exit=0( · [0-9]+[smhd])?$")
 web_exit_id=${web_exit_row%% · *}
 [ "$web_run_id" = "$running" ] || { echo "Web 运行会话 id 不一致: ${web_run_id} vs ${running}"; exit 1; }
 [ "$web_exit_id" = "$exited" ] || { echo "Web 退出会话 id 不一致: ${web_exit_id} vs ${exited}"; exit 1; }
