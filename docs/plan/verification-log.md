@@ -3586,6 +3586,18 @@
 - 截图：`docs/assets/desktop-worktree-dialog.png`
 - 结论：worktree 从「CLI 专属」变成四端一致能力。
 
+## V-2026-12-12-306 · v0.2.1 发布（worktree 四端入口）
+
+- tag `v0.2.1` → release workflow 6 job 全绿
+- **用发布版 .app 实测 worktree 入口**：
+  ```
+  app/Chorus.app/Contents/MacOS/chorus-desktop --worktree-demo
+  → desktop: created session … worktree=true
+  → daemon list: shell /private/tmp/rel021/wt/repo/.chorus/worktrees/shell-1797060165828
+  ```
+- 本版：桌面对话框 / TUI 面板 / Web 面板 三处均有 worktree 开关，E2E 各有一条断言
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.1
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
