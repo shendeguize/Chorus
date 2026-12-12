@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-13
+
+### Fixed
+- **桌面创建的 cursor 会话秒退**（上轮遗留的未定位问题，本轮查到根因）：
+  桌面壳调用 `CreateSession` 时传的是**空参数数组**，而 `cursor` 必须先带 `agent`
+  子命令才进入终端交互模式；不带子命令时它打开编辑器后静默 `exit=0`。
+  - 新增 `AgentAdapter::default_args()`（默认空），`CursorCli` 返回 `["agent"]`
+  - daemon `create`：**args 为空时套用适配器默认参数**
+  - 这是架构缺陷：trait 只有固定空 args 的 `spawn_spec()`，没有任何「默认参数」概念，
+    所以任何需要子命令的 CLI 都会在「不显式传 args」的调用方那里失效。
+- 排查过程（已排除的三个假设，记录在验证日志）：
+  PATH 缺 nvm（把 cursor 放到同样 PATH 下行为一致）、数据目录、TTY。
+  决定性对比是「同一个 autospawn daemon 上，CLI 建的会话正常、桌面建的不正常」。
+
+### Added
+- 单测 `cursor_adapter_needs_agent_subcommand` / `other_adapters_have_no_default_args`
+  （测试数 162 → 164）。
+- E2E `adapter-default-args-ok`。
+
 ## [0.7.1] - 2026-12-13
 
 ### Fixed
