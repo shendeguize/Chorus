@@ -3641,6 +3641,13 @@
   （同时断言 A 不串 B、B 不串 A）
 - 附带改进：`CHORUS_TUI_DEBUG` 从 stderr 改为写文件（TTY 下 stderr 会被画面覆盖）。
 
+## V-2026-12-12-310 · v0.2.3 发布
+
+- tag `v0.2.3` → release workflow 6 job 全绿
+- 本版：TUI 会话隔离 E2E 断言、`CHORUS_TUI_DEBUG` 改写文件、
+  记录「桌面切换缺陷在 Web/TUI 不存在」的排查结论
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.3
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
