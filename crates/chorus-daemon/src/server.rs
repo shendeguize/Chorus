@@ -1670,17 +1670,38 @@ pub(crate) fn execute(
                                "interrupted": s.interrupted, "created_ms": s.created_ms});
                     if health {
                         let pending = manager.approval_pending(&s.id).unwrap_or(false);
-                        let results_count = manager
-                            .snapshot(&s.id, 8 * 1024)
+                        // 成果计数需解析 tail（较贵）。按 (id, last_seq) 缓存：
+                        // 桌面每 200ms 轮询一次 list health，40 会话时全量重解析会吃掉单核近两成。
+                        static RESULTS_CACHE: std::sync::OnceLock<
+                            std::sync::Mutex<std::collections::HashMap<String, (u64, usize)>>,
+                        > = std::sync::OnceLock::new();
+                        let results_cache = RESULTS_CACHE.get_or_init(|| {
+                            std::sync::Mutex::new(std::collections::HashMap::new())
+                        });
+                        // 先用内存中的事件序号判断缓存是否新鲜；只有序号变化才读 8KB tail 解析
+                        let seq_now = manager.current_seq(&s.id).unwrap_or(0);
+                        let cached = results_cache
+                            .lock()
                             .ok()
-                            .map(|snapshot| {
-                                let mut emulator = chorus_term::Emulator::new(40, 160);
-                                let _ = emulator.feed(snapshot.tail.as_bytes());
-                                let blocks =
-                                    chorus_core::report::parse_blocks(&emulator.screen_text());
-                                chorus_core::report::collect_results(&blocks).len()
-                            })
-                            .unwrap_or(0);
+                            .and_then(|cache| cache.get(&s.id).copied())
+                            .filter(|(seq, _)| *seq == seq_now);
+                        let results_count = match cached {
+                            Some((_, count)) => count,
+                            None => match manager.snapshot(&s.id, 8 * 1024) {
+                                Ok(snapshot) => {
+                                    let mut emulator = chorus_term::Emulator::new(40, 160);
+                                    let _ = emulator.feed(snapshot.tail.as_bytes());
+                                    let blocks =
+                                        chorus_core::report::parse_blocks(&emulator.screen_text());
+                                    let count = chorus_core::report::collect_results(&blocks).len();
+                                    if let Ok(mut cache) = results_cache.lock() {
+                                        cache.insert(s.id.clone(), (seq_now, count));
+                                    }
+                                    count
+                                }
+                                Err(_) => 0,
+                            },
+                        };
                         row["approval_pending"] = json!(pending);
                         row["results_count"] = json!(results_count);
                     }

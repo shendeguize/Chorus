@@ -182,4 +182,30 @@ grep -qE "codex\t(installed|missing)" "$tmp/agents.txt" \
   || { echo "agents 命令缺少 codex"; cat "$tmp/agents.txt"; exit 1; }
 echo "agents-ok: $(tr '\n' ';' <"$tmp/agents.txt")"
 
+# list health 缓存正确性：新增成果后计数必须更新（缓存按内存事件序号失效）
+hc=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf '\$ t1\ntest result: ok. 150 passed\n\n'; while read _x; do printf '\$ t2\ntest result: ok. 2 passed\n\n'; done" \
+  --agent health-cache --workspace /tmp)
+sleep 1.2
+before=$($CLI --socket "$tmp/d.sock" --json list --health | python3 -c "
+import json,sys
+rows=json.load(sys.stdin)
+print(next((r.get('results_count', -1) for r in rows if r['id']=='$hc'), -1))" 2>/dev/null)
+[ "$before" -ge 1 ] || { echo "初始成果计数异常: $before"; exit 1; }
+$CLI --socket "$tmp/d.sock" send "$hc" $'go\n' >/dev/null
+for _ in $(seq 1 20); do
+  sleep 0.5
+  after=$($CLI --socket "$tmp/d.sock" --json list --health | python3 -c "
+import json,sys
+rows=json.load(sys.stdin)
+print(next((r.get('results_count', -1) for r in rows if r['id']=='$hc'), -1))" 2>/dev/null)
+  [ "${after:-0}" -gt "${before:-0}" ] && break
+done
+after=$($CLI --socket "$tmp/d.sock" --json list --health | python3 -c "
+import json,sys
+rows=json.load(sys.stdin)
+print(next((r.get('results_count', -1) for r in rows if r['id']=='$hc'), -1))" 2>/dev/null)
+[ "$after" -gt "$before" ] || { echo "缓存未失效（${before} → ${after}）"; exit 1; }
+echo "health-cache-ok: 新增成果后计数从 ${before} 更新到 ${after}"
+
 echo "e2e-cross-shell-health OK: 成果数=2、审批提示与 agent 探测在 CLI/桌面/TUI/Web/WASM 一致"

@@ -34,6 +34,18 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# CLI 子命令完整性：--help 必须列出核心子命令（防止大段误删）
+help_out=$(cargo run --quiet -p chorus-cli -- --help 2>/dev/null || true)
+missing=""
+for cmd in list create send kill search export-results export-html share agents doctor; do
+  printf '%s' "$help_out" | grep -qE "^ *$cmd[ \t]" || missing="$missing $cmd"
+done
+if [ -n "$missing" ]; then
+  echo "FAIL CLI 缺少子命令:$missing"; fail=1
+else
+  echo "ok   CLI 子命令完整性"
+fi
+
 # 已跟踪文件名合法性：含换行/引号/反斜杠的文件名会让 Windows checkout 直接失败
 bad_names=$(git ls-files -z | python3 -c '
 import sys

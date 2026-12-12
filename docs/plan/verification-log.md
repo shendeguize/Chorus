@@ -3762,6 +3762,26 @@
 - 本版：成果完整性诚实化（日志压缩时明确提示），daemon `results` 增完整性元数据
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.3
 
+## V-2026-12-12-319 · 性能：list health 87× 提速 + 两处自我保护
+
+- **性能缺陷**：桌面每 200ms 轮询 `list health`，daemon 对**每个会话**读 8 KiB tail
+  并用终端仿真器重新解析成果 —— 40 会话实测 **38.7–43.6ms/次**，约占单核 20%。
+- 修复分两步：
+  1. 按 `(id, last_seq)` 缓存成果计数 → 12.4ms（仍要读 tail 拿 last_seq）
+  2. 新增 `SessionManager::current_seq()`（**纯内存读事件序号，不碰磁盘**），
+     用内存序号判断缓存是否新鲜 → **0.5ms**
+  ```
+  43.6ms → 0.5ms（约 87×）
+  ```
+- **正确性验证**（缓存必须能失效）：向会话追加输出产生第 2 条成果后，
+  计数从 1 → 2（E2E `health-cache-ok`）。
+- **两处自我保护**（都是本轮踩过的坑）：
+  - `check-docs` 增加「CLI 子命令完整性」：`--help` 必须列出 list/create/send/kill/search/
+    export-results/export-html/share/agents/doctor，防止大段误删（我这轮就误删了 591 行，
+    靠 `git checkout` 恢复）
+  - 顺带补上 `agents` 命令在 `--help` 里缺失（此前存在但无文档）
+- 新增 CLI `list --health`（带 results 数），供脚本化健康检查。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -1105,6 +1105,15 @@ impl SessionManager {
         Ok(out)
     }
 
+    /// 轻量查询：会话当前事件序号（纯内存，不读日志），用于健康信息缓存失效判断。
+    pub fn current_seq(&self, id: &str) -> Option<u64> {
+        self.sessions
+            .lock()
+            .ok()?
+            .get(id)
+            .map(|session| session.next_seq.load(Ordering::SeqCst))
+    }
+
     fn get(&self, id: &str) -> Result<Arc<Session>, CoreError> {
         self.sessions
             .lock()

@@ -175,27 +175,54 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (cmd, cmd_args) = rest.split_first().ok_or("缺少子命令（--help 查看）")?;
     match cmd.as_str() {
         "list" => {
-            let sessions = client.list()?;
-            if json_out {
-                let rows: Vec<_> = sessions
-                    .iter()
-                    .map(|s| {
-                        serde_json::json!({
-                            "id": s.id, "agent": s.agent, "workspace": s.workspace,
-                            "pid": s.pid, "exit_code": s.exit_code,
-                            "created_ms": s.created_ms
-                        })
-                    })
-                    .collect();
-                outln!("{}", serde_json::to_string_pretty(&rows)?);
+            let want_health = cmd_args.iter().any(|arg| arg == "--health");
+            if want_health {
+                let value = client.call(serde_json::json!({"cmd":"list","health":true}))?;
+                let rows = value["sessions"].as_array().cloned().unwrap_or_default();
+                if json_out {
+                    outln!("{}", serde_json::to_string_pretty(&rows)?);
+                } else {
+                    for s in rows {
+                        let state = match s["exit_code"].as_i64() {
+                            Some(code) => format!("exit={code}"),
+                            None if s["interrupted"].as_bool() == Some(true) => {
+                                "interrupted".to_string()
+                            }
+                            None => "running".to_string(),
+                        };
+                        outln!(
+                            "{}\t{}\t{}\t{}\tresults={}",
+                            s["id"].as_str().unwrap_or("?"),
+                            s["agent"].as_str().unwrap_or("?"),
+                            s["pid"].as_u64().unwrap_or(0),
+                            state,
+                            s["results_count"].as_u64().unwrap_or(0)
+                        );
+                    }
+                }
             } else {
-                for s in sessions {
-                    let state = match s.exit_code {
-                        Some(code) => format!("exit={code}"),
-                        None if s.interrupted => "interrupted".to_string(),
-                        None => "running".to_string(),
-                    };
-                    outln!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
+                let sessions = client.list()?;
+                if json_out {
+                    let rows: Vec<_> = sessions
+                        .iter()
+                        .map(|s| {
+                            serde_json::json!({
+                                "id": s.id, "agent": s.agent, "workspace": s.workspace,
+                                "pid": s.pid, "exit_code": s.exit_code,
+                                "created_ms": s.created_ms
+                            })
+                        })
+                        .collect();
+                    outln!("{}", serde_json::to_string_pretty(&rows)?);
+                } else {
+                    for s in sessions {
+                        let state = match s.exit_code {
+                            Some(code) => format!("exit={code}"),
+                            None if s.interrupted => "interrupted".to_string(),
+                            None => "running".to_string(),
+                        };
+                        outln!("{}\t{}\t{}\t{}", s.id, s.agent, s.pid, state);
+                    }
                 }
             }
         }
@@ -1047,7 +1074,7 @@ fn print_help() {
         "chorus-cli — 操作 Chorus daemon\n\n\
          全局: --socket <path> | --tcp <addr> --token <t> [--json]\n\n\
          子命令:\n  \
-         list                         列出会话\n  \
+         list [--health]              列出会话（--health 附带成果数）\n  \
          create --program p [--arg x] [--agent a] [--workspace w] [--worktree]\n  \
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
@@ -1072,7 +1099,8 @@ fn print_help() {
          approve|deny <id>            记录审批结论\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
-         search <q> [--session ID] [--max N] 跨会话搜索输出（默认扫全部会话）\n  \
+         agents [--refresh]           探测本机 agent（8 适配器）
+  search <q> [--session ID] [--max N] 跨会话搜索输出（默认扫全部会话）\n  \
   info                         守护进程信息\n  \
          snapshot <session>           会话快照（元信息+最近输出）\n  \
          plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
