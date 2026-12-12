@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-12
+
+### Fixed
+- **WASM 壳输入丢失（V-290，重要）**：100ms 循环**无条件**刷新 agents（`refresh:true`，
+  每次都让 daemon 重新探测 8 个 agent CLI）与 results，实测 40 秒内 213 + 218 次请求，
+  把控制通道占满，导致壳内输入排在这些请求之后被丢弃。
+  现在 agents 节流 5s、results 节流 1s 且仅在事件计数变化时刷新。
+  - `e2e-wasm-client`、`e2e-wasm-reconnect` 已从 CI 的 known-flaky 豁免中移除，恢复正常运行。
+  - 顺带收益：WASM 壳空闲 IPC 请求量从 ~10/秒 降到 ~0.3/秒。
+
 ## [0.1.1] - 2026-12-12
 
 ### Added
