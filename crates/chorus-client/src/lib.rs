@@ -596,8 +596,21 @@ impl DaemonClient {
         agent: &str,
         workspace: &str,
     ) -> std::io::Result<String> {
+        self.create_with_worktree(program, args, agent, workspace, false)
+    }
+
+    /// 创建会话；`worktree=true` 时为它在仓库内建独立 git worktree。
+    pub fn create_with_worktree(
+        &mut self,
+        program: &str,
+        args: &[String],
+        agent: &str,
+        workspace: &str,
+        worktree: bool,
+    ) -> std::io::Result<String> {
         let reply = self.call(json!({
-            "cmd":"create","program":program,"args":args,"agent":agent,"workspace":workspace
+            "cmd":"create","program":program,"args":args,"agent":agent,"workspace":workspace,
+            "worktree": worktree
         }))?;
         ensure_ok(&reply)?;
         reply["session"]

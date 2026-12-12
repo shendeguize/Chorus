@@ -43,6 +43,37 @@ struct SessionMeta {
     cwd: Option<String>,
     rows: u16,
     cols: u16,
+    /// 该会话的独立 git worktree 路径（可选；resume 时复用同一目录）。
+    #[serde(default)]
+    worktree: Option<String>,
+}
+
+/// 移除一个 git worktree 目录：优先 `git worktree remove`，失败则直接删目录。
+///
+/// 会话被 prune 时调用，避免 `.chorus/worktrees/*` 无限增长占用磁盘。
+fn remove_worktree(path: &str) {
+    let worktree = std::path::Path::new(path);
+    if !worktree.exists() {
+        return;
+    }
+    // worktree 的父级是 <repo>/.chorus/worktrees，再上一级是 .chorus，再上是 repo
+    if let Some(root) = worktree
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+    {
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("worktree")
+            .arg("remove")
+            .arg("--force")
+            .arg(worktree)
+            .output();
+    }
+    if worktree.exists() {
+        let _ = std::fs::remove_dir_all(worktree);
+    }
 }
 
 /// 会话日志存储统计。
@@ -277,6 +308,21 @@ impl SessionManager {
             .collect())
     }
 
+    /// 记录会话的 git worktree 路径（写入 meta，供 resume 复用与清理）。
+    pub fn record_worktree(&self, id: &str, path: &str) {
+        let meta_path = self.log.dir().join(format!("{id}.meta.json"));
+        let Ok(raw) = std::fs::read_to_string(&meta_path) else {
+            return;
+        };
+        let Ok(mut meta) = serde_json::from_str::<SessionMeta>(&raw) else {
+            return;
+        };
+        meta.worktree = Some(path.to_string());
+        if let Ok(updated) = serde_json::to_string_pretty(&meta) {
+            let _ = std::fs::write(&meta_path, updated);
+        }
+    }
+
     /// 恢复一个中断会话：按创建时保存的 meta 重新 spawn，返回新会话 id。
     pub fn resume(&self, id: &str) -> Result<String, CoreError> {
         {
@@ -299,7 +345,11 @@ impl SessionManager {
         let meta: SessionMeta =
             serde_json::from_str(&raw).map_err(|_| CoreError::NotFound(id.to_string()))?;
         let mut spec = PtySpawn::new(meta.program, meta.args);
-        spec.cwd = meta.cwd.map(PathBuf::from);
+        // worktree 会话：resume 时回到同一 worktree，保持改动上下文
+        spec.cwd = match &meta.worktree {
+            Some(path) if std::path::Path::new(path).exists() => Some(PathBuf::from(path)),
+            _ => meta.cwd.map(PathBuf::from),
+        };
         spec.rows = meta.rows;
         spec.cols = meta.cols;
         let new_id = self.create(spec, &meta.agent, &meta.workspace)?;
@@ -436,6 +486,14 @@ impl SessionManager {
         let mut removed_ids = Vec::new();
         for (_, id) in exited.into_iter().skip(keep) {
             let dir = self.log.dir();
+            // 先读出 worktree 路径（随后 meta 会被删除），并回收目录避免磁盘泄漏
+            let worktree = std::fs::read_to_string(dir.join(format!("{id}.meta.json")))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<SessionMeta>(&raw).ok())
+                .and_then(|meta| meta.worktree);
+            if let Some(path) = worktree {
+                remove_worktree(&path);
+            }
             let _ = std::fs::remove_file(dir.join(format!("{id}.log")));
             let _ = std::fs::remove_file(dir.join(format!("{id}.meta.json")));
             let _ = std::fs::remove_file(dir.join(format!("{id}.resumed")));
@@ -479,6 +537,7 @@ impl SessionManager {
                 .map(|path| path.to_string_lossy().into_owned()),
             rows: spec.rows,
             cols: spec.cols,
+            worktree: None,
         };
         if let Ok(raw) = serde_json::to_string_pretty(&meta) {
             let _ = std::fs::write(self.log.dir().join(format!("{id}.meta.json")), raw);

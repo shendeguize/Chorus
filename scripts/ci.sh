@@ -210,6 +210,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cross-shell-health.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
+  echo "==> e2e: git worktree isolation"
+  ./scripts/e2e-worktree.sh
   echo "==> e2e: agent catalog"
   ./scripts/e2e-agents.sh
   echo "==> e2e: readonly share link"

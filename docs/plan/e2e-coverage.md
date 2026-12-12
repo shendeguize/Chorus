@@ -1,6 +1,6 @@
 # E2E 覆盖矩阵
 
-共 **82** 个 E2E 脚本：常规 CI 运行 76 个，按需（`--real-agent` / `--gpui`）6 个。
+共 **83** 个 E2E 脚本：常规 CI 运行 77 个，按需（`--real-agent` / `--gpui`）6 个。
 
 | 脚本 | 类别 | 覆盖点 | 运行方式 |
 | --- | --- | --- | --- |
@@ -69,6 +69,7 @@
 | `e2e-vault-sync-network.sh` | 运维与安全 | 凭据网络自动同步：两台 daemon 经 HTTP（POST /sync）推送加密快照，配对时交换地址。 | 是 |
 | `e2e-vault-sync-replay.sh` | 协议与事件 | 同步包防重放：手动 POST 同一个 bundle 两次，第二次必须被拒绝；单调序号的新包可接受。 | 是 |
 | `e2e-vault-sync.sh` | 运维与安全 | 凭据 E2EE 同步端到端：A 设备加密导出 → B 设备解密导入（本地，无网络）。 | 是 |
+| `e2e-worktree.sh` | 会话生命周期 | git worktree 并行隔离：两会话独立目录、主仓库不污染、prune 回收。 | 是 |
 | `e2e-wasm-approval.sh` | 审批 | WASM 审批闭环：收到 ApprovalRequested 显示按钮 → 点击批准 → ApprovalResolved 清除。 | 是 |
 | `e2e-wasm-audit.sh` | 界面与搜索 | WASM 壳统一审计：展示策略/轮换合并时间线，可手动刷新。 | 是 |
 | `e2e-wasm-client.sh` | 界面与搜索 | 正式 WASM 客户端端到端：浏览器内双通道 WS（控制 JSON + 事件二进制帧）、输入回显、会话切换、断线重连。 | 是 |

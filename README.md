@@ -31,7 +31,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**150 个测试**、**85 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**150 个测试**、**86 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
@@ -44,6 +44,20 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 见 [验证日志](docs/plan/verification-log.md) 与 [验证记录索引](docs/plan/verification-log-index.md)；
 E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本，含运行方式与覆盖点）；
 能力现状与限制的一页式总览见 [状态快照](docs/plan/status-snapshot.md)。
+
+### 多 Agent 并行：git worktree
+
+同一仓库开多个 agent 会话时，加 `--worktree` 让每个会话在自己的 `git worktree` 里工作：
+
+```bash
+./target/release/chorus-cli --socket /tmp/chorus.sock \
+  create --program claude --agent claude-code --workspace ~/repo --worktree
+```
+
+- worktree 建在 `<repo>/.chorus/worktrees/<agent>-<ts>`，detached HEAD，不占用分支名
+- 会话的 `meta.json` 记录该路径，`resume` 会回到同一目录（改动上下文不丢）
+- 会话被 `prune` 清理时自动 `git worktree remove`，不会泄漏磁盘
+- 非 git 仓库会明确报错，不会静默降级
 
 ### 桌面壳（macOS）
 
@@ -123,6 +137,7 @@ cargo build --release -p chorus-daemon -p chorus-cli -p chorus-tui
 chorus-cli --socket /tmp/chorus.sock list                 # 会话列表
 chorus-cli --socket /tmp/chorus.sock agents               # 探测本机 agent（8 适配器目录）
 chorus-cli --socket /tmp/chorus.sock create --program claude --agent claude-code --workspace /tmp
+chorus-cli --socket /tmp/chorus.sock create --program claude --agent claude-code --workspace ~/repo --worktree
 chorus-cli --socket /tmp/chorus.sock events <id> --json   # 事件负载（JSONL）
 chorus-cli --socket /tmp/chorus.sock export-results --to report.md
 chorus-cli --socket /tmp/chorus.sock export-html --to report.html

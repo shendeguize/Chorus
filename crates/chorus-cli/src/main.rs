@@ -636,7 +636,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let agent = flag(cmd_args, "--agent").unwrap_or("unknown".to_string());
             let workspace = flag(cmd_args, "--workspace").unwrap_or(".".to_string());
             let extra: Vec<String> = values(cmd_args, "--arg");
-            let id = client.create(&program, &extra, &agent, &workspace)?;
+            let worktree = cmd_args.iter().any(|arg| arg == "--worktree");
+            let id = client.create_with_worktree(&program, &extra, &agent, &workspace, worktree)?;
             outln!("{id}");
         }
         "send" => {
@@ -1009,7 +1010,7 @@ fn print_help() {
          全局: --socket <path> | --tcp <addr> --token <t> [--json]\n\n\
          子命令:\n  \
          list                         列出会话\n  \
-         create --program p [--arg x] [--agent a] [--workspace w]\n  \
+         create --program p [--arg x] [--agent a] [--workspace w] [--worktree]\n  \
          send <session> <data>        写入输入（可含 \\n）\n  \
          resume <id>|--last           恢复中断会话（--last 选最近的）\n  \
          resize <id> <rows> <cols>    调整 PTY 尺寸\n  \

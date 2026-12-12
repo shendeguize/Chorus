@@ -3534,6 +3534,28 @@
 - 本版：对话优先布局（默认 648→920px）、中文行高 1.71 倍、首启窗口自适应
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.4
 
+## V-2026-12-12-303 · 实现 git worktree 并行隔离（README 曾过度声明）
+
+- **诚实性问题**：README 写「每个 Agent 独立 worktree」，但代码里
+  `grep -rn worktree crates/` **零命中** —— 属于过度声明。先修正文案，再补实现。
+- **实现**：
+  - daemon `create` 支持 `worktree=true`：`git worktree add --detach <repo>/.chorus/worktrees/<agent>-<ts>`
+  - 非 git 仓库明确报错（不静默降级）
+  - `SessionMeta.worktree` 持久化；`resume` 回到同一 worktree（改动上下文不丢）
+  - `prune` 时 `git worktree remove --force` + 兜底删目录，避免磁盘泄漏
+  - CLI：`create ... --worktree`
+- **顺带修复的真实缺陷**：`create` 的 `spec.cwd` 只从请求的 `cwd` 字段取，
+  **缺省时继承 daemon 自身工作目录** —— 也就是说 `--workspace` 之前根本没生效为 cwd。
+  现在默认 `cwd = workspace`（存在时）。这条影响所有会话，不只是 worktree。
+- **验证**（新增 `e2e-worktree`，接入常规 CI）：
+  ```
+  worktree-error-ok: 非 git 目录明确报错
+  worktree-isolation-ok: 两会话文件互不可见且主仓库干净
+  worktree-cleanup-ok: prune 回收 worktree（2 → 0）
+  ```
+  并回归 `e2e-cli` / `e2e-tui-export` 确认 cwd 变更无副作用。
+- 文档：README 增「多 Agent 并行：git worktree」章节（含路径/回收/报错行为）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -731,6 +731,45 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
     })
 }
 
+/// 为会话创建独立 git worktree：`<repo>/.chorus/worktrees/<agent>-<rand>`。
+///
+/// 要求 workspace 是 git 仓库（含 .git）；非仓库时返回错误，由调用方透传给用户。
+fn create_worktree(
+    workspace: &str,
+    agent: &str,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let repo = std::path::Path::new(workspace);
+    if !repo.join(".git").exists() && !repo.join("../.git").exists() {
+        return Err(format!("{} 不是 git 仓库根目录", repo.display()).into());
+    }
+    let repo = repo.canonicalize()?;
+    let safe_agent: String = agent
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect();
+    let suffix = server_now_ms();
+    let base = repo.join(".chorus").join("worktrees");
+    std::fs::create_dir_all(&base)?;
+    let path = base.join(format!("{safe_agent}-{suffix}"));
+    // 用 HEAD 建 detached worktree（不占用分支名，多个 agent 可并行）
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .arg("worktree")
+        .arg("add")
+        .arg("--detach")
+        .arg(&path)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "git worktree add 失败: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    Ok(path)
+}
+
 /// 生成会话成果 HTML（分享链接/导出共用）。
 fn session_report_html(
     manager: &SessionManager,
@@ -837,13 +876,46 @@ pub(crate) fn execute(
                 .get("workspace")
                 .and_then(Value::as_str)
                 .unwrap_or(".");
+            let want_worktree = request
+                .get("worktree")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            // 可选：为会话创建独立 git worktree（同一仓库并行改动互不冲突）
+            let mut effective_workspace = workspace.to_string();
+            let mut worktree_path: Option<String> = None;
+            if want_worktree {
+                match create_worktree(workspace, agent) {
+                    Ok(path) => {
+                        effective_workspace = path.to_string_lossy().into_owned();
+                        worktree_path = Some(effective_workspace.clone());
+                    }
+                    Err(err) => {
+                        return Outcome::Reply(json!({
+                            "ok": false,
+                            "error": format!("创建 worktree 失败: {err}"),
+                        }));
+                    }
+                }
+            }
+            let workspace = effective_workspace.as_str();
             let mut spec = PtySpawn::new(program, args);
+            // cwd 默认必须落在 workspace（worktree 会话就是 worktree 路径）；
+            // 此前 cwd 只从请求的 "cwd" 字段取，缺省时继承了 daemon 自身的工作目录。
             spec.cwd = request
                 .get("cwd")
                 .and_then(Value::as_str)
-                .map(PathBuf::from);
+                .map(PathBuf::from)
+                .or_else(|| {
+                    let path = PathBuf::from(workspace);
+                    path.is_dir().then_some(path)
+                });
             Outcome::Reply(match manager.create(spec, agent, workspace) {
-                Ok(id) => json!({"ok": true, "session": id}),
+                Ok(id) => {
+                    if let Some(path) = &worktree_path {
+                        manager.record_worktree(&id, path);
+                    }
+                    json!({"ok": true, "session": id, "worktree": worktree_path})
+                }
                 Err(err) => error_json(&err),
             })
         }
