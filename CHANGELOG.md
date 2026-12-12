@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-12
+
+### Fixed
+- **部分成果被当成完整成果（诚实性缺陷）**：大输出触发日志压缩后，桌面完全不知道
+  `truncated=True`，成果栏照常显示「成果 · 1」，用户会误以为早期没有成果；
+  daemon `results` 也只取 64 KiB tail 且不返回任何完整性信号。
+  - daemon `results` 现在返回 `tail_bytes / log_truncated / last_seq`
+  - 桌面 worker 记录 `snapshot.truncated`，成果栏标题显示
+    「成果 · N（日志已压缩，早期可能缺失）」
+  - E2E：`truncation-hint-ok`（5 MB 压缩场景实测）
+
 ## [0.3.2] - 2026-12-12
 
 ### Fixed
