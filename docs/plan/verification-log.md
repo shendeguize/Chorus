@@ -4073,6 +4073,13 @@
 - 新增 `e2e-login-url.sh`（macOS + Cursor 时运行），接入常规 CI。
 - 测试数 157 → 162（reflow 2 个 + prompt 5 个中的新增部分）。
 
+## V-2026-12-13-338 · v0.7.1 发布（折行登录链接可复制）
+
+- tag `v0.7.1` → release workflow 6 job 全绿
+- 本版：`reflow_urls` 拼回折行 URL；提示识别抽成 TUI/桌面共享模块；
+  TUI `Ctrl+U` / 桌面 `Cmd+Shift+U` 复制登录链接
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.1
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
