@@ -3788,6 +3788,21 @@
 - 发布产物实测：`version=0.3.4`、`list --health` 输出 `results=1`
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.4
 
+## V-2026-12-12-321 · 长会话/重启边界体检（内存稳定、恢复正确、worktree 交叉覆盖）
+
+- **内存增长**：500k 行持续输出（触发多次压缩），daemon RSS 稳定在 **49 MB**
+  （t=3s 49.2MB → t=15s 49.5MB），日志在 1.5–4 MB 间震荡 —— **无泄漏，压缩生效**。
+- **重启恢复**：30 个历史会话（已写 SessionExited）不会被误判为中断（`list` 返回 0 条）——
+  行为正确；只有「daemon 被 SIGKILL 时会话仍在跑」才标记 interrupted。实测 kill -9 后
+  重启，5 个会话全部 `interrupted`、`pid=0`，`resume` 后可继续。
+- **孤儿进程**：daemon 被 kill -9 后 PTY 子进程未残留（`pgrep sleep 300` = 0）。
+- **交叉场景补测**（此前未覆盖）：worktree 会话在 daemon 重启后 `resume` **回到同一 worktree**
+  （改动上下文不丢）。新增 E2E：
+  ```
+  worktree-resume-ok: daemon 重启后 resume 回到同一 worktree
+  ```
+- 结论：内存与恢复无缺陷；本轮产出是**覆盖补强**而非功能修复。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

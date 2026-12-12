@@ -111,4 +111,26 @@ grep -q "worktree" "$tmp/tui-snap.txt" || { echo "TUI 面板未显示 worktree �
 kill "$tui_daemon" 2>/dev/null || true
 echo "tui-worktree-ok: TUI 面板显示 worktree 开关（w 切换）"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口"
+# 6) daemon 重启后 resume 应回到同一 worktree（改动上下文不丢）
+./target/debug/chorus-daemon --socket "$tmp/r.sock" --data-dir "$tmp/rdata" >"$tmp/rd1.log" 2>&1 &
+r_daemon=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/rd1.log" 2>/dev/null && break; sleep 0.1; done
+r_sid=$($CLI --socket "$tmp/r.sock" create --program sh --arg -c \
+  --arg "printf 'alive\n'; sleep 300" --agent wtresume --workspace "$workrepo" --worktree)
+sleep 1.5
+r_w1=$($CLI --socket "$tmp/r.sock" --json list | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['workspace'])")
+kill -9 "$r_daemon" 2>/dev/null || true
+sleep 1
+./target/debug/chorus-daemon --socket "$tmp/r.sock" --data-dir "$tmp/rdata" >"$tmp/rd2.log" 2>&1 &
+r_daemon2=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/rd2.log" 2>/dev/null && break; sleep 0.1; done
+r_new=$($CLI --socket "$tmp/r.sock" resume "$r_sid")
+r_w2=$($CLI --socket "$tmp/r.sock" --json list | python3 -c "
+import json,sys
+rows=json.load(sys.stdin)
+print(next((r['workspace'] for r in rows if r['id']=='$r_new'), '?'))")
+[ "$r_w1" = "$r_w2" ] || { echo "resume 未复用 worktree（$r_w1 vs $r_w2）"; exit 1; }
+kill "$r_daemon2" 2>/dev/null || true
+echo "worktree-resume-ok: daemon 重启后 resume 回到同一 worktree"
+
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用"
