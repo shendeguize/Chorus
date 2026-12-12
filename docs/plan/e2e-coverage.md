@@ -1,6 +1,6 @@
 # E2E 覆盖矩阵
 
-共 **85** 个 E2E 脚本：常规 CI 运行 79 个，按需（`--real-agent` / `--gpui`）6 个。
+共 **86** 个 E2E 脚本：常规 CI 运行 79 个（另有 1 个需显式开关的真实 prompt 流程），按需（`--real-agent` / `--gpui`）6 个。
 
 | 脚本 | 类别 | 覆盖点 | 运行方式 |
 | --- | --- | --- | --- |
@@ -42,6 +42,7 @@
 | `e2e-policy-audit.sh` | 审批 | 审批策略变更审计：allow/deny 均留痕（JSONL），撤回不存在的规则不记录。 | 是 |
 | `e2e-prune-sessions.sh` | 会话生命周期 | 会话日志保留：prune 删除旧退出会话，保留最新；运行中/可恢复会话不受影响。 | 是 |
 | `e2e-real-agent-binary.sh` | 真实 agent | 真实 agent 二进制启动验证：通过 Chorus PTY 运行 `claude --version` / `codex --version`。 | 是 |
+| `e2e-real-agent-prompt.sh` | 真实 agent | 真实 claude 完整链路：信任页 → REPL → prompt → 模型回复 → 成果导出。**需 `CHORUS_REAL_PROMPT=1`（消耗额度）**。 | 否 |
 | `e2e-real-agent.sh` | 真实 agent | 真实 agent 冒烟：只启动 claude、采集数秒输出、断言出现信任/工作区提示，然后终止。 | 按需 |
 | `e2e-resize.sh` | 协议与事件 | resize 语义：CLI 调整 PTY 尺寸 → 会话内 stty 看到新尺寸、事件被记录、snapshot 反映 rows/cols。 | 是 |
 | `e2e-resume-idempotent.sh` | 会话生命周期 | resume 幂等：同一中断会话重复 resume 返回同一新会话，不重复创建。 | 是 |

@@ -3910,6 +3910,34 @@
 - 顺带修复白屏（主线程同步 uniffi 调用）、端口写死、verify 假阳性
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.0
 
+## V-2026-12-12-329 · 真实 claude 完整 prompt 链路（此前 README 标注「未验证」）
+
+- 背景：README 一直写着「真实 agent 的完整 prompt 流程尚未自动验证」。用户已授权
+  不限制模型使用，本轮补上。
+- 链路（全部自动化，不靠肉眼看终端）：
+  1. `chorus-daemon` 起会话，program=`claude`，workspace=临时目录
+  2. 等信任页出现 → 断言 TUI 状态栏提示「询问是否信任目录」
+  3. 发 `↓` + `Enter` 接受信任 → 断言进入 REPL（屏幕出现 `Claude Code v2.1.318`）
+  4. **断言信任提示被清除**（见下方缺陷）
+  5. 发 `Reply with exactly: CHORUS_REAL_PROMPT_OK` → 断言屏幕出现该串
+  6. 导出成果非空
+  ```
+  real-prompt-trust-hint-ok / real-prompt-repl-ok
+  real-prompt-hint-cleared-ok
+  real-prompt-reply-ok: 模型回复了 CHORUS_REAL_PROMPT_OK
+  real-prompt-results-ok
+  ```
+- **本轮抓到的真实缺陷（TUI）**：信任页确认后，状态栏**永久卡在**
+  「按 i 输入回答」。根因有两层：
+  1. 原来扫描「尾部 4000 字符」历史 → 信任页滚出屏幕后仍在历史里。改为扫描**当前屏幕**。
+  2. 清除条件用 `status.starts_with("agent 在询问")` **匹配中文文案** —— 文案里
+     「是否」等字串在渲染/比对时不稳定，匹配不到就永不清理。
+     改为**显式标记字段 `prompt_hint_active`**，不再依赖文案匹配。
+  修后状态栏正确变为「已就绪」。
+- 新增 `scripts/e2e-real-agent-prompt.sh`，**默认跳过**（消耗额度），
+  需 `CHORUS_REAL_PROMPT=1` 才运行，因此不进常规 CI。
+- 附带新增单测 `clears_prompt_hint_once_prompt_leaves_screen`（测试数 152 → 153）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

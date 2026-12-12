@@ -232,6 +232,8 @@ pub struct App {
     pub input_mode: bool,
     /// 是否需要用户注意（检测到 agent 的信任/登录提示）。
     pub needs_attention: bool,
+    /// 当前 needs_attention 是否来自「CLI 前置提示」（信任/登录），而非审批事件。
+    pub prompt_hint_active: bool,
     /// 会话过滤串（空表示不过滤）。
     pub session_filter: String,
     /// 输出区搜索串（空表示不搜索）。
@@ -294,6 +296,7 @@ impl App {
             global_status: String::new(),
             filter_mode: false,
             needs_attention: false,
+            prompt_hint_active: false,
             pending_approval: None,
             input: String::new(),
             input_target: InputTarget::Session,
@@ -321,18 +324,23 @@ impl App {
                 replies = self.emulator.feed(data);
                 // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
                 // CLI 输出常被 PTY 分片、夹带光标控制序列，因此扫描「尾部全文」而非单分片。
-                let text = self.output_text();
-                let tail: String = text
-                    .chars()
-                    .rev()
-                    .take(4000)
-                    .collect::<String>()
-                    .chars()
-                    .rev()
-                    .collect();
-                if let Some(hint) = detect_prompt_hint(&tail) {
-                    self.status = hint;
-                    self.needs_attention = true;
+                // 只看「当前可见屏幕」：信任页只出现一次，用尾部历史判断会导致
+                // 提示消失后状态栏永久卡在「按 i 回答」上（实测踩到）。
+                let screen = self.output_text();
+                match detect_prompt_hint(&screen) {
+                    Some(hint) => {
+                        self.status = hint;
+                        self.needs_attention = true;
+                        self.prompt_hint_active = true;
+                    }
+                    None => {
+                        // 用显式标记而不是匹配中文文案：文案改一个字就会漏清（本缺陷根因）。
+                        if self.prompt_hint_active {
+                            self.prompt_hint_active = false;
+                            self.needs_attention = false;
+                            self.status = "已就绪".into();
+                        }
+                    }
                 }
             }
             Event::ToolCall { tool, .. } => {
@@ -2027,6 +2035,24 @@ mod tests {
         app.apply(&chunk(2, "Select login method: 1) browser"));
         assert!(app.needs_attention);
         assert!(app.status.contains("登录"), "status={}", app.status);
+    }
+
+    #[test]
+    fn clears_prompt_hint_once_prompt_leaves_screen() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "Quick safety check: do you trust this folder?"));
+        assert!(app.needs_attention);
+        // 用户在真实 CLI 里确认后，屏幕换成了 REPL（信任页被覆盖）
+        app.apply(&chunk(
+            2,
+            "\u{1b}[2J\u{1b}[H❯ \nClaude Code v2.1.318\nready\n",
+        ));
+        assert!(
+            !app.needs_attention,
+            "信任页已离开屏幕，状态应清除；实际 status={}",
+            app.status
+        );
+        assert!(!app.status.contains("信任"), "status={}", app.status);
     }
 
     #[test]
