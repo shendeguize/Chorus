@@ -3123,9 +3123,22 @@ fn desktop_state_path() -> std::path::PathBuf {
         })
 }
 
+/// 首次启动的默认窗口尺寸保守值（无屏幕信息时使用）。
+const FALLBACK_WINDOW: (f32, f32) = (1180.0, 780.0);
+
+/// 按屏幕可用区域算自适应窗口尺寸：85%，夹在 [1180×780, 1600×1100]。
+fn adaptive_window_size(screen_w: f32, screen_h: f32) -> (f32, f32) {
+    if screen_w <= 0.0 || screen_h <= 0.0 {
+        return FALLBACK_WINDOW;
+    }
+    let width = (screen_w * 0.85).clamp(FALLBACK_WINDOW.0.min(screen_w), 1600.0);
+    let height = (screen_h * 0.85).clamp(FALLBACK_WINDOW.1.min(screen_h), 1100.0);
+    (width.round(), height.round())
+}
+
 /// 读取上次 UI 状态（宽, 高, 根字号 px），非法值回退默认。
 fn load_ui_state() -> (f32, f32, f32) {
-    let default = (1180.0, 780.0, 16.0);
+    let default = (FALLBACK_WINDOW.0, FALLBACK_WINDOW.1, 16.0);
     let Ok(text) = std::fs::read_to_string(desktop_state_path()) else {
         return default;
     };
@@ -3382,11 +3395,21 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     };
     let started = std::time::Instant::now();
     gpui::Application::new().run(move |cx: &mut gpui::App| {
-        let bounds = gpui::Bounds::centered(
-            None,
-            gpui::size(gpui::px(saved_width), gpui::px(saved_height)),
-            cx,
-        );
+        // 按主屏自适应（首次启动）；已有保存尺寸时优先用保存值
+        let has_saved = desktop_state_path().exists();
+        let (win_w, win_h) = if has_saved {
+            (saved_width, saved_height)
+        } else {
+            let screen = cx
+                .primary_display()
+                .map(|display| {
+                    let bounds = display.bounds();
+                    (f32::from(bounds.size.width), f32::from(bounds.size.height))
+                })
+                .unwrap_or(FALLBACK_WINDOW);
+            adaptive_window_size(screen.0, screen.1)
+        };
+        let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(win_w), gpui::px(win_h)), cx);
         let desktop_entity = cx.new(|_| desktop);
         let poll_view = desktop_entity.clone();
         cx.open_window(
@@ -3795,8 +3818,8 @@ pub fn main() {
 #[cfg(test)]
 mod ui_tests {
     use super::{
-        AgentInfo, age_label, history_step, input_preview_lines, match_ranges, render_window,
-        resolve_agent_program, theme,
+        AgentInfo, adaptive_window_size, age_label, history_step, input_preview_lines,
+        match_ranges, render_window, resolve_agent_program, theme,
     };
 
     #[test]
@@ -3805,6 +3828,18 @@ mod ui_tests {
         assert_eq!(render_window(200, 200), (0, 0));
         assert_eq!(render_window(250, 200), (50, 50));
         assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn adaptive_window_size_clamps_to_readable_range() {
+        // 小屏：不应小于 1180×780（否则侧栏+对话挤在一起）
+        assert_eq!(adaptive_window_size(1280.0, 800.0), (1180.0, 780.0));
+        // 中屏：85% 生效
+        assert_eq!(adaptive_window_size(1600.0, 1000.0), (1360.0, 850.0));
+        // 大屏：不超过 1600×1100
+        assert_eq!(adaptive_window_size(3840.0, 2160.0), (1600.0, 1100.0));
+        // 无屏幕信息：保守默认
+        assert_eq!(adaptive_window_size(0.0, 0.0), (1180.0, 780.0));
     }
 
     #[test]

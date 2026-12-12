@@ -3518,6 +3518,14 @@
 - 说明：字体族本身未改（GPUI 用系统默认）；若需要指定中文字体族，
   需在 `WindowOptions`/文本样式里显式设 `font_family`，留待确认具体诉求后再动。
 
+## V-2026-12-12-301 · 首启窗口尺寸自适应
+
+- 问题：默认 1180×780 是硬编码；小屏可能超出可视区，大屏又只占一角。
+- 修复：无状态文件时按主屏 `primary_display().bounds()` 的 **85%** 计算，
+  夹在 `[1180×780, 1600×1100]`；有保存尺寸时仍优先用户上次的窗口。
+- 实测（本机）：窗口自适应该屏为 **1250×814**，开窗 148ms。
+- 新增单测 `adaptive_window_size_clamps_to_readable_range`（小屏/中屏/大屏/无屏幕信息四种）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
