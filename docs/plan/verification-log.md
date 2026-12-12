@@ -4033,6 +4033,17 @@
 - 排查插曲：`cargo test --workspace` 一度挂住 20 分钟，逐 crate 单跑全部通过；
   清理残留 daemon / claude-agent-acp 进程后恢复。不是代码问题。
 
+## V-2026-12-13-336 · v0.7.0 发布（ACP 接入）+ 发布产物实测
+
+- tag `v0.7.0` → release workflow 6 job 全绿
+- **下载发布产物实测 ACP**（不只看代码）：
+  ```
+  chorus-aarch64-apple-darwin/chorus-cli info → version=0.7.0
+  create --program claude-agent-acp --agent claude-acp → s18f0902b8d85e2180
+  send "Reply with exactly: REL_ACP_OK" → snapshot 命中 REL_ACP_OK
+  ```
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
