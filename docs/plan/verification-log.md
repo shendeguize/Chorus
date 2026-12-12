@@ -3556,6 +3556,18 @@
   并回归 `e2e-cli` / `e2e-tui-export` 确认 cwd 变更无副作用。
 - 文档：README 增「多 Agent 并行：git worktree」章节（含路径/回收/报错行为）。
 
+## V-2026-12-12-304 · v0.2.0 发布（worktree 多 Agent 并行）
+
+- tag `v0.2.0` → release workflow 6 job 全绿
+- **用发布产物实测 worktree**（不只是本地 debug 构建）：
+  ```
+  chorus-cli info → version=0.2.0
+  create --worktree → worktree=/private/tmp/.../repo/.chorus/worktrees/rel-1797057811878
+  worktree 内 wt.txt = "from-worktree"，主仓库无 wt.txt ✓
+  ```
+- 本版还修掉 `--workspace` 从未生效为 cwd 的缺陷（影响所有会话）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
