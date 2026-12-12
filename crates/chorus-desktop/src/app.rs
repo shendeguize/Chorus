@@ -2018,7 +2018,7 @@ impl gpui::Render for Desktop {
                                 lines.iter().map(|line| {
                                     div()
                                         .text_sm()
-                                        .line_height(px(20.))
+                                        .line_height(px(24.))
                                         .text_color(c(theme::TEXT))
                                         .child(highlighted(line, &self.filter_query))
                                 }),
@@ -2038,7 +2038,7 @@ impl gpui::Render for Desktop {
                                 .children(lines.iter().map(|line| {
                                     div()
                                         .text_sm()
-                                        .line_height(px(20.))
+                                        .line_height(px(24.))
                                         .text_color(c(theme::TEXT))
                                         .child(highlighted(line, &self.filter_query))
                                 })),
@@ -2710,7 +2710,7 @@ impl gpui::Render for Desktop {
                                                                 .map(|line| {
                                                                     div()
                                                                         .text_sm()
-                                                                        .line_height(px(20.))
+                                                                        .line_height(px(24.))
                                                                         .child(if line.is_empty() {
                                                                             " ".to_string()
                                                                         } else {

@@ -3508,6 +3508,16 @@
   ```
 - 收益：默认对话区从 648px 提升到 920px（+42%）。
 
+## V-2026-12-12-300 · 中文行高：正文 20px → 24px
+
+- 体检：对话正文 `text_sm`(14px) + `line_height(20px)` = **1.43 倍行距**。
+  中文排版舒适区间是 1.6–1.8 倍；1.43 在长段落时明显拥挤。
+- 修复：对话正文与输入框多行预览统一到 **24px（1.71 倍）**，视觉连续。
+- 未改：命令行块/成果卡（它们是密集信息，保持紧凑）。
+- 截图：`docs/assets/desktop-lineheight.png`
+- 说明：字体族本身未改（GPUI 用系统默认）；若需要指定中文字体族，
+  需在 `WindowOptions`/文本样式里显式设 `font_family`，留待确认具体诉求后再动。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
