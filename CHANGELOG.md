@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-13
+
+### Added
+- **协议一致性审计测试**（`crates/chorus-core/tests/protocol_consistency.rs`，3 例）：
+  把「新增承载方式时必须检查所有创建入口」这条教训固化成机器门禁，
+  避免 ACP 那类缺陷第三次出现。
+  1. `session_meta_records_protocol`：任何会话的 `meta.json` 必须含 `protocol`
+  2. `legacy_meta_without_protocol_is_readable`：手工删掉该字段后仍能识别为中断会话并
+     resume（保证升级不砸历史数据）
+  3. `resume_preserves_acp_backend`：ACP 会话 resume 后协议仍是 `acp`
+- 已做**反向验证**：临时注入 `if false && protocol == "acp"` 后该用例准确失败，
+  恢复后全通过 —— 证明这不是「恒真测试」。
+- 在 `SessionManager::create` 上写明契约：非 PTY 承载方式必须走
+  `create_with_backend_protocol` 并显式传协议名。
+
+### Changed
+- 测试数 166 → 169。
+
 ## [0.7.3] - 2026-12-13
 
 ### Fixed
