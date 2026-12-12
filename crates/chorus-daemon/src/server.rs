@@ -925,9 +925,13 @@ pub(crate) fn execute(
                 .any(|adapter| adapter.id() == agent && adapter.protocol() == "acp");
             let created = if is_acp {
                 match chorus_core::acp::AcpSession::spawn(program, workspace) {
-                    Ok(session) => {
-                        manager.create_with_backend(Box::new(session), &spec, agent, workspace)
-                    }
+                    Ok(session) => manager.create_with_backend_protocol(
+                        Box::new(session),
+                        &spec,
+                        agent,
+                        workspace,
+                        "acp",
+                    ),
                     Err(err) => {
                         return Outcome::Reply(json!({
                             "ok": false,

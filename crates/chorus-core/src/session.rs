@@ -46,6 +46,16 @@ struct SessionMeta {
     /// 该会话的独立 git worktree 路径（可选；resume 时复用同一目录）。
     #[serde(default)]
     worktree: Option<String>,
+    /// 承载协议（`cli` / `acp`）。
+    ///
+    /// 必须持久化：resume 时若用错后端，ACP 会话会被当成 PTY 启动 ——
+    /// 结果是「running 但永远没有输出」的空会话（实测踩到）。
+    #[serde(default = "default_protocol")]
+    protocol: String,
+}
+
+fn default_protocol() -> String {
+    "cli".to_string()
 }
 
 /// 移除一个 git worktree 目录：优先 `git worktree remove`，失败则直接删目录。
@@ -394,7 +404,20 @@ impl SessionManager {
         };
         spec.rows = meta.rows;
         spec.cols = meta.cols;
-        let new_id = self.create(spec, &meta.agent, &meta.workspace)?;
+        // ACP 会话必须用 ACP 后端重启：当成 PTY 启动会得到「running 但永远没有输出」的空会话。
+        let new_id = if meta.protocol == "acp" {
+            let session = crate::acp::AcpSession::spawn(&spec.program, &meta.workspace)
+                .map_err(CoreError::Host)?;
+            self.create_with_backend_protocol(
+                Box::new(session),
+                &spec,
+                &meta.agent,
+                &meta.workspace,
+                "acp",
+            )?
+        } else {
+            self.create(spec, &meta.agent, &meta.workspace)?
+        };
         // 记录映射，供重复 resume 幂等返回
         let _ = std::fs::write(mapping_path, format!("{new_id}\n"));
         Ok(new_id)
@@ -568,10 +591,22 @@ impl SessionManager {
     /// 用指定后端创建会话（ACP 等非 PTY 承载方式走这里）。
     pub fn create_with_backend(
         &self,
+        pty: Box<dyn AgentBackend>,
+        spec: &PtySpawn,
+        agent: &str,
+        workspace: &str,
+    ) -> Result<String, CoreError> {
+        self.create_with_backend_protocol(pty, spec, agent, workspace, "cli")
+    }
+
+    /// 同 [`Self::create_with_backend`]，但显式指定承载协议（用于 ACP 等）。
+    pub fn create_with_backend_protocol(
+        &self,
         mut pty: Box<dyn AgentBackend>,
         spec: &PtySpawn,
         agent: &str,
         workspace: &str,
+        protocol: &str,
     ) -> Result<String, CoreError> {
         let pid = pty.pid();
         let output = pty
@@ -591,6 +626,7 @@ impl SessionManager {
             rows: spec.rows,
             cols: spec.cols,
             worktree: None,
+            protocol: protocol.to_string(),
         };
         if let Ok(raw) = serde_json::to_string_pretty(&meta) {
             let _ = std::fs::write(self.log.dir().join(format!("{id}.meta.json")), raw);
@@ -1393,4 +1429,26 @@ fn emit(
         let _ = tx.send(record.clone());
     }
     Ok(record)
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+
+    #[test]
+    fn meta_without_protocol_defaults_to_cli() {
+        // 旧版本写入的 meta.json 没有 protocol 字段，反序列化必须回落到 cli
+        let raw = r#"{"program":"sh","args":[],"agent":"shell","workspace":"/tmp",
+                      "cwd":null,"rows":24,"cols":80}"#;
+        let meta: SessionMeta = serde_json::from_str(raw).expect("兼容旧 meta");
+        assert_eq!(meta.protocol, "cli", "旧数据应回落为 cli");
+    }
+
+    #[test]
+    fn meta_roundtrips_acp_protocol() {
+        let raw = r#"{"program":"claude-agent-acp","args":[],"agent":"claude-acp",
+                      "workspace":"/tmp","cwd":null,"rows":24,"cols":80,"protocol":"acp"}"#;
+        let meta: SessionMeta = serde_json::from_str(raw).expect("解析 acp meta");
+        assert_eq!(meta.protocol, "acp");
+    }
 }

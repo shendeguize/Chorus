@@ -4110,6 +4110,33 @@
 - 本版修复桌面创建的 cursor 会话秒退（CreateSession 传空 args；cursor 需要 agent 子命令）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.2
 
+## V-2026-12-13-341 · ACP 会话 resume 后是「running 但无输出」的空会话（同类缺陷换个入口）
+
+- 上轮刚修过「ACP 创建时被当成 PTY 启动」的问题。本轮顺着「两条路径不一致」的思路继续查，
+  发现**同一个缺陷在 resume 路径上又出现了一次**。
+- **复现**：ACP 会话 → `kill -9` daemon → 重启 → `resume`
+  ```
+  resume=s18f094e24e6fee500
+  exit: None tail_len: 0     ← running 但永远没有输出
+  ```
+- **根因**：`SessionMeta`（持久化的会话元信息）**没有记录协议**。
+  `resume` 一律走 `self.create(spec, ...)`，也就是 PTY 路径 ——
+  ACP agent 被当成终端程序启动，自然什么都不输出。
+- 修复：
+  - `SessionMeta` 新增 `protocol` 字段（`#[serde(default = "cli")]`，兼容旧数据）
+  - `create_with_backend` 拆出 `create_with_backend_protocol`，创建时写入协议
+  - daemon 对 ACP 传 `"acp"`；`resume` 按 `meta.protocol` 选择后端
+    （`acp` → `AcpSession::spawn` + ACP 后端）
+- 验证：
+  ```
+  重启 → resume → send "Reply with exactly: ACP_RESUME_OK" → tail 命中 ACP_RESUME_OK
+  acp-resume-ok: ACP 会话重启后 resume 仍可对话
+  ```
+- 单测 2 个：`meta_without_protocol_defaults_to_cli`（旧数据兼容）、
+  `meta_roundtrips_acp_protocol`（测试 164 → 166）。
+- **教训**：新增一种承载方式时，要检查**所有创建会话的入口**（create / resume / 未来的 fork），
+  而不只是主路径。这次是同一类缺陷第二次出现。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
