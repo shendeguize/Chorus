@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+- **ACP（Agent Client Protocol）真正接入**：`claude-acp` 等 stdio JSON-RPC agent
+  现在可以像 CLI agent 一样创建会话、发 prompt、收回复。
+  - 新增 `AgentBackend` trait，把「agent 进程」从 PTY 中解耦
+    （`Session` 从 `Mutex<PtySession>` 改为 `Mutex<Box<dyn AgentBackend>>`）
+  - 新增 `chorus_core::acp::AcpSession`：同步握手 `initialize` → `session/new`，
+    之后由读线程把 `session/update` 的 `agent_message_chunk` 转成文本字节，
+    推入与会话内核约定的同一条输出通道；用户输入按行包装成 `session/prompt`
+  - 按 id 跳过通知；错误响应转成 `[ACP 错误] ...`，不静默吞掉
+- **前端零改动**：桌面 / TUI / Web / WASM 只消费事件流，ACP 输出天然可见。
+  实测 TUI 直接显示出 ACP 回复、`export-results` 与桌面 probe 均正常。
+- 单测 3 个（`parses_agent_message_chunk` / `ignores_non_text_updates` /
+  `surfaces_error_responses`），测试数 154 → 157。
+- E2E：`acp-dialog-ok`（替换上轮的 `acp-rejected-ok`）。
+
+### Changed
+- TUI agent 面板对 ACP 适配器显示 `版本 · ACP`（不再标注「未接入」）。
+- README 更新 ACP 说明：由 daemon 的 ACP 后端承载，输出汇入统一事件流。
+
+### Note
+- 上一版（v0.6.3）的选择是「先诚实拒绝」。本版把债还上：抽象出后端 trait 后
+  ACP 成为与 PTY 平级的承载方式，而不是补丁式特例。
+
 ## [0.6.3] - 2026-12-12
 
 ### Fixed
