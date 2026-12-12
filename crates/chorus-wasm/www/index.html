@@ -7,6 +7,12 @@
   <select id="wasm-agent-select" style="font-size:11px"></select>
   <input id="wasm-workspace" value="/tmp" placeholder="工作区路径" style="font-size:11px;width:170px">
   <button id="wasm-agent-create">用所选 agent 新建</button>
+  <div style="margin-top:6px">
+    <input id="wasm-global-search" placeholder="跨会话搜索" style="font-size:11px;width:120px">
+    <button id="wasm-global-search-btn" style="font-size:11px">搜索</button>
+  </div>
+  <div id="wasm-global-search-status" style="font-size:11px;color:#666"></div>
+  <div id="wasm-global-search-results" style="font-size:11px"></div>
   <span id="wasm-agent-status" style="font-size:11px;color:#666"></span>
   <button id="bad-session">故意创建失败</button>
   <input id="session-index" placeholder="会话下标" size="6">
@@ -120,6 +126,13 @@ function openChannel(channel) {
   ws.binaryType = "arraybuffer";
   ws.onmessage = (event) => {
     if (typeof event.data === "string") {
+      // 跨会话搜索响应（浏览器侧直接渲染，无需 wasm 参与）
+      if (event.data.includes('"hits"') && event.data.includes('"scanned_sessions"')) {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.ok && Array.isArray(msg.hits)) window.s7_render_global_search(msg);
+        } catch (e) {}
+      }
       const data = encoder.encode(event.data);
       const p = writeInto(data);
       instance.exports.on_ws_message(p, data.length, channel);
@@ -340,6 +353,12 @@ document.getElementById("vault-save").onclick = () => {
   const value = document.getElementById("vault-value").value;
   if (name) window.s7_vault_set(name, value);
 };
+document.getElementById("wasm-global-search-btn").onclick = () => {
+  const query = (document.getElementById("wasm-global-search")?.value || "").trim();
+  if (!query) { document.getElementById("wasm-global-search-status").textContent = "请输入关键词"; return; }
+  document.getElementById("wasm-global-search-status").textContent = "搜索中…";
+  window.s7_global_search(query);
+};
 document.getElementById("wasm-agent-create").onclick = () => {
   const select = document.getElementById("wasm-agent-select");
   const status = document.getElementById("wasm-agent-status");
@@ -432,6 +451,34 @@ window.s7_plugin_result = () => read(instance.exports.plugin_result_ptr(), insta
 window.s7_sessions_text = () => read(instance.exports.sessions_text_ptr(), instance.exports.sessions_text_len());
 window.s7_agents_text = () => read(instance.exports.agents_text_ptr(), instance.exports.agents_text_len());
 window.s7_agents_refresh = () => { instance.exports.agents_refresh(); return true; };
+// 跨会话搜索：直接经控制通道发 search（无需新增 wasm 导出，体积零增长）
+window.s7_global_search = (query) => {
+  const payload = JSON.stringify({ cmd: "search", query, max_hits: 100 });
+  const ws = sockets[0];
+  if (ws && ws.readyState === 1) { ws.send(payload); return true; }
+  pendingSends[0].push(payload);
+  return false;
+};
+window.s7_render_global_search = (msg) => {
+  const status = document.getElementById("wasm-global-search-status");
+  const box = document.getElementById("wasm-global-search-results");
+  if (!status || !box) return;
+  const hits = msg.hits || [];
+  status.textContent = `扫描 ${msg.scanned_sessions || 0} 会话，${hits.length} 处命中`;
+  box.innerHTML = "";
+  hits.forEach((hit) => {
+    const row = document.createElement("div");
+    row.style.cursor = "pointer";
+    row.textContent = `${hit.agent || "?"} · ${String(hit.session || "").slice(-6)}:${hit.line_no}  ${hit.text || ""}`;
+    row.onclick = () => {
+      const rows = (window.s7_sessions_text ? window.s7_sessions_text() : "").split("\n").filter(Boolean);
+      const index = rows.findIndex((line) => line.split("|")[0] === hit.session);
+      if (index >= 0) window.s7_select(index);
+    };
+    box.appendChild(row);
+  });
+  if (!hits.length) box.textContent = "（无命中）";
+};
 window.s7_create_agent = (index) => instance.exports.create_agent(index);
 window.s7_create_agent_in = (index, workspace) => {
   const bytes = encoder.encode(workspace || "/tmp");

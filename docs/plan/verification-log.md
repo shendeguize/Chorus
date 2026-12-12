@@ -3682,6 +3682,26 @@
 - 本版：daemon `search` + CLI/桌面(`Cmd+Shift+F`)/TUI(`Ctrl+G`) 三处入口
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.0
 
+## V-2026-12-12-313 · 跨会话搜索补齐 Web 与 WASM（四端一致）
+
+- **Web**：新增「跨会话搜索」区（输入 + 搜索按钮 + 状态 + 结果列表），
+  点击命中行跳转到该会话。实测：
+  ```
+  扫描 2 个会话，2 处命中
+  wa · cc4d80:1  wa: E0599 concrete
+  wb · bbe481:1  wb: E0599 smoke
+  ```
+- **WASM**：受体积门禁约束，**不新增 wasm 导出**，改为页面直接经控制通道发
+  `{"cmd":"search"}`，并在 `ws.onmessage` 里嗅探响应渲染。**wasm 体积零增长
+  （250,458 字节不变）**。实测：
+  ```
+  扫描 1 会话，1 处命中 · wsa · 67ef00:1  wsa: E0599 wasm
+  ```
+- E2E：
+  - `e2e-cross-shell-health` 增加 `step-web-search`
+  - `e2e-wasm-client` 增加 `step-global-search`
+- 结论：跨会话搜索已在 CLI / 桌面 / TUI / Web / WASM **五处**可用。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -109,7 +109,18 @@ web_script="(async () => {
   if (!(await wait(() => (document.getElementById('sessions')?.textContent || '').length > sessionsBefore))) {
     return 'FAIL web-create-list';
   }
-  return 'step-web-health';
+  // 跨会话搜索：页面内应能搜到会话输出
+  const gsInput = document.getElementById('global-search');
+  const gsBtn = document.getElementById('global-search-btn');
+  if (!gsInput || !gsBtn) return 'FAIL no-global-search';
+  gsInput.value = '测试通过';
+  gsBtn.click();
+  if (!(await wait(() => (document.getElementById('global-search-status')?.textContent || '').includes('命中')))) {
+    return 'FAIL global-search-status';
+  }
+  const gsRows = [...document.querySelectorAll('#global-search-results > div')].map((r) => r.textContent);
+  if (gsRows.length < 1) return 'FAIL global-search-rows:' + JSON.stringify(gsRows);
+  return 'step-web-health,step-web-search';
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
   "$web_script" "" "!!document.getElementById('sessions')" >"$tmp/web.out" 2>"$tmp/web.err" \

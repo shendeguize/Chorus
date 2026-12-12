@@ -133,6 +133,28 @@ script='(async () => {
   }
   evidence.push("step-shell-echo");
 
+  // 跨会话搜索：页面内搜索并渲染命中
+  const gsInput = document.getElementById("wasm-global-search");
+  const gsBtn = document.getElementById("wasm-global-search-btn");
+  if (!gsInput || !gsBtn) return "FAIL no-global-search";
+  gsInput.value = "marker-alpha";
+  gsBtn.click();
+  let gsOk = false;
+  for (let i = 0; i < 80; i++) {
+    const st = document.getElementById("wasm-global-search-status");
+    if (st && st.textContent.includes("处命中")) { gsOk = true; break; }
+    await sleep(200);
+  }
+  if (!gsOk) {
+    return "FAIL global-search-status:" +
+      (document.getElementById("wasm-global-search-status")?.textContent || "");
+  }
+  const gsRows = [...document.querySelectorAll("#wasm-global-search-results > div")].map((r) => r.textContent);
+  if (!gsRows.some((row) => row.includes("marker-alpha"))) {
+    return "FAIL global-search-rows:" + JSON.stringify(gsRows);
+  }
+  evidence.push("step-global-search");
+
   // 错误提示：启动不存在的程序应显示错误文本
   window.s7_create_bad();
   for (let i = 0; i < 150; i++) {
@@ -146,7 +168,7 @@ script='(async () => {
 
 node scripts/cdp-drive.mjs script \
   "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume|step-create|step-shell-echo|step-error" \
+  "$script" "step-alpha|step-echo1|step-beta|step-echo2|step-reconnect|step-resume|step-create|step-shell-echo|step-global-search|step-error" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" || { echo "e2e-wasm-client FAIL"; tail -8 "$tmp/cdp.err"; exit 1; }
 
 grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1

@@ -141,8 +141,15 @@
     <button id="deny">拒绝</button>
   </div>
   <div id="info" style="color:#888;font-size:12px"></div>
+  <h4 style="margin:14px 0 6px">跨会话搜索</h4>
+  <div class="row">
+    <input id="global-search" placeholder="关键词（扫描所有会话）" style="flex:1">
+    <button id="global-search-btn" style="font-size:11px">搜索</button>
+  </div>
+  <div id="global-search-status" style="font-size:11px;color:#666"></div>
+  <div id="global-search-results" style="font-size:11px"></div>
   <div class="row" style="margin-bottom:4px">
-    <input id="output-search" placeholder="搜索输出（高亮）" style="flex:1">
+    <input id="output-search" placeholder="搜索当前会话输出（高亮）" style="flex:1">
     <span id="output-hits" style="font-size:11px;color:#666"></span>
   </div>
   <div id="output">（输出）</div>
@@ -220,6 +227,45 @@ function renderOutput() {
   }
 }
 document.getElementById("output-search").addEventListener("input", () => render());
+// 跨会话搜索：点「搜索」或回车
+window.renderGlobalSearch = (msg) => {
+  const box = document.getElementById("global-search-results");
+  const status = document.getElementById("global-search-status");
+  if (!box || !status) return;
+  const hits = msg.hits || [];
+  status.textContent = `扫描 ${msg.scanned_sessions || 0} 个会话，${hits.length} 处命中` +
+    (msg.truncated ? "（已达上限，仅显示前 " + hits.length + " 条）" : "");
+  box.innerHTML = "";
+  hits.forEach((hit) => {
+    const row = document.createElement("div");
+    row.style.padding = "2px 0";
+    row.style.cursor = "pointer";
+    row.title = hit.workspace || "";
+    const head = document.createElement("span");
+    head.style.color = "#7aa2f7";
+    head.textContent = `${hit.agent || "?"} · ${String(hit.session || "").slice(-6)}:${hit.line_no}`;
+    const body = document.createElement("span");
+    body.textContent = "  " + (hit.text || "");
+    row.appendChild(head);
+    row.appendChild(body);
+    row.onclick = () => subscribeSession(hit.session);
+    box.appendChild(row);
+  });
+  if (!hits.length) box.textContent = "（无命中）";
+};
+const runGlobalSearch = () => {
+  const query = (document.getElementById("global-search")?.value || "").trim();
+  if (!query) {
+    document.getElementById("global-search-status").textContent = "请输入关键词";
+    return;
+  }
+  document.getElementById("global-search-status").textContent = "搜索中…";
+  send({cmd: "search", query, max_hits: 200});
+};
+document.getElementById("global-search-btn").onclick = runGlobalSearch;
+document.getElementById("global-search").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") runGlobalSearch();
+});
 document.getElementById("output").addEventListener("scroll", (event) => {
   const box = event.currentTarget;
   const id = session || "";
@@ -430,6 +476,9 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    if (Array.isArray(msg.hits) && msg.query !== undefined) {
+      window.renderGlobalSearch(msg);
+    }
     if (msg.results && Array.isArray(msg.results) && window.__resultsHandler) window.__resultsHandler(msg);
     if (Array.isArray(msg.shares) && typeof msg.count === "number") {
       window.sharesCache = msg.shares;
