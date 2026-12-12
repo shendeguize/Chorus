@@ -3670,6 +3670,18 @@
 - 性能说明：搜索按会话读 tail 并用终端仿真器还原屏幕文本（与成果解析同源），
   未引入全文索引；200 命中上限与 256 KiB/会话 的 tail 上限保证响应可控。
 
+## V-2026-12-12-312 · v0.3.0 发布（跨会话全局搜索）
+
+- tag `v0.3.0` → release workflow 6 job 全绿
+- **用发布产物实测新能力**：
+  ```
+  chorus-cli info → version=0.3.0
+  chorus-cli search E0599 → 扫描 2 个会话，1 处命中
+                            s18f…36ae80  ra  36ae80:1  pkg-a: E0599 in release
+  ```
+- 本版：daemon `search` + CLI/桌面(`Cmd+Shift+F`)/TUI(`Ctrl+G`) 三处入口
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
