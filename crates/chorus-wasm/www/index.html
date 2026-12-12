@@ -237,7 +237,13 @@ function ensureControlChannel() {
 
 function s7Send(text) {
   if (!instance) return false;
-  // 页面已知当前会话时直发（id 精确），否则退回到 wasm 内部解析
+  // 页面已知当前会话且**仍在列表中**时直发（id 精确）；
+  // 否则（重连后列表已变）丢弃陈旧 id，回退到 wasm 内部解析
+  if (window.__currentSessionId) {
+    const rows = (window.s7_sessions_text ? window.s7_sessions_text() : "").split("\n").filter(Boolean);
+    const stillThere = rows.some((line) => line.split("|")[0] === window.__currentSessionId);
+    if (!stillThere) window.__currentSessionId = "";
+  }
   if (window.__currentSessionId) {
     const payload = JSON.stringify({
       cmd: "input",
