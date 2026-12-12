@@ -3756,6 +3756,12 @@
 - 说明：这是**诚实性修复**——数据本来就可能不完整，之前 UI 却表现得像完整。
   真正的「完整成果」需要事件级索引，属后续工作。
 
+## V-2026-12-12-318 · v0.3.3 发布（日志压缩提示）
+
+- tag `v0.3.3` → release workflow 6 job 全绿
+- 本版：成果完整性诚实化（日志压缩时明确提示），daemon `results` 增完整性元数据
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.3
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
