@@ -37,6 +37,12 @@
   <div class="row">
     <input id="workspace-input" placeholder="工作区路径（默认 /tmp）" style="flex:1">
   </div>
+  <div class="row">
+    <label style="font-size:11px;color:#666;display:flex;align-items:center;gap:4px">
+      <input type="checkbox" id="worktree-checkbox" style="margin:0">
+      独立 git worktree（多 Agent 并行）
+    </label>
+  </div>
   <div class="row"><button id="new-session-btn">创建会话</button><span id="new-session-status" style="font-size:11px;color:#666"></span></div>
   <div class="row">
     <input id="session-filter" placeholder="过滤会话（id / agent / 状态）" style="flex:1">
@@ -702,7 +708,8 @@ $("new-session-btn").onclick = () => {
     program = info.program || info.id;
     agent = info.id;
   }
-  send({cmd: "create", program, args: [], agent, workspace});
+  const worktree = !!($("worktree-checkbox") || {}).checked;
+  send({cmd: "create", program, args: [], agent, workspace, worktree});
   $("new-session-status").textContent = "正在创建…";
 };
 $("send").onclick = () => { if (session) { send({cmd: "input", session, data: $("input").value + "\n"}); $("input").value = ""; } };

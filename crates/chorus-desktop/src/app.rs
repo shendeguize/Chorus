@@ -95,6 +95,7 @@ struct Options {
     focus_demo: bool,
     await_demo: bool,
     layout_demo: bool,
+    worktree_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -120,6 +121,7 @@ fn parse_args() -> Options {
         focus_demo: false,
         await_demo: false,
         layout_demo: false,
+        worktree_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -148,6 +150,7 @@ fn parse_args() -> Options {
             "--focus-demo" => options.focus_demo = true,
             "--await-demo" => options.await_demo = true,
             "--layout-demo" => options.layout_demo = true,
+            "--worktree-demo" => options.worktree_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -485,6 +488,7 @@ enum Request {
         program: String,
         agent: String,
         workspace: String,
+        worktree: bool,
     },
     ExportResults {
         path: PathBuf,
@@ -680,11 +684,18 @@ fn spawn_worker(
                     program,
                     agent,
                     workspace,
+                    worktree,
                 }) => {
                     if let Some(active_client) = client.as_mut() {
-                        match active_client.create(&program, &[], &agent, &workspace) {
+                        match active_client.create_with_worktree(
+                            &program,
+                            &[],
+                            &agent,
+                            &workspace,
+                            worktree,
+                        ) {
                             Ok(id) => {
-                                eprintln!("desktop: created session {id}");
+                                eprintln!("desktop: created session {id} worktree={worktree}");
                                 selected = Some(id);
                                 needs_refresh = true;
                             }
@@ -1077,6 +1088,8 @@ struct Desktop {
     new_session_workspace: String,
     /// 对话框：焦点（0=agent, 1=workspace）。
     new_session_focus: u8,
+    /// 是否为新会话创建独立 git worktree（多 Agent 并行隔离）。
+    new_session_worktree: bool,
     /// 命令面板（Cmd+K）。
     palette_open: bool,
     palette_query: String,
@@ -1420,12 +1433,18 @@ impl Desktop {
             return;
         };
         self.new_session_open = false;
+        let worktree = self.new_session_worktree;
         let _ = self.requests.send(Request::CreateSession {
             program,
             agent: agent.clone(),
             workspace: workspace.clone(),
+            worktree,
         });
-        self.status = format!("正在新建 {agent} 会话（{workspace}）…");
+        self.status = if worktree {
+            format!("正在新建 {agent} 会话（{workspace} · 独立 worktree）…")
+        } else {
+            format!("正在新建 {agent} 会话（{workspace}）…")
+        };
     }
 
     fn select(&mut self, delta: isize) {
@@ -3000,11 +3019,65 @@ impl gpui::Render for Desktop {
                                             self.new_session_workspace.clone()
                                         }),
                                 )
+                                // 可选：为新会话创建独立 git worktree（多 Agent 并行隔离）
+                                .child(
+                                    div()
+                                        .id("toggle-worktree")
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(c(theme::CODE_BG))
+                                        .border_1()
+                                        .border_color(if self.new_session_worktree {
+                                            c(theme::ACCENT)
+                                        } else {
+                                            c(theme::BORDER)
+                                        })
+                                        .hover(|style| style.bg(c(theme::ELEVATED)))
+                                        .on_click(cx.listener(
+                                            move |this, _event, _window, cx| {
+                                                this.new_session_worktree =
+                                                    !this.new_session_worktree;
+                                                this.status = if this.new_session_worktree {
+                                                    "将在工作区内创建独立 worktree（需 git 仓库）"
+                                                        .into()
+                                                } else {
+                                                    "使用工作区原目录".into()
+                                                };
+                                                cx.notify();
+                                            },
+                                        ))
+                                        .child(
+                                            div()
+                                                .w(px(14.))
+                                                .text_sm()
+                                                .text_color(if self.new_session_worktree {
+                                                    c(theme::ACCENT)
+                                                } else {
+                                                    c(theme::FAINT)
+                                                })
+                                                .child(if self.new_session_worktree {
+                                                    "☑"
+                                                } else {
+                                                    "☐"
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(c(theme::MUTED))
+                                                .child("独立 git worktree（多 Agent 并行）"),
+                                        ),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(c(theme::FAINT))
-                                        .child("Enter 创建 · Esc 取消"),
+                                        .child("Tab 切焦点 · Enter 创建 · Esc 取消"),
                                 ),
                         ),
                 )
@@ -3329,6 +3402,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         focus_demo: false,
         await_demo: false,
         layout_demo: false,
+        worktree_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3346,6 +3420,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_focus_demo = options.focus_demo;
     let options_await_demo = options.await_demo;
     let options_layout_demo = options.layout_demo;
+    let options_worktree_demo = options.worktree_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3384,6 +3459,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| "/tmp".into()),
         new_session_focus: 0,
+        new_session_worktree: false,
         palette_open: false,
         palette_query: String::new(),
         palette_selected: 0,
@@ -3447,6 +3523,42 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_worktree_demo {
+            let wt_view = desktop_entity.clone();
+            let wt_repo = std::env::var("CHORUS_WORKTREE_REPO").unwrap_or_else(|_| "/tmp".into());
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(800))
+                    .await;
+                for _ in 0..50 {
+                    let ready = wt_view
+                        .update(cx, |state, _cx| !state.sessions.is_empty())
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                wt_view
+                    .update(cx, |state, cx| {
+                        state.open_new_session();
+                        state.new_session_agent = state
+                            .new_session_agents
+                            .iter()
+                            .position(|agent| agent == "shell")
+                            .unwrap_or(0);
+                        state.new_session_workspace = wt_repo.clone();
+                        state.new_session_worktree = true;
+                        state.submit_new_session();
+                        eprintln!("desktop: worktree demo submit repo={wt_repo}");
+                        cx.notify();
+                    })
+                    .ok();
             })
             .detach();
         }

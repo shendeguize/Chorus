@@ -944,7 +944,18 @@ fn run_interactive(
                     KeyCode::Enter if app.agent_panel.is_some() => {
                         if let Some(agent) = app.selected_agent() {
                             let workspace = app.agent_workspace();
-                            match client.create(&agent.program, &[], &agent.id, &workspace) {
+                            let want_worktree = app
+                                .agent_panel
+                                .as_ref()
+                                .map(|panel| panel.worktree)
+                                .unwrap_or(false);
+                            match client.create_with_worktree(
+                                &agent.program,
+                                &[],
+                                &agent.id,
+                                &workspace,
+                                want_worktree,
+                            ) {
                                 Ok(id) => {
                                     app.close_agents();
                                     app.status = format!(
@@ -963,6 +974,13 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    KeyCode::Char('w') if app.agent_panel.is_some() => {
+                        if let Some(panel) = app.agent_panel.as_mut() {
+                            panel.worktree = !panel.worktree;
+                            let state = if panel.worktree { "开" } else { "关" };
+                            app.status = format!("独立 git worktree：{state}（需 git 仓库）");
+                        }
+                    }
                     KeyCode::Char('r') if app.agent_panel.is_some() => {
                         if let Ok(value) = client.agents_refresh() {
                             let rows = value

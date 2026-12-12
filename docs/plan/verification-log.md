@@ -3568,6 +3568,24 @@
 - 本版还修掉 `--workspace` 从未生效为 cwd 的缺陷（影响所有会话）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.0
 
+## V-2026-12-12-305 · worktree 入口铺到四端（CLI 之外）
+
+- 背景：v0.2.0 只支持 `chorus-cli create --worktree`，GUI/TUI/Web 无入口 —— 能力存在但用不到。
+- 实现：
+  - **桌面**：新建会话对话框增「☑ 独立 git worktree（多 Agent 并行）」开关（可点击切换）
+  - **TUI**：agent 面板增「☐/☑ 独立 git worktree（w 切换）」行，`w` 键切换后创建即生效
+  - **Web**：新建面板增 `#worktree-checkbox`，创建请求带 `worktree: true`
+  - 三端均复用 daemon 的同一条 create 路径（无分叉逻辑）
+- 验证（扩展现有两个 E2E）：
+  ```
+  gui-worktree-ok: 对话框中创建独立 worktree 会话
+  web-worktree-ok: Web 面板创建独立 worktree 会话
+  tui-worktree-ok: TUI 面板显示 worktree 开关（w 切换）
+  ```
+  桌面断言还校验 daemon 侧 workspace 真的落在 `/.chorus/worktrees/`。
+- 截图：`docs/assets/desktop-worktree-dialog.png`
+- 结论：worktree 从「CLI 专属」变成四端一致能力。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

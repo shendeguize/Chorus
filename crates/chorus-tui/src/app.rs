@@ -179,6 +179,8 @@ pub struct AgentRow {
 /// agent 选择面板。
 #[derive(Debug, Clone, Default)]
 pub struct AgentPanel {
+    /// 是否为会话创建独立 git worktree。
+    pub worktree: bool,
     /// 候选行（最后一行固定为 shell）。
     pub rows: Vec<AgentRow>,
     /// 当前选中下标。
@@ -754,6 +756,7 @@ impl App {
             });
         }
         self.agent_panel = Some(AgentPanel {
+            worktree: false,
             rows,
             selected: 0,
             workspace: "/tmp".into(),
@@ -1346,6 +1349,10 @@ impl App {
             } else {
                 Line::from(workspace_line)
             });
+            let wt_mark = if panel.worktree { "☑" } else { "☐" };
+            lines.push(Line::from(format!(
+                "{wt_mark} 独立 git worktree（w 切换，需 git 仓库）"
+            )));
             lines.push(Line::from(
                 "Tab 切换列表/工作区 · Enter 创建 · r 刷新目录 · Esc 关闭",
             ));

@@ -65,4 +65,50 @@ count_after=$(ls "$workrepo/.chorus/worktrees" 2>/dev/null | wc -l | tr -d ' ')
 [ "$count_after" -eq 0 ] || { echo "prune 后 worktree 未回收: $count_after"; exit 1; }
 echo "worktree-cleanup-ok: prune 回收 worktree（${count_before} → 0）"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收"
+# 4) Web 面板的 worktree 复选框
+HTTP_PORT=$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()")
+WS_PORT=$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()")
+./target/debug/chorus-daemon --socket "$tmp/w.sock" --http "127.0.0.1:$HTTP_PORT" --ws "127.0.0.1:$WS_PORT" \
+  --token web-token --data-dir "$tmp/wdata" >"$tmp/webd.log" 2>&1 &
+web_daemon=$!
+for _ in $(seq 1 100); do grep -q "READY http" "$tmp/webd.log" 2>/dev/null && break; sleep 0.1; done
+ws_script="(async () => {
+  const s = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sel = document.getElementById('agent-select');
+  for (let i = 0; i < 100; i++) { if (sel && sel.options.length > 0) break; await s(200); }
+  if (!sel || sel.options.length === 0) return 'FAIL no-agents';
+  const shell = [...sel.options].find((o) => o.textContent.includes('shell'));
+  if (!shell) return 'FAIL no-shell';
+  sel.value = shell.value;
+  document.getElementById('worktree-checkbox').checked = true;
+  document.getElementById('workspace-input').value = '$workrepo';
+  document.getElementById('new-session-btn').click();
+  for (let i = 0; i < 100; i++) {
+    if ((document.getElementById('new-session-status')?.textContent || '').includes('已创建')) return 'web-worktree-ok';
+    await s(200);
+  }
+  return 'FAIL ' + (document.getElementById('new-session-status')?.textContent || '');
+})()"
+node scripts/cdp-drive.mjs script "http://127.0.0.1:${HTTP_PORT}/?token=web-token" "$ws_script" \
+  "" "!!document.getElementById('new-session-btn')" >"$tmp/web-wtree.out" 2>"$tmp/web-wtree.err" \
+  || { echo "Web worktree 场景失败"; tail -6 "$tmp/web-wtree.err"; exit 1; }
+grep -o "CDP-PASS.*web-worktree-ok" "$tmp/web-wtree.out" >/dev/null \
+  || { echo "Web worktree 未生效"; tail -4 "$tmp/web-wtree.out"; exit 1; }
+./target/debug/chorus-cli --socket "$tmp/w.sock" --json list | grep -q "/.chorus/worktrees/" \
+  || { echo "Web 创建的会话未落在 worktree"; exit 1; }
+kill "$web_daemon" 2>/dev/null || true
+echo "web-worktree-ok: Web 面板创建独立 worktree 会话"
+
+# 5) TUI 面板显示 worktree 开关
+./target/debug/chorus-daemon --socket "$tmp/t.sock" --data-dir "$tmp/tdata" >"$tmp/tuid.log" 2>&1 &
+tui_daemon=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/tuid.log" 2>/dev/null && break; sleep 0.1; done
+./target/debug/chorus-cli --socket "$tmp/t.sock" create --program sh --arg -c --arg "sleep 10" \
+  --agent shell --workspace /tmp >/dev/null
+sleep 0.4
+./target/debug/chorus-tui --socket "$tmp/t.sock" --snapshot --wait-ms 250 --agents >"$tmp/tui-snap.txt" 2>&1 || true
+grep -q "worktree" "$tmp/tui-snap.txt" || { echo "TUI 面板未显示 worktree 开关"; tail -6 "$tmp/tui-snap.txt"; exit 1; }
+kill "$tui_daemon" 2>/dev/null || true
+echo "tui-worktree-ok: TUI 面板显示 worktree 开关（w 切换）"
+
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口"

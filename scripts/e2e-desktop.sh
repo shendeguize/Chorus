@@ -260,6 +260,26 @@ PY
     || { echo "布局切换未生效"; tail -6 "$tmp/gui-layout.log"; exit 1; }
   echo "layout-ok: 默认对话优先（成果栏收起），可折叠切换"
 
+  # 2a13) GUI 创建 worktree 会话：对话框开关 → daemon 侧 workspace 落在 .chorus/worktrees
+  wt_repo="$tmp/wt-repo"
+  mkdir -p "$wt_repo"
+  git -C "$wt_repo" init -q
+  git -C "$wt_repo" config user.email t@t
+  git -C "$wt_repo" config user.name t
+  echo base >"$wt_repo/f.txt"
+  git -C "$wt_repo" add . && git -C "$wt_repo" commit -qm init
+  set +e
+  CHORUS_WORKTREE_REPO="$wt_repo" timeout 60 $DESKTOP --socket "$tmp/d.sock" --worktree-demo \
+    --auto-quit-ms 6000 >"$tmp/gui-worktree.log" 2>&1
+  wt_status=$?
+  set -e
+  [ "$wt_status" -eq 0 ] || { echo "worktree 场景退出码异常: $wt_status"; tail -6 "$tmp/gui-worktree.log"; exit 1; }
+  grep -q "worktree demo submit" "$tmp/gui-worktree.log" || { echo "worktree 场景未提交"; exit 1; }
+  grep -q "worktree=true" "$tmp/gui-worktree.log" || { echo "worktree 标记未传递"; exit 1; }
+  $CLI --socket "$tmp/d.sock" --json list | grep -q "/.chorus/worktrees/" \
+    || { echo "会话未落在 worktree 目录"; $CLI --socket "$tmp/d.sock" --json list; exit 1; }
+  echo "gui-worktree-ok: 对话框中创建独立 worktree 会话"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -302,4 +322,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/实时回显/审批/断线重连均验证通过"
