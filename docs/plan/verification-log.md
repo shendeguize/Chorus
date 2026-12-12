@@ -3871,6 +3871,37 @@
 - 限制仍在：`platforms/ios` / `platforms/android` UI 壳为占位（M4）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.5.0
 
+## V-2026-12-12-327 · iOS SwiftUI 薄壳：可构建、可安装、模拟器实测连上 daemon
+
+- **背景**：v0.5.0 只交付了移动端内核 API + 绑定链路，`platforms/ios` 仍是占位 README。
+- 实现（保持 ADR-0002 薄壳定位）：
+  - `platforms/ios/ChorusApp/ChorusApp.swift`（189 行 SwiftUI）：会话列表（agent/状态/
+    成果数/需审批）、点击读输出、滑动批准/拒绝、地址可编辑
+  - `scripts/ios-shell.sh`：**不引入 .xcodeproj**（二进制工程文件难 review、易冲突），
+    用 `swiftc` 直接编译 + 手工打 `.app`，支持 `build` / `run` / `verify`
+- **实测踩到并修复的两个缺陷**：
+  1. **白屏**：`connect()` 是同步阻塞的 uniffi 调用，最初在 `MainActor` 上直接调用
+     → 主线程卡在网络 I/O，界面完全不绘制。改为 `Task.detached` + 回 `MainActor` 更新。
+     这条已写进 `chorus-mobile-core` 文档注释，提醒 Kotlin 侧用 `Dispatchers.IO`。
+  2. **端口写死**：壳默认 7000，脚本用 70xx → 连不上。改为从 `CHORUS_IOS_ADDR`
+     环境变量读（脚本用 `SIMCTL_CHILD_` 注入）。
+- **验证方式（关键）**：不靠肉眼看截图。壳把连接结果写入沙盒
+  `Documents/chorus-status.json`，脚本从宿主机读容器路径断言：
+  ```
+  ios-shell-connected-ok: ios-e2e state=running results=1
+  ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话
+  ```
+- **发现并修掉一个假阳性**：最初 verify 先启动壳再起 daemon（必然连不上），
+  且会读到上一轮残留的状态文件。改为先起 daemon、清旧状态文件、并加 daemon
+  就绪断言。负面测试（端口被占用）现在会正确失败：
+  ```
+  daemon 未就绪（端口被占用？）: Address already in use (os error 48)
+  ```
+- **架构发现**：iOS 沙盒**不能**访问宿主机 Unix socket，移动端必须 TCP + token。
+  这也符合真实部署（远程 Host），已写进 `platforms/ios/README.md`。
+- 截图：`docs/assets/ios-shell.png`（模拟器实拍）。
+- 限制：仅模拟器验证；真机需签名证书；未实现推送/多 Host 管理/diff/断线重连。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

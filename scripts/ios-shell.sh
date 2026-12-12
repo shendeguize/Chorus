@@ -81,10 +81,13 @@ for _ in $(seq 1 40); do
 done
 xcrun simctl terminate "$device" "$bundle_id" 2>/dev/null || true
 xcrun simctl install "$device" "$app"
-SIMCTL_CHILD_CHORUS_IOS_ADDR="$addr" xcrun simctl launch "$device" "$bundle_id" >/dev/null
-echo "ios-launch-ok: 已装入并启动（device=${device}）"
 
-[ "$mode" = "run" ] && exit 0
+if [ "$mode" = "run" ]; then
+  SIMCTL_CHILD_CHORUS_IOS_ADDR="$addr" xcrun simctl launch "$device" "$bundle_id" >/dev/null
+  echo "ios-launch-ok: 已装入并启动（device=${device}）"
+  exit 0
+fi
+# verify 模式：先起 daemon 再启动壳，否则壳首次连接必然失败（并会先写入失败状态文件）
 
 # verify：断言壳真的从 daemon 取到会话（读沙盒里的状态文件，不靠肉眼看截图）
 host="${addr%%:*}"
@@ -94,13 +97,18 @@ port="${addr##*:}"
 daemon_pid=$!
 trap 'kill $daemon_pid 2>/dev/null || true' EXIT
 for _ in $(seq 1 100); do grep -q READY "$out/daemon.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$out/daemon.log" 2>/dev/null || { echo "daemon 未就绪（端口被占用？）:"; tail -3 "$out/daemon.log"; exit 1; }
 ./target/debug/chorus-cli --tcp "127.0.0.1:$port" --token web-token create \
   --program sh --arg -c --arg "printf '\$ cargo test\ntest result: ok. 152 passed\n'; sleep 300" \
   --agent ios-e2e --workspace /tmp >/dev/null
 sleep 1
 
+# 清掉上一轮的状态文件，避免读到旧成功结果造成假阳性
+container_before="$(xcrun simctl get_app_container "$device" "$bundle_id" data 2>/dev/null || true)"
+rm -f "$container_before/Documents/chorus-status.json" 2>/dev/null || true
 xcrun simctl terminate "$device" "$bundle_id" 2>/dev/null || true
 SIMCTL_CHILD_CHORUS_IOS_ADDR="$addr" xcrun simctl launch "$device" "$bundle_id" >/dev/null
+echo "ios-launch-ok: 已装入并启动（device=${device}）"
 status_file=""
 for _ in $(seq 1 40); do
   container="$(xcrun simctl get_app_container "$device" "$bundle_id" data 2>/dev/null || true)"
