@@ -842,13 +842,27 @@ impl SessionManager {
                     if let Some(request) = guard.take_permission() {
                         let reason =
                             format!("{} 请求执行工具: {}", monitor_session.agent, request.title);
+                        // 带上 diff 摘要：审批写文件时必须能看出「会改什么」，
+                        // 只给路径等于让人盲签。
+                        let detail = if request.diffs.is_empty() {
+                            format!("tool={} id={}", request.tool, request.rpc_id)
+                        } else {
+                            let summaries: Vec<String> =
+                                request.diffs.iter().map(|diff| diff.summary()).collect();
+                            format!(
+                                "{}\ntool={} id={}",
+                                summaries.join("；"),
+                                request.tool,
+                                request.rpc_id
+                            )
+                        };
                         let record = emit(
                             &monitor_log,
                             &monitor_session,
                             Event::ApprovalRequested {
                                 session: monitor_session.id.clone(),
                                 reason,
-                                detail: format!("tool={} id={}", request.tool, request.rpc_id),
+                                detail,
                             },
                             true,
                         );

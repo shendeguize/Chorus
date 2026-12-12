@@ -48,6 +48,58 @@ pub struct AcpPermissionRequest {
     pub title: String,
     /// 可选项（optionId + 是否允许）。
     pub options: Vec<AcpPermissionOption>,
+    /// 工具将要造成的文件改动（ACP 会在 `toolCall.content` 里给出 diff）。
+    ///
+    /// 审批一个写文件操作时，用户必须能看到「会改什么」——
+    /// 只显示 `Write /path` 等于让人盲签。
+    pub diffs: Vec<AcpDiff>,
+}
+
+/// 一处文件改动。
+#[derive(Debug, Clone)]
+pub struct AcpDiff {
+    /// 目标文件路径。
+    pub path: String,
+    /// 改动前内容（新建文件时为 None）。
+    pub old_text: Option<String>,
+    /// 改动后内容。
+    pub new_text: String,
+}
+
+impl AcpDiff {
+    /// 摘要：新增/修改 + 路径 + 增删行数（审批提示用，避免把整个 diff 塞进事件）。
+    pub fn summary(&self) -> String {
+        let old_lines = self.old_text.as_deref().map(count_lines).unwrap_or(0);
+        let new_lines = count_lines(&self.new_text);
+        let kind = if self.old_text.is_none() {
+            "新增"
+        } else {
+            "修改"
+        };
+        format!("{kind} {}（{old_lines} → {new_lines} 行）", self.path)
+    }
+
+    /// 预览：最多 `limit` 行的改动内容，供审批面板展开查看。
+    pub fn preview(&self, limit: usize) -> String {
+        let mut out = String::new();
+        if let Some(old) = &self.old_text {
+            for line in old.lines().take(limit) {
+                out.push_str(&format!("- {line}\n"));
+            }
+        }
+        for line in self.new_text.lines().take(limit) {
+            out.push_str(&format!("+ {line}\n"));
+        }
+        out
+    }
+}
+
+fn count_lines(text: &str) -> usize {
+    if text.is_empty() {
+        0
+    } else {
+        text.lines().count()
+    }
 }
 
 /// 权限选项。
@@ -318,11 +370,37 @@ fn parse_permission(line: &str) -> Option<AcpPermissionRequest> {
                 .collect()
         })
         .unwrap_or_default();
+    let diffs = tool_call
+        .and_then(|call| call.get("content"))
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    if row.get("type").and_then(Value::as_str) != Some("diff") {
+                        return None;
+                    }
+                    Some(AcpDiff {
+                        path: row.get("path").and_then(Value::as_str)?.to_string(),
+                        old_text: row
+                            .get("oldText")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        new_text: row
+                            .get("newText")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Some(AcpPermissionRequest {
         rpc_id,
         tool,
         title,
         options,
+        diffs,
     })
 }
 
@@ -425,6 +503,36 @@ mod tests {
         assert_eq!(req.options.len(), 2);
         assert!(req.options[0].allow, "allow_once 应被标记为允许");
         assert!(!req.options[1].allow, "reject_once 应被标记为拒绝");
+    }
+
+    #[test]
+    fn parses_diff_from_permission_request() {
+        let line = r#"{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"toolCall":{"name":"Write","title":"Write /tmp/a.txt","content":[{"type":"diff","path":"/tmp/a.txt","oldText":null,"newText":"hello\nworld\n"}]},"options":[{"optionId":"allow-once","kind":"allow_once"}]}}"#;
+        let req = parse_permission(line).expect("权限请求");
+        assert_eq!(req.diffs.len(), 1, "应解析出 1 处 diff");
+        let diff = &req.diffs[0];
+        assert_eq!(diff.path, "/tmp/a.txt");
+        assert!(diff.old_text.is_none(), "新建文件 oldText 应为 None");
+        let summary = diff.summary();
+        assert!(summary.contains("新增"), "summary={summary}");
+        assert!(summary.contains("0 → 2 行"), "summary={summary}");
+        let preview = diff.preview(5);
+        assert!(preview.contains("+ hello"), "preview={preview}");
+    }
+
+    #[test]
+    fn diff_summary_marks_modification() {
+        let diff = AcpDiff {
+            path: "/tmp/b.txt".into(),
+            old_text: Some("a\nb\n".into()),
+            new_text: "a\nc\n".into(),
+        };
+        let summary = diff.summary();
+        assert!(summary.contains("修改"), "summary={summary}");
+        assert!(summary.contains("2 → 2 行"), "summary={summary}");
+        let preview = diff.preview(10);
+        assert!(preview.contains("- b"), "preview={preview}");
+        assert!(preview.contains("+ c"), "preview={preview}");
     }
 
     #[test]

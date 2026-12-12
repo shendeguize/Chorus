@@ -4247,6 +4247,32 @@
 - 本版：ACP 的 `session/request_permission` 接入统一审批流（批准执行 / 拒绝不执行）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.1
 
+## V-2026-12-13-349 · ACP 审批显示「会改什么」：解析 diff 而非只给路径
+
+- 上轮把 ACP 工具审批接入了审批流，但 detail 里只有 `tool=Write id=0` ——
+  用户看到「Write /path/x.txt」就要决定批准，**等于盲签**。
+- 实测发现 ACP 的 `toolCall.content` 里带着完整 diff：
+  ```json
+  {"type":"diff","path":"/private/tmp/dw2/b1.txt",
+   "oldText":null,"newText":"x"}
+  ```
+- 实现：
+  - `AcpDiff { path, old_text, new_text }` + `summary()`（新增/修改 + 行数变化）
+    + `preview(limit)`（`-`/`+` 行预览）
+  - `parse_permission()` 解析 `toolCall.content` 里所有 `type == "diff"` 项
+  - 会话层把摘要拼进 `ApprovalRequested.detail`：
+    ```
+    新增 /private/tmp/dv3-ws/demo3.txt（0 → 1 行）
+    tool=Write id=0
+    ```
+- 验证：TUI 状态栏直接显示
+  `需审批: claude-acp 请求执行工具: Write …/t.txt · 新增 …/t.txt（0 → 1 行）`
+  E2E：`acp-approval-diff-ok: 审批事件含 diff 摘要（新增/修改 + 行数）`
+- 单测 2 个（`parses_diff_from_permission_request` / `diff_summary_marks_modification`），
+  测试 172 → 174。
+- **重复踩到的坑（第二次）**：验证时又忘了 `cargo build`，读到旧二进制导致
+  「diff 没生效」的误判。已在此记录：改完代码先 build 再验证。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

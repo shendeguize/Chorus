@@ -212,6 +212,20 @@ if command -v claude-agent-acp >/dev/null 2>&1; then
   done
   [ "$p_seen" = "1" ] || { echo "ACP 工具调用未产生审批事件（agent 会一直阻塞）"; exit 1; }
   echo "acp-approval-request-ok: ACP 工具调用已转为 ApprovalRequested"
+  # 审批事件必须带 diff 摘要：只给路径等于让人盲签
+  $CLI --socket "$tmp/a.sock" events "$p_sid" --json 2>/dev/null \
+    | python3 -c "
+import json, sys
+for line in sys.stdin:
+    event = json.loads(line).get('event', {})
+    if 'ApprovalRequested' in event:
+        detail = event['ApprovalRequested'].get('detail', '')
+        if '新增' not in detail and '修改' not in detail:
+            print('审批 detail 缺少 diff 摘要:', repr(detail)); sys.exit(1)
+        sys.exit(0)
+sys.exit(1)
+" || { echo "ACP 审批事件未包含 diff 摘要"; exit 1; }
+  echo "acp-approval-diff-ok: 审批事件含 diff 摘要（新增/修改 + 行数）"
   # 批准 → 工具应真正执行
   python3 - "$tmp/a.sock" "$p_sid" <<'PY'
 import json, socket, sys
