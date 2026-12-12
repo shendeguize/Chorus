@@ -76,8 +76,11 @@ cargo run -p chorus-mobile-core --bin chorus-uniffi-bindgen -- \
   generate --library target/debug/libchorus_mobile_core.dylib --language swift --out-dir out/swift
 ```
 
-**注意**：`platforms/ios` 与 `platforms/android` 的 UI 壳仍是占位目录（M4 计划），
-当前交付的是内核 API 与已验证的绑定链路，尚不是可安装的 App。
+**iOS**：`platforms/ios/ChorusApp` 是**可构建、可安装**的 SwiftUI 薄壳
+（约 190 行），已在模拟器实测连上 daemon 取数据；用 `./scripts/ios-shell.sh verify` 可复现。
+
+**Android**：`platforms/android` **仍是占位目录**（未实现）。本机无 JDK，尚未构建验证；
+交付的只有 Kotlin 绑定的生成（1878 行，未编译）。
 
 ### VSCode 扩展
 
@@ -147,8 +150,10 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `Cmd +/-` / `Cmd+0` | 调整 / 复位 UI 字号 |
 | `Cmd+B` / `Cmd+J` | 折叠会话栏 / 展开成果栏（对话优先布局） |
 | `Cmd+Shift+F` | 跨会话全局搜索（扫描所有会话的最近输出） |
+| `Cmd+Shift+U` | 复制状态栏里的登录链接（agent 登录 URL 常超宽折行） |
 
-TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、`R` 成果面板。
+TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
+`d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。
 
 ## 下载与安装
 
@@ -235,8 +240,8 @@ crates/            Rust workspace
   chorus-secrets   凭据保险库 + 设备 E2EE
   chorus-wasm      浏览器 WASM 客户端（cdylib，构建产物在 www/）
   chorus-ui-kit / chorus-desktop(GPUI, 阻塞) / chorus-web / chorus-mobile-core
-platforms/ios      SwiftUI 薄壳
-platforms/android  Compose 薄壳
+platforms/ios      SwiftUI 薄壳（可构建、模拟器已验证）
+platforms/android  占位目录（未实现，缺 JDK）
 clients/vscode     TS 薄扩展
 docs/adr          架构决策记录（0001–0023）
 docs/plan         方案清单 + 验证日志

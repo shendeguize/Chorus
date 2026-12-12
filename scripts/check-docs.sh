@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 文档-实现一致性（按键/子命令/平台状态）
+if [ -x scripts/check-claims.sh ]; then
+  if ! ./scripts/check-claims.sh >/tmp/chorus-claims.log 2>&1; then
+    echo "FAIL 文档与实现不一致:"; cat /tmp/chorus-claims.log; fail=1
+  else
+    echo "ok   文档-实现一致性（$(grep -c '^ok' /tmp/chorus-claims.log) 项）"
+  fi
+fi
+
 # CLI 子命令完整性：--help 必须列出核心子命令（防止大段误删）
 help_out=$(cargo run --quiet -p chorus-cli -- --help 2>/dev/null || true)
 missing=""

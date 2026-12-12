@@ -4309,6 +4309,32 @@
 - 本版：审批写操作时按 `d` 展开「待审批改动」面板，可见具体 `+`/`-` 行
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.3
 
+## V-2026-12-13-353 · 文档-实现一致性审计（修 2 处失实 + 新增机器门禁）
+
+- 31 个 tag 之后做一次系统性回顾，用脚本比对「文档声称」与「代码存在」。
+- **查出 2 处失实**：
+  1. README 说「`platforms/ios` 与 `platforms/android` 的 UI 壳仍是占位目录」——
+     **iOS 早已实现并验证**（v0.6.0），这句话过时了
+  2. 同一份 README 的目录清单里 `platforms/android Compose 薄壳` 与
+     正文「仍是占位目录」**自相矛盾**
+- 修正：iOS 写明「可构建、安装、模拟器已验证」；Android 明确「占位目录（未实现，缺 JDK）」
+- **补 2 处缺失记录**：`Cmd+Shift+U`（复制登录链接）、TUI 的 `d`/`Ctrl+G`/`Ctrl+U`
+  实现后没写进 README
+- 新增 `scripts/check-claims.sh`（4 项检查，接入 check-docs）：
+  1. README 提到的 CLI 子命令必须存在
+  2. README 表格里的 `Cmd+X` 必须在 desktop 有绑定
+  3. README 列出的 TUI 按键必须在 main.rs 有绑定
+  4. 平台目录「有代码却标占位 / 是占位却未说明」都要报错
+- **反向验证（两个方向都测）**：
+  ```
+  塞入 Cmd+Shift+Z     → FAIL README 声明但桌面未绑定的快捷键: Cmd+Shift+Z
+  把 android 改成非占位 → FAIL platforms/android 是占位目录但目录清单未说明
+  恢复后               → ok 文档-实现一致性（4 项）
+  ```
+  第一版占位检查有缺陷（把整行文本当匹配依据），反向验证时没拦住，已修正为
+  只检查「目录清单行的第一个字段」。
+- 结论：这类偏差以后会由 CI 拦住，而不是靠人记得更新文档。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
