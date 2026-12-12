@@ -3469,6 +3469,22 @@
 - 其他面未改：TUI 用终端 ANSI 色（由用户终端主题决定）；Web 沿用其自身配色。
 - 截图：`docs/assets/desktop-contrast.png`
 
+## V-2026-12-12-297 · 桌面「Agent 思考中」指示从不出现（真实缺陷）
+
+- 现象：输入区本应显示「Agent 思考中… Ns」，实际永远只显示「Enter 发送」。
+- 根因（三个叠加）：
+  1. `send()` **从未设置** `awaiting_since` → 等待态永不进入
+  2. 即便设置，PTY 会在几十毫秒内回显用户输入 → 输出变化 → 等待态被**立即清除**
+  3. `blocks.len() != previous` 用 `!=` 判断「agent 回复」，首次加载区块（0→1）也会误判
+- 修复：
+  - `send()` 进入等待态并记录 `blocks_at_send` 基线
+  - 只有「**新增**区块且已过 1200ms 静默窗口」才算 agent 真实回复（或 30s 超时）
+- 验证：新增 `--await-demo` 场景 + `e2e-desktop` 断言
+  ```
+  await-ok: 发送后保持「Agent 思考中」指示
+  ```
+- 附带收益：等待期间轮询间隔自动切到 40ms（自适应），回复更跟手。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

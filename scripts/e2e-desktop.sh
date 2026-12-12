@@ -234,6 +234,19 @@ PY
     || { echo "注入的按键未回显到 PTY"; exit 1; }
   echo "focus-ok: 键盘焦点修复（按键→输入→PTY 回显）"
 
+  # 2a11) 等待指示：--await-demo 发送后 awaiting 应保持（不被 PTY 回显立即清除）
+  set +e
+  timeout 40 $DESKTOP --socket "$tmp/d.sock" --await-demo --auto-quit-ms 6000 \
+    >"$tmp/gui-await.log" 2>&1
+  await_status=$?
+  set -e
+  [ "$await_status" -eq 0 ] || { echo "等待指示场景退出码异常: $await_status"; tail -6 "$tmp/gui-await.log"; exit 1; }
+  grep -q "await demo sent awaiting=true" "$tmp/gui-await.log" \
+    || { echo "发送后未进入等待态"; tail -6 "$tmp/gui-await.log"; exit 1; }
+  grep -q "awaiting_active=true" "$tmp/gui-await.log" \
+    || { echo "等待态被 PTY 回显误清除"; tail -6 "$tmp/gui-await.log"; exit 1; }
+  echo "await-ok: 发送后保持「Agent 思考中」指示"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -276,4 +289,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/实时回显/审批/断线重连均验证通过"

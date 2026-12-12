@@ -93,6 +93,7 @@ struct Options {
     approval_feedback_demo: bool,
     palette_demo: bool,
     focus_demo: bool,
+    await_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -116,6 +117,7 @@ fn parse_args() -> Options {
         approval_feedback_demo: false,
         palette_demo: false,
         focus_demo: false,
+        await_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -142,6 +144,7 @@ fn parse_args() -> Options {
             "--approval-feedback-demo" => options.approval_feedback_demo = true,
             "--palette-demo" => options.palette_demo = true,
             "--focus-demo" => options.focus_demo = true,
+            "--await-demo" => options.await_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -1047,6 +1050,8 @@ struct Desktop {
     history: Vec<String>,
     history_index: Option<usize>,
     awaiting_since: Option<std::time::Instant>,
+    /// 发送时的内容块数量基线（只有超过它才算 agent 回复）。
+    blocks_at_send: usize,
     filter_mode: bool,
     filter_edit: String,
     filter_query: String,
@@ -1260,9 +1265,27 @@ impl Desktop {
                 || self.blocks.is_empty()
             {
                 self.output_raw = snapshot.output;
-                self.awaiting_since = None;
                 let previous = self.blocks.len();
                 self.blocks = parse_blocks(&self.output_raw);
+                // PTY 会立即回显用户输入，所以「输出变了」不等于「agent 回复了」：
+                // 只有**新增**内容块（真实回复）或等待超时才结束「思考中」状态。
+                // 注意用 > 而非 !=：首次加载区块（0→1）不应结束等待。
+                // 发送后先给 PTY 回显一个短暂的静默窗口（回显通常在几十毫秒内完成），
+                // 之后的新增区块才视为 agent 的真实回复。
+                let settled = self
+                    .awaiting_since
+                    .map(|since| since.elapsed() >= Duration::from_millis(1200))
+                    .unwrap_or(true);
+                let agent_replied = self.awaiting_since.is_some()
+                    && settled
+                    && self.blocks.len() > self.blocks_at_send.max(previous);
+                let timed_out = self
+                    .awaiting_since
+                    .map(|since| since.elapsed() >= Duration::from_secs(30))
+                    .unwrap_or(false);
+                if agent_replied || timed_out {
+                    self.awaiting_since = None;
+                }
                 if self.blocks.len() != previous {
                     // 仅当用户本来就在底部时才跟随贴底；上滚阅读历史时不打断，
                     // 改为显示「↓ 新内容」浮标（点击/回到底部时清除）
@@ -1549,6 +1572,9 @@ impl Desktop {
             session,
             text: text.clone(),
         });
+        // 等待 agent 回复：用于「Agent 思考中… Ns」指示与自适应轮询加速
+        self.awaiting_since = Some(std::time::Instant::now());
+        self.blocks_at_send = self.blocks.len();
         self.status = format!("已发送 {} 字符", text.trim_end().chars().count());
     }
 
@@ -3197,6 +3223,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         approval_feedback_demo: false,
         palette_demo: false,
         focus_demo: false,
+        await_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3212,6 +3239,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_feedback_demo = options.approval_feedback_demo;
     let options_palette_demo = options.palette_demo;
     let options_focus_demo = options.focus_demo;
+    let options_await_demo = options.await_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3233,6 +3261,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         history: Vec::new(),
         history_index: None,
         awaiting_since: None,
+        blocks_at_send: 0,
         filter_mode: false,
         filter_edit: String::new(),
         filter_query: initial_filter.clone(),
@@ -3300,6 +3329,51 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_await_demo {
+            let await_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(800))
+                    .await;
+                // 等会话列表就绪后再发送（否则 send() 会因无会话直接返回）
+                for _ in 0..50 {
+                    let ready = await_view
+                        .update(cx, |state, _cx| !state.sessions.is_empty())
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                await_view
+                    .update(cx, |state, cx| {
+                        state.input = "await-demo".into();
+                        state.send();
+                        eprintln!(
+                            "desktop: await demo sent awaiting={}",
+                            state.awaiting_since.is_some()
+                        );
+                        cx.notify();
+                    })
+                    .ok();
+                cx.background_executor()
+                    .timer(Duration::from_millis(1200))
+                    .await;
+                await_view
+                    .update(cx, |state, _cx| {
+                        eprintln!(
+                            "desktop: awaiting_active={} blocks={} raw_len={}",
+                            state.awaiting_since.is_some(),
+                            state.blocks.len(),
+                            state.output_raw.len()
+                        );
+                    })
+                    .ok();
             })
             .detach();
         }
