@@ -4166,6 +4166,12 @@
   `create_with_backend_protocol` 并显式传协议名，漏传会导致恢复后变成空会话。
 - 测试数 166 → 169。这三个用例不需要人工场景即可拦住同类回归。
 
+## V-2026-12-13-344 · v0.7.4 发布（协议一致性审计）
+
+- tag `v0.7.4` → release workflow 6 job 全绿
+- 本版：新增 3 个协议一致性集成测试（含反向验证），把同类缺陷的防线从人工检查变成机器门禁
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.4
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
