@@ -145,6 +145,20 @@ pub trait AgentBackend: Send {
     fn terminate(&mut self, grace: Duration) -> Result<bool, chorus_host::HostError>;
     /// 取出输出通道（仅创建时调用一次）。
     fn take_output(&mut self) -> Option<std::sync::mpsc::Receiver<Vec<u8>>>;
+
+    /// 取出待处理的工具权限请求（PTY 后端返回 None；ACP 等协议型后端才有）。
+    fn take_permission(&mut self) -> Option<crate::acp::AcpPermissionRequest> {
+        None
+    }
+
+    /// 回复权限请求（默认无操作）。
+    fn reply_permission(
+        &mut self,
+        _request: &crate::acp::AcpPermissionRequest,
+        _allow: bool,
+    ) -> Result<(), chorus_host::HostError> {
+        Ok(())
+    }
 }
 
 impl AgentBackend for PtySession {
@@ -187,6 +201,8 @@ struct Session {
     output_bytes: AtomicU64,
     /// 最近一次审批 resolve 时的输出字节位置（相同尾部不再重复触发）。
     approval_resolved_at_bytes: AtomicU64,
+    /// 协议型后端的待回复权限请求（用户批准/拒绝后回写）。
+    pending_permission: Mutex<Option<crate::acp::AcpPermissionRequest>>,
 }
 
 /// 会话快照：用于「日志压缩后」的 UI 恢复（元信息 + 最近输出）。
@@ -677,6 +693,7 @@ impl SessionManager {
             created_ms: now_ms(),
             output_bytes: AtomicU64::new(0),
             approval_resolved_at_bytes: AtomicU64::new(0),
+            pending_permission: Mutex::new(None),
         });
 
         emit(
@@ -815,6 +832,33 @@ impl SessionManager {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(30));
+                // 协议型后端（ACP）的工具权限请求：转成统一审批事件，
+                // 并记下待回复的请求，等用户批准/拒绝后回写。
+                {
+                    let mut guard = match monitor_session.pty.lock() {
+                        Ok(p) => p,
+                        Err(_) => return,
+                    };
+                    if let Some(request) = guard.take_permission() {
+                        let reason =
+                            format!("{} 请求执行工具: {}", monitor_session.agent, request.title);
+                        let record = emit(
+                            &monitor_log,
+                            &monitor_session,
+                            Event::ApprovalRequested {
+                                session: monitor_session.id.clone(),
+                                reason,
+                                detail: format!("tool={} id={}", request.tool, request.rpc_id),
+                            },
+                            true,
+                        );
+                        if record.is_ok()
+                            && let Ok(mut slot) = monitor_session.pending_permission.lock()
+                        {
+                            *slot = Some(request);
+                        }
+                    }
+                }
                 let exited = {
                     let mut pty = match monitor_session.pty.lock() {
                         Ok(p) => p,
@@ -1063,6 +1107,15 @@ impl SessionManager {
         approved: bool,
     ) -> Result<EventRecord, CoreError> {
         let session = self.get(id)?;
+        // 协议型后端（ACP）：把结论回写给 agent，否则它会一直等在那里。
+        // 这一步必须在发事件之前做 —— 用户看到「已批准」就应代表 agent 已收到结论。
+        if let Ok(mut slot) = session.pending_permission.lock()
+            && let Some(request) = slot.take()
+            && let Ok(mut backend) = session.pty.lock()
+            && let Err(err) = backend.reply_permission(&request, approved)
+        {
+            eprintln!("reply_permission failed for {}: {err}", session.id);
+        }
         session
             .approval_pending
             .store(false, std::sync::atomic::Ordering::SeqCst);

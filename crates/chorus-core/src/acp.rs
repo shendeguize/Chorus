@@ -30,9 +30,65 @@ pub struct AcpSession {
     next_id: u64,
     /// 读线程是否已结束（诊断用）。
     reader_done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// ACP 工具权限请求（`session/request_permission`）。
+    ///
+    /// 会话内核需要把它转成统一的 `ApprovalRequested` 事件；
+    /// 若直接忽略，agent 会一直等在那里（表现为「界面卡住」）。
+    permissions: std::sync::mpsc::Receiver<AcpPermissionRequest>,
+}
+
+/// 一条 ACP 权限请求（工具调用审批）。
+#[derive(Debug, Clone)]
+pub struct AcpPermissionRequest {
+    /// JSON-RPC 请求 id（回复时必须带上）。
+    pub rpc_id: u64,
+    /// 工具名（如 `Write`）。
+    pub tool: String,
+    /// 人类可读标题（如 `Write /path/to/file`）。
+    pub title: String,
+    /// 可选项（optionId + 是否允许）。
+    pub options: Vec<AcpPermissionOption>,
+}
+
+/// 权限选项。
+#[derive(Debug, Clone)]
+pub struct AcpPermissionOption {
+    /// 回传用的 id（如 `allow-once`）。
+    pub option_id: String,
+    /// 是否代表「允许」。
+    pub allow: bool,
 }
 
 impl AcpSession {
+    /// 取出一条待处理的权限请求（非阻塞）。
+    pub fn try_permission(&self) -> Option<AcpPermissionRequest> {
+        self.permissions.try_recv().ok()
+    }
+
+    /// 回复权限请求：`allow=true` 选第一个 allow 选项，否则选 reject 选项。
+    pub fn respond_permission(
+        &mut self,
+        req: &AcpPermissionRequest,
+        allow: bool,
+    ) -> Result<(), HostError> {
+        let chosen = req
+            .options
+            .iter()
+            .find(|option| option.allow == allow)
+            .map(|option| option.option_id.clone())
+            .ok_or_else(|| {
+                HostError::Io(format!(
+                    "权限请求没有匹配的选项（allow={allow}）: {:?}",
+                    req.options
+                ))
+            })?;
+        self.send_raw(&json!({
+            "jsonrpc": "2.0",
+            "id": req.rpc_id,
+            "result": {"outcome": {"outcome": "selected", "optionId": chosen}},
+        }))
+    }
+
     /// 当前 ACP 会话 id（用于持久化，`resume` 时传给 `session/load`）。
     pub fn acp_session_id(&self) -> &str {
         &self.acp_session_id
@@ -78,12 +134,14 @@ impl AcpSession {
             .ok_or_else(|| HostError::Io("ACP 缺少 stdout".into()))?;
 
         let (tx, rx) = channel::<Vec<u8>>();
+        let (perm_tx, perm_rx) = channel::<AcpPermissionRequest>();
         let reader_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         let mut session = Self {
             child,
             stdin,
             output: Some(rx),
+            permissions: perm_rx,
             acp_session_id: String::new(),
             next_id: 0,
             reader_done: reader_done.clone(),
@@ -136,6 +194,13 @@ impl AcpSession {
         let done_flag = reader_done;
         std::thread::spawn(move || {
             for line in reader.lines().map_while(Result::ok) {
+                // 权限请求必须单独上报：它是 JSON-RPC 请求，需要「回复」而不是显示
+                if let Some(req) = parse_permission(&line) {
+                    if perm_tx.send(req).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 if let Some(text) = parse_line(&line)
                     && tx.send(text.into_bytes()).is_err()
                 {
@@ -212,6 +277,55 @@ impl AcpSession {
 /// - `session/update` 的 `agent_message_chunk` / `agent_thought_chunk` / `user_message_chunk`
 /// - `session/new` 结果里的 sessionId（写成一行可读提示，便于用户确认已连通）
 /// - 错误响应（`error.message`）—— 不要静默吞掉
+fn parse_permission(line: &str) -> Option<AcpPermissionRequest> {
+    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    if value.get("method").and_then(Value::as_str) != Some("session/request_permission") {
+        return None;
+    }
+    let rpc_id = value.get("id").and_then(Value::as_u64)?;
+    let params = value.get("params")?;
+    let tool_call = params.get("toolCall");
+    let tool = tool_call
+        .and_then(|call| call.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("tool")
+        .to_string();
+    let title = tool_call
+        .and_then(|call| call.get("title"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            tool_call
+                .and_then(|call| call.get("rawInput"))
+                .and_then(|raw| raw.get("file_path"))
+                .and_then(Value::as_str)
+                .map(|path| format!("{tool} {path}"))
+        })
+        .unwrap_or_else(|| tool.clone());
+    let options = params
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let option_id = row.get("optionId").and_then(Value::as_str)?.to_string();
+                    let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+                    Some(AcpPermissionOption {
+                        option_id,
+                        allow: kind.starts_with("allow"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(AcpPermissionRequest {
+        rpc_id,
+        tool,
+        title,
+        options,
+    })
+}
+
 fn parse_line(line: &str) -> Option<String> {
     let value: Value = serde_json::from_str(line.trim()).ok()?;
     if let Some(update) = value.pointer("/params/update") {
@@ -271,6 +385,18 @@ impl AgentBackend for AcpSession {
     fn take_output(&mut self) -> Option<Receiver<Vec<u8>>> {
         self.output.take()
     }
+
+    fn take_permission(&mut self) -> Option<AcpPermissionRequest> {
+        self.permissions.try_recv().ok()
+    }
+
+    fn reply_permission(
+        &mut self,
+        request: &AcpPermissionRequest,
+        allow: bool,
+    ) -> Result<(), HostError> {
+        self.respond_permission(request, allow)
+    }
 }
 
 #[cfg(test)]
@@ -287,6 +413,24 @@ mod tests {
     fn ignores_non_text_updates() {
         let line = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"available_commands_update"}}}"#;
         assert!(parse_line(line).is_none());
+    }
+
+    #[test]
+    fn parses_permission_request() {
+        let line = r#"{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c1","name":"Write","title":"Write /tmp/x.txt","kind":"edit"},"options":[{"optionId":"allow-once","name":"Yes","kind":"allow_once"},{"optionId":"reject","name":"No","kind":"reject_once"}]}}"#;
+        let req = parse_permission(line).expect("应识别权限请求");
+        assert_eq!(req.rpc_id, 0);
+        assert_eq!(req.tool, "Write");
+        assert!(req.title.contains("/tmp/x.txt"));
+        assert_eq!(req.options.len(), 2);
+        assert!(req.options[0].allow, "allow_once 应被标记为允许");
+        assert!(!req.options[1].allow, "reject_once 应被标记为拒绝");
+    }
+
+    #[test]
+    fn ignores_non_permission_methods() {
+        let line = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{}}}"#;
+        assert!(parse_permission(line).is_none());
     }
 
     #[test]

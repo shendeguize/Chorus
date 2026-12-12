@@ -4210,6 +4210,37 @@
 - 本版：resume 时优先 `session/load` 恢复 ACP 对话上下文，失败回退新建
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.0
 
+## V-2026-12-13-347 · ACP 工具审批：从「完全忽略」到完整闭环
+
+- **真实缺陷**：ACP agent 执行工具前会发 `session/request_permission`（JSON-RPC 请求），
+  而 Chorus 完全没处理 —— agent 一直阻塞等待，界面上表现为「卡住」，**且没有任何审批提示**。
+  这既是体验问题也是安全问题（工具在无人确认的情况下等待放行）。
+- 先实测协议格式（`claude-agent-acp` 0.100.3）：
+  ```json
+  {"method":"session/request_permission","id":0,
+   "params":{"toolCall":{"name":"Write","title":"Write /path/x.txt","kind":"edit"},
+             "options":[{"optionId":"allow-once","kind":"allow_once"},
+                        {"optionId":"reject","kind":"reject_once"}]}}
+  ```
+- 实现分四步：
+  1. `parse_permission()`：识别该方法并抽出 tool/title/rpc_id/options
+  2. `AcpSession` 增 `permissions` 通道；读线程遇到权限请求**单独上报**（不进文本流）
+  3. `AgentBackend` 增 `take_permission()` / `reply_permission()`（PTY 后端默认无操作）
+  4. 会话监控线程（每 30ms）轮询 `take_permission()` → 发 `ApprovalRequested` 事件并暂存请求；
+     `emit_approval_resolved` 时先 `reply_permission()` **再**发事件（用户看到「已批准」
+     就代表 agent 已收到结论）
+- 端到端验证（真实 claude-agent-acp）：
+  ```
+  发 "Create a file named e2e.txt ... Use your tools."
+  → ApprovalRequested 事件出现，文件尚未创建（agent 确实在等）
+  → 批准 → e2e.txt 内容 "hello"，模型回复 "Created ..."
+  → 拒绝路径：denied.txt 未创建，模型回复 "The write was declined"
+  ```
+  E2E：`acp-approval-request-ok` / `acp-approval-allow-ok` / `acp-approval-deny-ok`
+- 单测 2 个（`parses_permission_request` / `ignores_non_permission_methods`），测试 170 → 172。
+- 插曲：中途一次测试显示 ACP 无输出，误判为改动破坏；实际是复用了旧二进制。
+  用 `git stash` 跑干净版本对比后确认当前代码正常。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

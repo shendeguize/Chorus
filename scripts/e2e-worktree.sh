@@ -189,9 +189,76 @@ if command -v claude-agent-acp >/dev/null 2>&1; then
   [ "$a_ctx" = "1" ] || { echo "ACP resume 后上下文丢失（模型不记得暗号）"; exit 1; }
   kill "$a_daemon3" 2>/dev/null || true
   echo "acp-context-restore-ok: resume 后仍记得重启前的暗号（session/load 生效）"
+
+  # ACP 工具审批：必须转成 ApprovalRequested；批准后工具真正执行
+  # 上面的上下文恢复测试把 daemon 都 kill 了，这里重新起一个
+  ./target/debug/chorus-daemon --socket "$tmp/a.sock" --data-dir "$tmp/adata" >"$tmp/ad4.log" 2>&1 &
+  a_daemon4=$!
+  for _ in $(seq 1 100); do grep -q READY "$tmp/ad4.log" 2>/dev/null && break; sleep 0.1; done
+  perm_ws="$tmp/perm-ws"; mkdir -p "$perm_ws"
+  p_sid=$($CLI --socket "$tmp/a.sock" create --program claude-agent-acp \
+    --agent claude-acp --workspace "$perm_ws")
+  sleep 4
+  $CLI --socket "$tmp/a.sock" send "$p_sid" \
+    "Create a file named approved.txt containing hello. Use your tools." >/dev/null
+  sleep 1
+  $CLI --socket "$tmp/a.sock" send "$p_sid" $'\n' >/dev/null
+  p_seen=0
+  for _ in $(seq 1 20); do
+    sleep 2
+    if $CLI --socket "$tmp/a.sock" events "$p_sid" 2>/dev/null | grep -q ApprovalRequested; then
+      p_seen=1; break
+    fi
+  done
+  [ "$p_seen" = "1" ] || { echo "ACP 工具调用未产生审批事件（agent 会一直阻塞）"; exit 1; }
+  echo "acp-approval-request-ok: ACP 工具调用已转为 ApprovalRequested"
+  # 批准 → 工具应真正执行
+  python3 - "$tmp/a.sock" "$p_sid" <<'PY'
+import json, socket, sys
+sock, sid = sys.argv[1], sys.argv[2]
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock)
+buf = b""
+c.sendall((json.dumps({"cmd": "approval-resolve", "session": sid, "approved": True}) + "\n").encode())
+while b"\n" not in buf: buf += c.recv(1 << 20)
+reply = json.loads(buf.split(b"\n")[0])
+sys.exit(0 if reply.get("ok") else 1)
+PY
+  for _ in $(seq 1 15); do
+    sleep 2
+    [ -f "$perm_ws/approved.txt" ] && break
+  done
+  [ -f "$perm_ws/approved.txt" ] \
+    || { echo "批准后工具未执行（approved.txt 不存在）"; exit 1; }
+  echo "acp-approval-allow-ok: 批准后 ACP 工具真正执行"
+
+  # 拒绝 → 工具不应执行
+  d_sid=$($CLI --socket "$tmp/a.sock" create --program claude-agent-acp \
+    --agent claude-acp --workspace "$perm_ws")
+  sleep 4
+  $CLI --socket "$tmp/a.sock" send "$d_sid" \
+    "Create a file named denied.txt containing x. Use your tools." >/dev/null
+  sleep 1
+  $CLI --socket "$tmp/a.sock" send "$d_sid" $'\n' >/dev/null
+  for _ in $(seq 1 20); do
+    sleep 2
+    $CLI --socket "$tmp/a.sock" events "$d_sid" 2>/dev/null | grep -q ApprovalRequested && break
+  done
+  python3 - "$tmp/a.sock" "$d_sid" <<'PY'
+import json, socket, sys
+sock, sid = sys.argv[1], sys.argv[2]
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock)
+buf = b""
+c.sendall((json.dumps({"cmd": "approval-resolve", "session": sid, "approved": False}) + "\n").encode())
+while b"\n" not in buf: buf += c.recv(1 << 20)
+sys.exit(0 if json.loads(buf.split(b"\n")[0]).get("ok") else 1)
+PY
+  sleep 8
+  [ -f "$perm_ws/denied.txt" ] && { echo "拒绝后工具仍被执行（denied.txt 存在）"; exit 1; }
+  echo "acp-approval-deny-ok: 拒绝后 ACP 工具未执行"
+  kill "$a_daemon4" 2>/dev/null || true
   echo "acp-resume-ok: ACP 会话重启后 resume 仍可对话"
 else
   echo "（跳过 ACP resume 验证：未安装 claude-agent-acp）"
 fi
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复"
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批"
