@@ -616,6 +616,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                     id: value["id"].as_str().unwrap_or("?").to_string(),
                     program: value["program"].as_str().unwrap_or("").to_string(),
                     installed: value["installed"].as_bool().unwrap_or(false),
+                    protocol: value["protocol"].as_str().unwrap_or("cli").to_string(),
                     version: value["version"].as_str().unwrap_or("").to_string(),
                     description: value["description"].as_str().unwrap_or("").to_string(),
                 })
@@ -1059,6 +1060,7 @@ fn run_interactive(
                                     id: v["id"].as_str().unwrap_or("?").to_string(),
                                     program: v["program"].as_str().unwrap_or("").to_string(),
                                     installed: v["installed"].as_bool().unwrap_or(false),
+                                    protocol: v["protocol"].as_str().unwrap_or("cli").to_string(),
                                     version: v["version"].as_str().unwrap_or("").to_string(),
                                     description: v["description"]
                                         .as_str()
@@ -1372,6 +1374,7 @@ fn run_interactive(
                                 id: value["id"].as_str().unwrap_or("?").to_string(),
                                 program: value["program"].as_str().unwrap_or("").to_string(),
                                 installed: value["installed"].as_bool().unwrap_or(false),
+                                protocol: value["protocol"].as_str().unwrap_or("cli").to_string(),
                                 version: value["version"].as_str().unwrap_or("").to_string(),
                                 description: value["description"]
                                     .as_str()

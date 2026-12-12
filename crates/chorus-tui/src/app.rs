@@ -172,6 +172,8 @@ pub struct AgentRow {
     pub program: String,
     /// 是否已安装。
     pub installed: bool,
+    /// 协议类型（`cli` / `acp`）。acp 当前未接入，面板里需标注。
+    pub protocol: String,
     /// 版本串。
     pub version: String,
     /// 一句话说明（来自 daemon 目录）。
@@ -779,6 +781,7 @@ impl App {
                 id: "shell".into(),
                 program: "sh".into(),
                 installed: true,
+                protocol: "cli".into(),
                 version: "排障/演示".into(),
                 description: String::new(),
             });
@@ -1359,14 +1362,15 @@ impl App {
             )];
             for (index, row) in panel.rows.iter().enumerate() {
                 let marker = if index == panel.selected { "▶" } else { " " };
-                let state = if row.installed {
-                    if row.version.is_empty() {
-                        "已安装".to_string()
-                    } else {
-                        row.version.clone()
-                    }
-                } else {
+                let state = if !row.installed {
                     "未安装".to_string()
+                } else if row.protocol == "acp" {
+                    // ACP 协议尚未接入：明确标注，避免用户选了却得到空会话
+                    "已安装 · ACP 未接入".to_string()
+                } else if row.version.is_empty() {
+                    "已安装".to_string()
+                } else {
+                    row.version.clone()
                 };
                 let desc = if row.description.is_empty() {
                     String::new()
@@ -1799,6 +1803,7 @@ mod agent_panel_tests {
             id: "claude-code".into(),
             program: "claude".into(),
             installed: true,
+            protocol: "cli".into(),
             version: "2.1.318".into(),
             description: String::new(),
         }]);

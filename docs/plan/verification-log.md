@@ -3973,6 +3973,29 @@
 - 本版：agent 超过 20s 无输出时状态栏显示「已静默 Ns」（TUI + 桌面）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.2
 
+## V-2026-12-12-333 · ACP 协议实测：确认未接入，改为诚实拒绝
+
+- **背景**：8 个适配器里 `claude-acp` 标注 `protocol: "acp"`，但这只是元数据标签，
+  daemon 里**没有任何 ACP 处理代码**。
+- **实测**（本机 claude-agent-acp 0.100.3）：用 ACP 会话启动后，会话显示 `running`
+  但**永远没有任何输出** —— 因为 ACP 是 stdio JSON-RPC，必须依次发
+  `initialize` → `session/new` → `session/prompt`，不发就什么都不会发生。
+- 手工验证协议链路（Python 直连）：`initialize` 返回 capabilities；
+  `session/new` 返回 sessionId（前面会先来 `_auth/status_update` 通知，
+  必须**按 id 匹配跳过通知**）；`session/prompt` 返回
+  `{stopReason:"end_turn"}` 且期间 `session/update` 里的
+  `agent_message_chunk` 携带文本。
+- **决策：本轮不实现 ACP**。完整接入需要改动会话内核（当前 `Session` 强绑定 PTY）
+  并增加 JSON→文本的转换层，属于结构性改动，不应在一轮里草率交付。
+  半成品会被包装成「支持 ACP」，那正是本项目一直要避免的。
+- **改为诚实拒绝**（可验证）：
+  - daemon `create`：识别 `protocol == "acp"` 的 agent，**明确拒绝**并说明
+    「当前版本尚未接入；直接启动只会得到无输出的空会话；可改用 claude-code / codex」
+  - TUI agent 面板：对 acp 适配器显示 `已安装 · ACP 未接入`
+  - E2E：`acp-rejected-ok: 明确拒绝 ACP 会话并说明原因`
+- 顺带修掉一个实现事故：给 `AgentRow` 加 `protocol` 字段时，三处构造点里有一处
+  被插入了两份 `protocol`（编译报 `field specified more than once`），已去重。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -909,6 +909,18 @@ pub(crate) fn execute(
                     let path = PathBuf::from(workspace);
                     path.is_dir().then_some(path)
                 });
+            // ACP 协议（claude-acp 等）需要 JSON-RPC 握手，当前会话内核是 PTY 驱动的，
+            // 尚未接入该协议。直接启动会得到一个「看起来 running 但永远没有输出」的会话，
+            // 对用户是误导 —— 因此明确拒绝并说明原因，而不是静默失败。
+            let acp_agent = chorus_plugins_official::agents::catalog()
+                .into_iter()
+                .find(|adapter| adapter.id() == agent && adapter.protocol() == "acp");
+            if acp_agent.is_some() {
+                return Outcome::Reply(json!({
+                    "ok": false,
+                    "error": "该 agent 使用 ACP（JSON-RPC）协议，当前版本尚未接入：会话内核是 PTY 驱动的，直接启动只会得到无输出的空会话。可改用 claude-code / codex 等 CLI 适配器。",
+                }));
+            }
             Outcome::Reply(match manager.create(spec, agent, workspace) {
                 Ok(id) => {
                     if let Some(path) = &worktree_path {

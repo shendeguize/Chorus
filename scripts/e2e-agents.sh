@@ -79,4 +79,12 @@ else
   echo "agents-guard-skip: goose 已安装，跳过拒绝断言"
 fi
 
+# ACP 协议 agent 必须明确拒绝（而不是给出无输出的空会话）
+acp_err=$($CLI --socket "$tmp/d.sock" create --program claude-agent-acp \
+  --agent claude-acp --workspace /tmp 2>&1 || true)
+case "$acp_err" in
+  *ACP*) echo "acp-rejected-ok: 明确拒绝 ACP 会话并说明原因" ;;
+  *) echo "ACP 未被正确拒绝: $acp_err"; exit 1 ;;
+esac
+
 echo "e2e-agents OK: 8 适配器目录 / 本机识别 / refresh / 未安装拒建"
