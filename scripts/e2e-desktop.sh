@@ -280,6 +280,39 @@ PY
     || { echo "会话未落在 worktree 目录"; $CLI --socket "$tmp/d.sock" --json list; exit 1; }
   echo "gui-worktree-ok: 对话框中创建独立 worktree 会话"
 
+  # 2a14) 成果过滤：成功/失败各一条 → f 循环应得到 1/1/2
+  rf_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "printf '\$ cargo test\ntest result: ok. 150 passed\n\n'; printf '\$ cargo build\nerror: could not compile\n\n'; while read l; do printf 'echo %s\n' \"\$l\"; done" \
+    --agent results-filter --workspace /tmp)
+  sleep 1.5
+  set +e
+  CHORUS_RESULTS_SESSION="$rf_session" timeout 40 $DESKTOP --socket "$tmp/d.sock" --results-filter-demo --auto-quit-ms 4000 \
+    >"$tmp/gui-rfilter.log" 2>&1
+  rf_status=$?
+  set -e
+  [ "$rf_status" -eq 0 ] || { echo "成果过滤场景退出码异常: $rf_status"; tail -6 "$tmp/gui-rfilter.log"; exit 1; }
+  grep -qE "results-demo all=2 ok=1 bad=1 f1=1 f2=1 f0=2" "$tmp/gui-rfilter.log" \
+    || { echo "成果过滤计数不符"; grep "results-demo" "$tmp/gui-rfilter.log"; exit 1; }
+  echo "results-filter-ok: 全部/仅成功/仅失败 过滤正确（2/1/1）"
+
+  # 2a15) 切换会话：worker 订阅必须跟着换（曾只改本地 selected，内容不更新）
+  $CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'AAA-marker\n'; sleep 60" \
+    --agent alpha --workspace /tmp >/dev/null
+  $CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'BBB-marker\n'; sleep 60" \
+    --agent beta --workspace /tmp >/dev/null
+  sleep 1.2
+  set +e
+  CHORUS_SELECT_AGENT=beta timeout 40 $DESKTOP --socket "$tmp/d.sock" --select-demo \
+    --auto-quit-ms 14000 >"$tmp/gui-select.log" 2>&1
+  sel_status=$?
+  set -e
+  [ "$sel_status" -eq 0 ] || { echo "切换会话场景退出码异常: $sel_status"; tail -6 "$tmp/gui-select.log"; exit 1; }
+  grep -qE "select-demo target=[a-z]+ moved=true" "$tmp/gui-select.log" \
+    || { echo "未找到目标会话"; tail -4 "$tmp/gui-select.log"; exit 1; }
+  grep -q "select-demo marker=BBB" "$tmp/gui-select.log" \
+    || { echo "切换后内容未跟随（worker 未换订阅）"; grep "select-demo" "$tmp/gui-select.log"; exit 1; }
+  echo "select-sync-ok: 切换会话后输出跟随新会话"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -322,4 +355,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/切换跟随/实时回显/审批/断线重连均验证通过"

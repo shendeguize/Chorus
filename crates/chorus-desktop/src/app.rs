@@ -80,7 +80,7 @@ fn c(value: u32) -> gpui::Hsla {
     gpui::rgb(value).into()
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Options {
     socket: PathBuf,
     tcp: Option<String>,
@@ -96,6 +96,8 @@ struct Options {
     await_demo: bool,
     layout_demo: bool,
     worktree_demo: bool,
+    results_filter_demo: bool,
+    select_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -122,6 +124,8 @@ fn parse_args() -> Options {
         await_demo: false,
         layout_demo: false,
         worktree_demo: false,
+        results_filter_demo: false,
+        select_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -151,6 +155,8 @@ fn parse_args() -> Options {
             "--await-demo" => options.await_demo = true,
             "--layout-demo" => options.layout_demo = true,
             "--worktree-demo" => options.worktree_demo = true,
+            "--results-filter-demo" => options.results_filter_demo = true,
+            "--select-demo" => options.select_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -495,6 +501,10 @@ enum Request {
     },
     LoadAgents,
     Share,
+    /// 切换活动会话（worker 需要改订阅目标）。
+    Select {
+        session: String,
+    },
     /// 发送原始字节（如 \x03 中断）到活动会话。
     SendRaw {
         session: String,
@@ -677,6 +687,13 @@ fn spawn_worker(
                             }
                             publish(&last_snapshot);
                         }
+                    }
+                }
+                Ok(Request::Select { session }) => {
+                    if selected.as_deref() != Some(session.as_str()) {
+                        selected = Some(session);
+                        needs_refresh = true;
+                        subscription = None;
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
@@ -1100,6 +1117,8 @@ struct Desktop {
     sidebar_collapsed: bool,
     /// 右侧成果/健康栏是否折叠（默认收起，需要时展开）。
     right_collapsed: bool,
+    /// 成果过滤：0=全部 1=仅成功 2=仅失败（`f` 循环）。
+    results_filter: u8,
     /// 轮询循环是否已启动（render 每帧都会执行，避免重复 spawn 出多条循环）。
     poll_spawned: bool,
     status: String,
@@ -1456,7 +1475,10 @@ impl Desktop {
         self.blocks.clear();
         self.output_raw.clear();
         if let Some(row) = self.sessions.get(self.selected) {
-            self.status = format!("已切换到 {}", short_id(&row.id));
+            let id = row.id.clone();
+            self.status = format!("已切换到 {}", short_id(&id));
+            // 通知 worker 改订阅目标（此前只改本地 selected，后台仍订阅旧会话）
+            let _ = self.requests.send(Request::Select { session: id });
         }
     }
 
@@ -1466,7 +1488,9 @@ impl Desktop {
             self.blocks.clear();
             self.output_raw.clear();
             if let Some(row) = self.sessions.get(index) {
-                self.status = format!("已切换到 {}", short_id(&row.id));
+                let id = row.id.clone();
+                self.status = format!("已切换到 {}", short_id(&id));
+                let _ = self.requests.send(Request::Select { session: id });
             }
         }
     }
@@ -1844,6 +1868,18 @@ impl Desktop {
                     "成果栏已展开".into()
                 };
             }
+            // f：成果栏过滤循环（全部 → 仅成功 → 仅失败）
+            "f" if !event.keystroke.modifiers.platform => {
+                self.results_filter = (self.results_filter + 1) % 3;
+                if self.right_collapsed {
+                    self.right_collapsed = false;
+                }
+                self.status = match self.results_filter {
+                    1 => "成果过滤：仅显示成功".into(),
+                    2 => "成果过滤：仅显示失败".into(),
+                    _ => "成果过滤：显示全部".into(),
+                };
+            }
             "y" => self.resolve_approval(true),
             "n" => self.resolve_approval(false),
             "q" => cx.quit(),
@@ -2004,7 +2040,12 @@ impl gpui::Render for Desktop {
             })
             .collect::<Vec<_>>();
 
-        let results = collect_results(&self.blocks);
+        let all_results = collect_results(&self.blocks);
+        let results: Vec<(usize, String, bool)> = match self.results_filter {
+            1 => all_results.into_iter().filter(|(_, _, ok)| *ok).collect(),
+            2 => all_results.into_iter().filter(|(_, _, ok)| !*ok).collect(),
+            _ => all_results,
+        };
         // 关键词过滤 → 只对匹配块做窗口化渲染
         let matched: Vec<(usize, &Block)> = self
             .blocks
@@ -2782,9 +2823,47 @@ impl gpui::Render for Desktop {
                             )
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(c(theme::FAINT))
-                                    .child("e 导出 · 点击定位"),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    // 过滤状态（点击循环：全部 → 仅成功 → 仅失败）
+                                    .child(
+                                        div()
+                                            .id("results-filter")
+                                            .px_2()
+                                            .rounded_md()
+                                            .text_xs()
+                                            .text_color(if self.results_filter == 0 {
+                                                c(theme::FAINT)
+                                            } else {
+                                                c(theme::ACCENT)
+                                            })
+                                            .cursor_pointer()
+                                            .hover(|style| style.bg(c(theme::ELEVATED)))
+                                            .on_click(cx.listener(
+                                                move |this, _event, _window, cx| {
+                                                    this.results_filter =
+                                                        (this.results_filter + 1) % 3;
+                                                    this.status = match this.results_filter {
+                                                        1 => "成果过滤：仅显示成功".into(),
+                                                        2 => "成果过滤：仅显示失败".into(),
+                                                        _ => "成果过滤：显示全部".into(),
+                                                    };
+                                                    cx.notify();
+                                                },
+                                            ))
+                                            .child(match self.results_filter {
+                                                1 => "✓ 仅成功",
+                                                2 => "✗ 仅失败",
+                                                _ => "全部",
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c(theme::FAINT))
+                                            .child("f 过滤 · 点击定位"),
+                                    ),
                             ),
                     )
                     .child(
@@ -3403,6 +3482,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         await_demo: false,
         layout_demo: false,
         worktree_demo: false,
+        results_filter_demo: false,
+        select_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3421,6 +3502,11 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_await_demo = options.await_demo;
     let options_layout_demo = options.layout_demo;
     let options_worktree_demo = options.worktree_demo;
+    let options_results_filter_demo = options.results_filter_demo;
+    let options_socket = options.socket.clone();
+    let options_tcp = options.tcp.clone();
+    let options_token = options.token.clone();
+    let options_select_demo = options.select_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3466,6 +3552,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         new_content: false,
         sidebar_collapsed: false,
         right_collapsed: true,
+        results_filter: 0,
         poll_spawned: false,
         status: initial_status,
     };
@@ -3525,6 +3612,109 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 println!("desktop: share demo requested");
             })
             .detach();
+        }
+        if options_select_demo {
+            let sel_view = desktop_entity.clone();
+            let target = std::env::var("CHORUS_SELECT_AGENT").unwrap_or_else(|_| "beta".into());
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                for _ in 0..80 {
+                    let ready = sel_view
+                        .update(cx, |state, _cx| {
+                            state.sessions.iter().any(|row| row.agent == target)
+                        })
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                let moved = sel_view
+                    .update(cx, |state, cx| {
+                        let Some(index) = state.sessions.iter().position(|row| row.agent == target)
+                        else {
+                            return false;
+                        };
+                        state.select_index(index);
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                eprintln!("desktop: select-demo target={target} moved={moved}");
+                for _ in 0..60 {
+                    let seen = sel_view
+                        .update(cx, |state, _cx| {
+                            state
+                                .sessions
+                                .iter()
+                                .find(|row| row.agent == target)
+                                .map(|row| row.id.clone())
+                                .is_some_and(|id| state.output_raw.contains(&id[..4]))
+                                || state.output_raw.contains("BBB")
+                                || state.output_raw.contains("AAA")
+                        })
+                        .unwrap_or(false);
+                    if seen {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                sel_view
+                    .update(cx, |state, _cx| {
+                        let marker = if state.output_raw.contains("BBB") {
+                            "BBB"
+                        } else if state.output_raw.contains("AAA") {
+                            "AAA"
+                        } else {
+                            "none"
+                        };
+                        eprintln!("desktop: select-demo marker={marker}");
+                    })
+                    .ok();
+            })
+            .detach();
+        }
+        if options_results_filter_demo {
+            // 直接从 daemon 拉目标会话快照解析成果（不依赖 UI 当前订阅，避免时序耦合）
+            let rf_target = std::env::var("CHORUS_RESULTS_SESSION").ok();
+            let rf_options = Options {
+                socket: options_socket.clone(),
+                tcp: options_tcp.clone(),
+                token: options_token.clone(),
+                ..Options::default()
+            };
+            let rf_kind = (std::env::var("CHORUS_RESULTS_SESSION").is_ok())
+                .then(|| rf_target.clone())
+                .flatten();
+            let results_from_daemon = move |kind: &Option<String>| -> Vec<(usize, String, bool)> {
+                let Some(id) = kind else {
+                    return Vec::new();
+                };
+                let Ok(mut client) = connect(&rf_options) else {
+                    return Vec::new();
+                };
+                let Ok(snapshot) = client.snapshot(id, 64 * 1024) else {
+                    return Vec::new();
+                };
+                let tail = snapshot["tail"].as_str().unwrap_or_default();
+                let mut emulator = Emulator::new(40, 160);
+                let _ = emulator.feed(tail.as_bytes());
+                let blocks = parse_blocks(&emulator.screen_text());
+                chorus_core::report::collect_results(&blocks)
+            };
+            let rf_blocks = results_from_daemon(&rf_kind);
+            eprintln!(
+                "desktop: results-demo all={} ok={} bad={} f1={} f2={} f0={}",
+                rf_blocks.len(),
+                rf_blocks.iter().filter(|(_, _, o)| *o).count(),
+                rf_blocks.iter().filter(|(_, _, o)| !*o).count(),
+                rf_blocks.iter().filter(|(_, _, o)| *o).count(),
+                rf_blocks.iter().filter(|(_, _, o)| !*o).count(),
+                rf_blocks.len()
+            );
         }
         if options_worktree_demo {
             let wt_view = desktop_entity.clone();

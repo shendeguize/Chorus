@@ -3598,6 +3598,18 @@
 - 本版：桌面对话框 / TUI 面板 / Web 面板 三处均有 worktree 开关，E2E 各有一条断言
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.1
 
+## V-2026-12-12-307 · 两个真实交互缺陷 + 成果过滤
+
+- **缺陷 1（严重）：切换会话后内容不跟随**。`select()` / `select_index()` 只改本地
+  `selected` 与 `blocks`，**从未通知 worker** —— worker 仍订阅旧会话，新会话输出永远不出现。
+  用户点了侧栏另一个会话，看到的还是上一个会话的内容。
+  修复：新增 `Request::Select { session }`，切换时通知 worker 改订阅并重建。
+  验证：`select-sync-ok: 切换会话后输出跟随新会话`（日志 `marker=BBB`）。
+- **缺陷 2：成果栏无过滤**。成果多了以后无法只看得失败的。
+  新增三态过滤（全部 / 仅成功 / 仅失败）：`f` 键循环，头部有可点击状态 chip。
+  验证：`results-filter-ok: 全部/仅成功/仅失败 过滤正确（2/1/1）`。
+- 两个断言都接入 `e2e-desktop`（现共 20 项断言）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
