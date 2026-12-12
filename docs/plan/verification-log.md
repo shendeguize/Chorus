@@ -4104,6 +4104,12 @@
   - E2E：`adapter-default-args-ok: cursor 不传 args 也能进入交互模式`
 - 验证：桌面创建的 cursor 会话 `exit: None` 且 `has login page: True`（不再秒退）。
 
+## V-2026-12-13-340 · v0.7.2 发布（适配器默认参数）
+
+- tag `v0.7.2` → release workflow 6 job 全绿
+- 本版修复桌面创建的 cursor 会话秒退（CreateSession 传空 args；cursor 需要 agent 子命令）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
