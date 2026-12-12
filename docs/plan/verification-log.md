@@ -3620,6 +3620,27 @@
 - 本地全量门禁 + GitHub Actions 均绿。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.2
 
+## V-2026-12-12-309 · 排查桌面切换缺陷在 TUI/Web 的同构性
+
+- 背景：桌面端「切换会话后内容不跟随」修复后，需确认 TUI / Web 是否有同构缺陷。
+- **Web：无此问题**。`div.onclick` 直接调用 `subscribeSession(id)`（重建订阅）。
+  实测：点 alpha → 显示 AAA-marker；点 beta → 显示 BBB-marker。
+- **TUI：设计上已正确**。主循环 `if app.active != subscribed` 会重建订阅。
+  用 `CHORUS_TUI_DEBUG`（改为写文件，避免混入 TTY 画面）确认：
+  ```
+  switch subscription: Some("A") -> Some("B")
+  subscribed B from=0 replay=3 output_len=10 screen="BBB-marker"
+  ```
+  emulator 内容确实换成了 B 的输出。
+- 此前我在伪终端里 grep 不到 BBB，是**抓取方式问题**（平终端相对定位重绘），
+  不是产品缺陷。改用 `--snapshot --session <id>` 的确定性方式验证，互不串扰。
+- 新增 E2E 断言（TUI）：
+  ```
+  tui-session-isolation-ok: 指定会话输出互不串扰
+  ```
+  （同时断言 A 不串 B、B 不串 A）
+- 附带改进：`CHORUS_TUI_DEBUG` 从 stderr 改为写文件（TTY 下 stderr 会被画面覆盖）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

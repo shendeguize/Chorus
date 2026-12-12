@@ -676,18 +676,30 @@ fn subscribe_session(
         }
     }
     let (replay, rx) = client.subscribe(id, from)?;
+    let applied = replay.len();
     for record in &replay {
         let replies = app.apply(record);
         if !replies.is_empty() {
             let _ = client.input(id, &String::from_utf8_lossy(&replies));
         }
     }
+    debug_log(&format!(
+        "subscribed {id} from={from} replay={applied} output_len={}",
+        app.output_text().len()
+    ));
     Ok(rx)
 }
 
 fn debug_log(message: &str) {
-    if std::env::var("CHORUS_TUI_DEBUG").is_ok() {
-        eprintln!("[tui] {message}");
+    if let Ok(path) = std::env::var("CHORUS_TUI_DEBUG") {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "[tui] {message}");
+        }
     }
 }
 
@@ -717,6 +729,10 @@ fn run_interactive(
         loop {
             // 切换会话后重新订阅（j/k、n、c 都会改 active）
             if app.active != subscribed {
+                debug_log(&format!(
+                    "switch subscription: {:?} -> {:?}",
+                    subscribed, app.active
+                ));
                 if let Some(id) = app.active.clone() {
                     app.clear_output();
                     match subscribe_session(client, app, &id) {

@@ -117,4 +117,18 @@ after=$($CLI --socket "$tmp/d.sock" list | wc -l | tr -d ' ')
 $CLI --socket "$tmp/d.sock" list | grep -qE "\tshell\t" || { echo "TUI 创建的会话缺少 shell 标记"; $CLI --socket "$tmp/d.sock" list; exit 1; }
 echo "tui-create-ok: a 面板按键创建会话（${before} → ${after}）"
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）均验证通过"
+# 8) 会话切换：分别指定两个会话，输出应为各自的 marker（不串会话）
+s_a=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'SN-A-marker\n'; sleep 30" --agent sw-a --workspace /tmp)
+s_b=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'SN-B-marker\n'; sleep 30" --agent sw-b --workspace /tmp)
+sleep 1
+out_a=$(./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --session "$s_a" 2>&1 || true)
+out_b=$(./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 250 --session "$s_b" 2>&1 || true)
+printf '%s' "$out_a" | grep -q "SN-A-marker" || { echo "会话 A 输出缺失"; exit 1; }
+printf '%s' "$out_a" | grep -q "SN-B-marker" && { echo "会话 A 串入 B 的输出"; exit 1; }
+printf '%s' "$out_b" | grep -q "SN-B-marker" || { echo "会话 B 输出缺失"; exit 1; }
+printf '%s' "$out_b" | grep -q "SN-A-marker" && { echo "会话 B 串入 A 的输出"; exit 1; }
+echo "tui-session-isolation-ok: 指定会话输出互不串扰"
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离均验证通过"
