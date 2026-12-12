@@ -104,7 +104,9 @@ tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-code" || { echo "TUI agent 面板
 tr -d ' ' <"$tmp/agents.txt" | grep -q "codex" || { echo "TUI agent 面板缺少 codex"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "工作区:/tmp" || { echo "TUI agent 面板缺少工作区"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "AnthropicClaude" || { echo "TUI agent 面板缺少 description"; head -8 "$tmp/agents.txt"; exit 1; }
-tr -d ' ' <"$tmp/agents.txt" | grep -q "stdioJSON-RPC" || { echo "TUI agent 面板缺少 ACP 协议标注"; head -8 "$tmp/agents.txt"; exit 1; }
+# ACP 适配器需同时显示「· ACP」承载方式标记与其 description
+tr -d ' ' <"$tmp/agents.txt" | grep -q "claude-acp·0.100.3·ACP" \
+  || { echo "TUI agent 面板缺少 ACP 承载标注"; head -8 "$tmp/agents.txt"; exit 1; }
 tr -d ' ' <"$tmp/agents.txt" | grep -q "r刷新目录" || { echo "TUI agent 面板缺少刷新提示"; tail -4 "$tmp/agents.txt"; exit 1; }
 
 # 7) agent 面板真实创建（按键注入：a → ↓×9 到 shell 行 → Enter）
