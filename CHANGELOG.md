@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+### Fixed
+- **折行的登录链接无法复制**（真实 cursor-agent 体检暴露）：`cursor agent` 的登录
+  URL 远超终端宽度，被硬折行 + 被 TUI 边框裁切，用户既点不了也复制不全。
+  - `chorus_term::reflow_urls`：把被折行断开的长 URL 拼回一行
+  - `chorus_core::prompt`：把「信任/登录提示识别 + URL 提取」抽成共享模块，
+    **TUI 与桌面同一份逻辑**（此前桌面完全没有登录提示检测）
+  - TUI 状态栏折叠成「按 u 复制链接（N 字符）」，`Ctrl+U` 经 `pbcopy` 复制
+  - 桌面状态栏显示完整链接，`Cmd+Shift+U` 复制到剪贴板
+  ```
+  tui-login-hint-ok: 状态栏给出复制提示（含完整长度）
+  desktop-login-url-ok: 192 字符
+  ```
+
+### Added
+- `e2e-login-url.sh`（macOS + Cursor）：验证折行链接在 TUI 与桌面均被正确处理。
+- 测试数 157 → 162。
+
+### Known limitation
+- 桌面 autospawn 场景下 cursor 会话会立刻 `exit=0`（同一命令经 CLI 起的 daemon 正常）。
+  已排除 PATH 与 stderr 丢失，根因未定位；不影响本文修复的能力。
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
