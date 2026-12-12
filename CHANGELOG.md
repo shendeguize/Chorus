@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-12
+
+### Added
+- **静默提示**（TUI + 桌面）：agent 最后一次输出超过 **20 秒**时，状态栏追加
+  `（已静默 Ns）`。起因是真机实测：codex 首次启动会自行执行
+  `npm install -g @openai/codex` 升级，界面长时间**没有任何输出**，用户完全无法区分
+  「在等」和「卡死」。
+  ```
+  quiet-hint-ok: 静默 22s 已识别（>=20s 阈值）
+  tui-quiet-hint-ok: 长时间无输出时显示静默秒数
+  ```
+- 单测 `quiet_indicator_appears_after_long_silence`（测试数 153 → 154）。
+
+### Verified（真实 codex 体检结论）
+- codex 启动即进 REPL（**无信任页**，与 claude 不同），能正常接收输入。
+- 报 `Missing environment variable: OPENAI_API_KEY` 是其**自身 provider 配置**问题
+  —— 直接 `codex exec` 同样报错，不是 Chorus 的缺陷。
+- daemon **正确透传环境变量**到 PTY（用 `CHORUS_TEST_VAR` 实测验证）。
+
 ## [0.6.1] - 2026-12-12
 
 ### Fixed
