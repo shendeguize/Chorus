@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- **iOS SwiftUI 薄壳可构建、可安装、已在模拟器实测连上 daemon**
+  （此前 `platforms/ios` 只有占位 README）：
+  - `platforms/ios/ChorusApp/ChorusApp.swift`（189 行）：会话列表（agent / 状态 /
+    成果数 / 需审批）、点击读输出、滑动批准/拒绝、连接地址可编辑
+  - `scripts/ios-shell.sh`：`build` / `run` / `verify` 三种模式。
+    **不引入 `.xcodeproj`** —— 薄壳只有一个 Swift 文件，`swiftc` 直接编译 + 手工打 `.app`
+    即可，完全可脚本化、可在 CI 里断言（二进制工程文件难 review、易冲突）。
+
+### Fixed
+- **iOS 白屏**：`connect()` 是同步阻塞的 uniffi 调用，最初在 `MainActor` 上直接调用
+  导致主线程卡在网络 I/O、界面完全不绘制。改为 `Task.detached` + 回主线程更新。
+  该约束已写进 `chorus-mobile-core` 文档注释（Kotlin 侧对应 `Dispatchers.IO`）。
+- **iOS 端口写死**：改为从 `CHORUS_IOS_ADDR` 环境变量读取（脚本用 `SIMCTL_CHILD_` 注入）。
+- **验证脚本假阳性**：`verify` 最初先启动壳再起 daemon（必然连不上），且会读到上一轮
+  残留状态文件。改为先起 daemon、清旧状态文件、加就绪断言；负面测试（端口占用）已确认
+  会正确失败。
+
+### Known limitation
+- 仅 **iOS 模拟器**验证；真机需签名证书。
+- 未实现：推送通知、多 Host 管理、diff 视图、断线自动重连。
+- iOS 沙盒**不能**访问宿主机 Unix socket，移动端必须 TCP + 配对 token（也符合远程部署）。
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
