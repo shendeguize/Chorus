@@ -3610,6 +3610,16 @@
   验证：`results-filter-ok: 全部/仅成功/仅失败 过滤正确（2/1/1）`。
 - 两个断言都接入 `e2e-desktop`（现共 20 项断言）。
 
+## V-2026-12-12-308 · v0.2.2 发布（切换会话修复）
+
+- tag `v0.2.2` → release workflow 6 job 全绿
+- 本版修复了一个**用户一定会碰到的严重缺陷**：点击侧栏切换会话后内容不更新
+  （worker 仍订阅旧会话）。这条在 v0.1.x/v0.2.0/v0.2.1 一直存在，之前的 E2E 没覆盖到
+  「切换后内容是否跟随」，所以从未暴露。
+- 附带：成果栏三态过滤（`f` 键）。
+- 本地全量门禁 + GitHub Actions 均绿。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
