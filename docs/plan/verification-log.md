@@ -3782,6 +3782,12 @@
   - 顺带补上 `agents` 命令在 `--help` 里缺失（此前存在但无文档）
 - 新增 CLI `list --health`（带 results 数），供脚本化健康检查。
 
+## V-2026-12-12-320 · v0.3.4 发布（list health 提速）
+
+- tag `v0.3.4` → release workflow 6 job 全绿
+- 发布产物实测：`version=0.3.4`、`list --health` 输出 `results=1`
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.4
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
