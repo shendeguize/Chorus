@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+### Added
+- **VSCode 扩展从占位变成可用客户端**：此前 `extension.ts` 只有 15 行占位（两个命令弹
+  「将在 M5 接入」），从未编译、从未连过 daemon。
+  - 侧栏「Chorus」会话树：agent · 状态 · 需审批 · ✓成果数，点击查看输出
+  - 输出通道展示会话 `snapshot` tail
+  - 命令：刷新 / 批准 / 拒绝 / 切换 Host（多 Host 配置）
+  - 配置：`chorus.socket`（本地）/ `chorus.host` + `port` + `token`（远程）
+  - 协议细节：daemon **不回显请求 id**，扩展用 **FIFO 队列**匹配响应
+- `e2e-vscode-extension`：`tsc` 严格模式编译 + 用**与扩展相同的 FIFO 逻辑**连真实 daemon
+  验证 `list health` 与 `snapshot`（不是 mock），接入常规 CI。
+
+### Changed
+- `.gitignore` 忽略 `clients/vscode/{node_modules,dist}`；README 增 VSCode 扩展使用说明。
+- E2E 87 组（新增 1 组）。
+
+### Known limitation
+- VSCode 宿主无法无头启动，「命令在编辑器里点击生效」仍未自动化验证；
+  已自动化的是「代码能编译」+「它用的协议真的跑通」。
+
 ## [0.3.5] - 2026-12-12
 
 ### Changed

@@ -2,7 +2,7 @@
   "name": "chorus-vscode",
   "displayName": "Chorus",
   "description": "Chorus 的 VSCode 薄扩展：会话面板、审批与 diff，全部状态来自 daemon",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "private": true,
   "engines": {
     "vscode": "^1.96.0"
