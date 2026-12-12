@@ -3372,6 +3372,26 @@
 - CI 状态：10 个 job 全绿（ubuntu/macos/windows rust + 2 spikes + 3 cross-check + docs）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.0
 
+## V-2026-12-12-290 · WASM 输入丢失问题：定位进展与两项修复
+
+- 现象：`e2e-wasm-client` 的「新建会话 → 壳内输入回显」步骤稳定失败（no-shell-echo）。
+- 本轮定位手段与证据：
+  - hook `WebSocket.prototype.send`：**input 指令确实被发出**，payload 的 `session`
+    与页面当前会话 id 一致，`ctrlState=1`（已连接）
+  - daemon 侧 `CHORUS_INPUT_DEBUG` 日志：**daemon 只收到前两条 input**（两个 marker 会话），
+    第三条（新建会话的 `shell-input`）**从未到达**——即丢在浏览器侧而非 daemon
+  - 隔离脚本（不经过 `s7_drop` 重连）同一路径**成功**；差异在「drop 重连之后再 create」
+- 已落地的两项真实修复：
+  1. **页面侧会话 id 权威**：`window.__currentSessionId` 由所有选中入口维护，`s7Send`
+     用它直发，不再依赖 wasm 内部下标解析（历史 bug：列表重排后输入进旧会话）
+  2. **控制通道自愈**：`ensureControlChannel()` 在 `CLOSING/CLOSED` 时重建并 flush
+     `pendingSends`；100ms 循环对「有滞留消息但通道不可写」也强制重建
+     （原实现会把消息塞进 `pendingSends` 等一个永不发生的 `onopen`）
+- 未解决：`drop → 重连 → create → send` 这条序列下首条输入仍丢失。已保留
+  `CHORUS_INPUT_DEBUG`（env-gated）供后续定位；**未通过放宽断言掩盖**。
+- 影响面：Web 壳与 CLI 无此问题；WASM 壳重连后重新订阅会补回历史输出，
+  用户可重发输入。已作为 v0.1.x 待修项。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

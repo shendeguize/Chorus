@@ -124,7 +124,13 @@ script='(async () => {
   if (!(await waitRaw("hello from wasm-shell"))) return "FAIL no-new-session; raw=" + JSON.stringify(raw().slice(-200));
   evidence.push("step-create");
   window.s7_send("shell-input");
-  if (!(await waitRaw("echo:shell-input"))) return "FAIL no-shell-echo; raw=" + JSON.stringify(raw().slice(-200));
+  if (!(await waitRaw("echo:shell-input"))) {
+    return "FAIL no-shell-echo; pageId=" + (window.__currentSessionId || "-") +
+      " newest=" + newestId +
+      " sessions=" + JSON.stringify((window.s7_sessions_text ? window.s7_sessions_text() : "")) +
+      " ws=" + JSON.stringify(window.s7_ws_state ? window.s7_ws_state() : null) +
+      " raw=" + JSON.stringify(raw().slice(-160));
+  }
   evidence.push("step-shell-echo");
 
   // 错误提示：启动不存在的程序应显示错误文本

@@ -302,7 +302,12 @@ pub fn handle_ws(
     loop {
         let message = match ws.read() {
             Ok(message) => message,
-            Err(_) => return,
+            Err(err) => {
+                if std::env::var("CHORUS_WS_DEBUG").is_ok() {
+                    eprintln!("ws-read-exit: {err}");
+                }
+                return;
+            }
         };
         let tungstenite::Message::Text(text) = message else {
             continue;
@@ -328,10 +333,10 @@ pub fn handle_ws(
             true,
         ) {
             crate::server::Outcome::Reply(reply) => {
-                if ws
-                    .send(tungstenite::Message::Text(reply.to_string().into()))
-                    .is_err()
-                {
+                if let Err(err) = ws.send(tungstenite::Message::Text(reply.to_string().into())) {
+                    if std::env::var("CHORUS_WS_DEBUG").is_ok() {
+                        eprintln!("ws-send-exit: {err} reply={reply}");
+                    }
                     return;
                 }
             }

@@ -867,6 +867,9 @@ pub(crate) fn execute(
         "input" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let data = request.get("data").and_then(Value::as_str).unwrap_or("");
+            if std::env::var("CHORUS_INPUT_DEBUG").is_ok() {
+                eprintln!("input-debug session={session} bytes={}", data.len());
+            }
             Outcome::Reply(match manager.write(session, data.as_bytes()) {
                 Ok(()) => json!({"ok": true}),
                 Err(err) => error_json(&err),

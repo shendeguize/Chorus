@@ -197,6 +197,16 @@ setInterval(() => {
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
   }
+  // 有滞留的控制面消息但通道当前不可写（CLOSING/CLOSED 仍占着 sockets[0]）→ 强制重建，
+  // 否则 pendingSends 永远不会被 flush（曾导致 WASM 输入静默丢失）。
+  if (pendingSends[0].length > 0 && sockets[0] && sockets[0].readyState > 1) {
+    const dead = sockets[0];
+    dead.onclose = null;
+    dead.onmessage = null;
+    sockets[0] = null;
+    try { dead.close(); } catch (e) {}
+    openChannel(0);
+  }
   // want_event 由 wasm 在需要（重）订阅时置 1，on_ws_open 会清零；
   // 因此这里只在「确实没有事件通道」时重建，避免 100ms 循环反复重订阅掐断实时输出。
   if (instance.exports.want_event() === 1 && !sockets[1]) {
@@ -211,8 +221,37 @@ setInterval(() => {
   }
 }, 100);
 
+// 确保控制通道可用：不可用则重建（CONNECTING 复用等待，CLOSING/CLOSED 丢弃后重开）
+function ensureControlChannel() {
+  const ws = sockets[0];
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return ws;
+  if (ws) {
+    ws.onclose = null;
+    ws.onmessage = null;
+    try { ws.close(); } catch (e) {}
+  }
+  sockets[0] = null;
+  openChannel(0);
+  return sockets[0];
+}
+
 function s7Send(text) {
   if (!instance) return false;
+  // 页面已知当前会话时直发（id 精确），否则退回到 wasm 内部解析
+  if (window.__currentSessionId) {
+    const payload = JSON.stringify({
+      cmd: "input",
+      session: window.__currentSessionId,
+      data: text.endsWith("\n") ? text : text + "\n",
+    });
+    const ws = ensureControlChannel();
+    if (ws && ws.readyState === 1) {
+      ws.send(payload);
+      return true;
+    }
+    pendingSends[0].push(payload);
+    return true;
+  }
   const payload = text.endsWith("\n") ? text : text + "\n";
   const data = encoder.encode(payload);
   const ptr = writeInto(data);
@@ -242,9 +281,14 @@ window.s7_out = () => {
   return decoder.decode(new Uint8Array(instance.exports.memory.buffer, instance.exports.output_ptr(), len));
 };
 window.s7_apply_session_filter = () => applySessionFilter();
+// 当前会话 id（页面侧权威）：选中入口统一更新，发送时直接用它，
+// 避免 wasm 内部下标/ID 在列表重排后失配（曾导致输入发到旧会话）。
+window.__currentSessionId = "";
 window.s7_select = (index) => {
   if (!instance) return false;
   if (instance.exports.select_session(index) !== 1) return false;
+  const rows = (window.s7_sessions_text ? window.s7_sessions_text() : "").split("\n").filter(Boolean);
+  window.__currentSessionId = rows[index] ? rows[index].split("|")[0] : "";
   const old = sockets[1];
   if (old) {
     old.onclose = null;
@@ -579,7 +623,9 @@ window.s7_select_by_id = (id) => {
   const text = window.s7_sessions_text ? window.s7_sessions_text() : "";
   const index = text.split("\n").filter(Boolean).findIndex((line) => line.split("|")[0] === id);
   if (index < 0) return false;
-  return window.s7_select(index);
+  const ok = window.s7_select(index);
+  if (ok) window.__currentSessionId = id;
+  return ok;
 };
 window.s7_drop = () => {
   for (const channel of [0, 1]) {
