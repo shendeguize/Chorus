@@ -84,7 +84,19 @@ pub fn proto_major() -> u16 {
 /// 连接 daemon；成功后返回可复用句柄。
 pub fn connect(target: ChorusTarget) -> Result<std::sync::Arc<ChorusHandle>, ChorusError> {
     let result = match target {
-        ChorusTarget::Socket { path } => DaemonClient::connect_unix(&path),
+        ChorusTarget::Socket { path } => {
+            #[cfg(unix)]
+            {
+                DaemonClient::connect_unix(&path)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = path;
+                Err(std::io::Error::other(
+                    "非 Unix 平台请使用 Tcp 目标（移动端应为 TCP + token）",
+                ))
+            }
+        }
         ChorusTarget::Tcp { addr, token } => {
             DaemonClient::connect_tcp(addr).and_then(|mut client| {
                 client.authenticate(&token)?;
