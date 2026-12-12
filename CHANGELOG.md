@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-13
+
+### Fixed
+- **ACP 工具调用绕过了审批流**：ACP agent 执行工具前会发 `session/request_permission`
+  （JSON-RPC 请求），而 Chorus 完全没处理 —— agent 一直阻塞等待，界面上表现为「卡住」，
+  **且没有任何审批提示**。这既是体验问题也是安全问题。
+  - `parse_permission()` 识别该方法，抽出 tool / title / rpc_id / options
+  - `AcpSession` 增 `permissions` 通道；读线程把权限请求**单独上报**（不混进文本流）
+  - `AgentBackend` 增 `take_permission()` / `reply_permission()`
+  - 会话监控线程轮询并转成统一的 `ApprovalRequested` 事件
+  - `emit_approval_resolved` **先回写 ACP 再发事件** —— 用户看到「已批准」
+    就代表 agent 已收到结论
+- 实测（真实 claude-agent-acp）：
+  ```
+  请求工具 → ApprovalRequested 出现，文件未创建（agent 在等）
+  批准     → 文件写入 "hello"，模型回复 "Created ..."
+  拒绝     → 文件未创建，模型回复 "The write was declined"
+  ```
+
+### Added
+- E2E：`acp-approval-request-ok` / `acp-approval-allow-ok` / `acp-approval-deny-ok`
+- 单测 2 个（`parses_permission_request` / `ignores_non_permission_methods`），
+  测试数 170 → 172。
+
 ## [0.8.0] - 2026-12-13
 
 ### Added
