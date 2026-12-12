@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-12
+
+### Changed
+- 覆盖率补强：worktree 会话在 daemon 重启后 `resume` 回到**同一 worktree**
+  （改动上下文不丢）此前无 E2E 覆盖，现新增 `worktree-resume-ok` 断言。
+
+### Verified（边界体检结论，无代码改动）
+- 持续 500k 行输出下 daemon 内存稳定在 **49 MB**，日志在 1.5–4 MB 间震荡（压缩生效，无泄漏）。
+- 30 个已退出会话不会被误判为中断；只有 daemon 被 SIGKILL 时会话仍在跑才标记 `interrupted`。
+- daemon 被 SIGKILL 后 PTY 子进程无残留（`pgrep sleep` = 0）。
+
 ## [0.3.4] - 2026-12-12
 
 ### Performance
