@@ -3996,6 +3996,12 @@
 - 顺带修掉一个实现事故：给 `AgentRow` 加 `protocol` 字段时，三处构造点里有一处
   被插入了两份 `protocol`（编译报 `field specified more than once`），已去重。
 
+## V-2026-12-12-334 · v0.6.3 发布（ACP 诚实拒绝）
+
+- tag `v0.6.3` → release workflow 6 job 全绿
+- 本版：ACP agent 创建时明确拒绝并说明原因（此前会得到永远无输出的空会话）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.3
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
