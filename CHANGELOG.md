@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-12
+
+### Fixed
+- **ACP agent 会产出「永远没有输出的空会话」**：`claude-acp` 走 stdio JSON-RPC，
+  必须依次发 `initialize` → `session/new` → `session/prompt`；daemon 里没有任何该协议处理，
+  直接启动只会得到一个显示 `running` 但毫无输出的会话。
+  - daemon `create` 现在**明确拒绝** ACP agent，并说明原因与替代方案（用 CLI 适配器）
+  - TUI agent 面板对该适配器显示 `已安装 · ACP 未接入`
+  - E2E：`acp-rejected-ok`
+
+### Verified（ACP 协议实测，本机 claude-agent-acp 0.100.3）
+- `initialize` 返回 capabilities；`session/new` 返回 sessionId（前置会先来
+  `_auth/status_update` 通知，必须按 id 匹配跳过通知）；`session/prompt` 返回
+  `{stopReason:"end_turn"}`，期间 `session/update` 的 `agent_message_chunk` 携带文本。
+- **本轮不实现 ACP**：完整接入需改动会话内核（当前强绑 PTY）并增加 JSON→文本转换层，
+  属结构性改动。半成品会被包装成「支持 ACP」，那正是本项目要避免的；
+  因此改为诚实拒绝 + 文档标注。
+
+### Changed
+- README 明确标注 `claude-acp` 协议未接入。
+
 ## [0.6.2] - 2026-12-12
 
 ### Added

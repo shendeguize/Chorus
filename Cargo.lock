@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-cli"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-client",
  "chorus-core",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-client"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-proto",
  "chorus-term",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-core"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-host",
  "chorus-proto",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-daemon"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-client",
  "chorus-core",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-desktop"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-client",
  "chorus-core",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-host"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "portable-pty",
  "rustix 1.1.6",
@@ -1096,7 +1096,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-mobile-core"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-client",
  "chorus-proto",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-plugin-host"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-sign",
  "serde",
@@ -1118,14 +1118,14 @@ dependencies = [
 
 [[package]]
 name = "chorus-plugins-official"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-host",
 ]
 
 [[package]]
 name = "chorus-proto"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "ciborium",
  "serde",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-secrets"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-sign"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "ed25519-dalek",
  "thiserror 2.0.21",
@@ -1157,14 +1157,14 @@ dependencies = [
 
 [[package]]
 name = "chorus-term"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "vt100",
 ]
 
 [[package]]
 name = "chorus-tui"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-client",
  "chorus-core",
@@ -1179,11 +1179,11 @@ dependencies = [
 
 [[package]]
 name = "chorus-ui-kit"
-version = "0.6.2"
+version = "0.6.3"
 
 [[package]]
 name = "chorus-wasm"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "chorus-proto",
  "serde_bytes",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "chorus-web"
-version = "0.6.2"
+version = "0.6.3"
 
 [[package]]
 name = "ciborium"
