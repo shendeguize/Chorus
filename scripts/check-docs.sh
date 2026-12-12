@@ -34,6 +34,20 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 已跟踪文件名合法性：含换行/引号/反斜杠的文件名会让 Windows checkout 直接失败
+bad_names=$(git ls-files -z | python3 -c '
+import sys
+data = sys.stdin.buffer.read().split(b"\0")
+bad = [n for n in data if n and (b"\n" in n or b"\r" in n or b"\"" in n or b"\\" in n)]
+for n in bad:
+    print(n.decode("utf-8", "replace"))
+' 2>/dev/null || true)
+if [ -n "$bad_names" ]; then
+  echo "FAIL 存在非法文件名（含换行/引号/反斜杠）:"; printf '%s\n' "$bad_names" | head -5; fail=1
+else
+  echo "ok   文件名合法性"
+fi
+
 # 相对链接可达性：README 与 docs 里的本地链接必须指向真实文件（防止重构后 404）
 links_out=$(python3 - <<'PY'
 import pathlib, re
