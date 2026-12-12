@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+### Added
+- **跨会话搜索补齐 Web 与 WASM**，至此五端（CLI / 桌面 / TUI / Web / WASM）一致：
+  - Web：「跨会话搜索」区，命中行可点击跳转到对应会话
+  - WASM：受体积门禁约束不新增 wasm 导出，页面直接经控制通道发 `search`
+    并在 `ws.onmessage` 嗅探渲染 —— **wasm 体积零增长（250,458 字节不变）**
+- E2E：`e2e-cross-shell-health` 增 `step-web-search`；`e2e-wasm-client` 增 `step-global-search`。
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
