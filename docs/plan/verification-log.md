@@ -3392,6 +3392,19 @@
 - 影响面：Web 壳与 CLI 无此问题；WASM 壳重连后重新订阅会补回历史输出，
   用户可重发输入。已作为 v0.1.x 待修项。
 
+## V-2026-12-12-291 · 四端会话年龄展示 + 桌面 poll 降耗
+
+- **新增能力**：`SessionInfo.created_ms`（core）→ daemon `list` → client/CLI `--json`
+  → 桌面/TUI/Web 侧栏展示「12s / 5m / 3h / 2d」。用户可一眼分辨哪些会话是新的。
+  - 桌面：`age_label()` + 单测（0/now/s/m/h/d 六种边界）
+  - TUI：会话行追加 `· 5m`（与桌面同格式）
+  - Web：`ageLabel()` 渲染在状态之后（实测 `running · 2s`）
+  - 中断会话（无 meta 时间）返回空串，不显示误导信息
+- **性能**：`poll()` 原先每 200ms 全量 clone 会话/健康/agent 列表；改为
+  「列表长度或 id/exit_code 变化时才替换」。实测 release 构建：
+  窗口打开 124ms，空闲 CPU 1.6%，内存 103MB（多会话场景）。
+- 验证：`cargo test` 148 passed；桌面 E2E 全过；`check-docs` OK
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

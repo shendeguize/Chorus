@@ -221,6 +221,17 @@ document.getElementById("output").addEventListener("scroll", (event) => {
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
   followTail[id] = atBottom;
 });
+// 会话年龄（与桌面/TUI 一致）：12s / 5m / 3h / 2d；未知返回空串
+function ageLabel(createdMs) {
+  if (!createdMs) return "";
+  const secs = Math.floor((Date.now() - createdMs) / 1000);
+  if (secs < 0) return "now";
+  if (secs < 60) return secs + "s";
+  if (secs < 3600) return Math.floor(secs / 60) + "m";
+  if (secs < 86400) return Math.floor(secs / 3600) + "h";
+  return Math.floor(secs / 86400) + "d";
+}
+
 function drawSessions(rows) {
   sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
@@ -240,7 +251,8 @@ function drawSessions(rows) {
     const state = s.interrupted
       ? "interrupted（点击恢复）"
       : (s.exit_code === null || s.exit_code === undefined ? "running" : ("exit=" + s.exit_code));
-    div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent + " · " + state : "");
+    const age = ageLabel(s.created_ms);
+    div.textContent = (s.id || "?") + (s.agent ? " · " + s.agent + " · " + state : "") + (age ? " · " + age : "");
     if (s.results_count) {
       const badge = document.createElement("span");
       badge.textContent = " ✓" + s.results_count;

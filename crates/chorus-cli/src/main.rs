@@ -182,7 +182,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|s| {
                         serde_json::json!({
                             "id": s.id, "agent": s.agent, "workspace": s.workspace,
-                            "pid": s.pid, "exit_code": s.exit_code
+                            "pid": s.pid, "exit_code": s.exit_code,
+                            "created_ms": s.created_ms
                         })
                     })
                     .collect();

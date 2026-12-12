@@ -35,6 +35,8 @@ pub struct SessionRow {
     pub exit_code: Option<i32>,
     /// 是否为 daemon 重启后发现的中断会话（可用 `resume` 恢复）。
     pub interrupted: bool,
+    /// 创建时间（unix ms）；0 表示未知（中断会话）。
+    pub created_ms: u64,
 }
 
 /// daemon 客户端。
@@ -641,6 +643,7 @@ impl DaemonClient {
                 pid: row["pid"].as_u64().unwrap_or(0) as u32,
                 exit_code: row["exit_code"].as_i64().map(|v| v as i32),
                 interrupted: row["interrupted"].as_bool().unwrap_or(false),
+                created_ms: row["created_ms"].as_u64().unwrap_or(0),
             })
             .collect())
     }

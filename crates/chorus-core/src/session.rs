@@ -75,6 +75,8 @@ pub struct SessionInfo {
     pub exit_code: Option<i32>,
     /// 是否为 daemon 重启后发现的中断会话。
     pub interrupted: bool,
+    /// 创建时间（unix ms）。
+    pub created_ms: u64,
 }
 
 struct Session {
@@ -90,6 +92,8 @@ struct Session {
     reader_done: std::sync::atomic::AtomicBool,
     /// 是否已有未处理的审批请求（避免同一提示重复发事件）。
     approval_pending: std::sync::atomic::AtomicBool,
+    /// 创建时间（unix ms），用于 UI 展示会话年龄。
+    created_ms: u64,
     /// 已写入日志的输出总字节数（用于判断 resolve 之后是否有新输出）。
     output_bytes: AtomicU64,
     /// 最近一次审批 resolve 时的输出字节位置（相同尾部不再重复触发）。
@@ -267,6 +271,8 @@ impl SessionManager {
                 pid: 0,
                 exit_code: None,
                 interrupted: true,
+                // 中断会话的创建时间来自 meta 文件；此处 0 表示未知，UI 会隐藏年龄
+                created_ms: 0,
             })
             .collect())
     }
@@ -488,6 +494,7 @@ impl SessionManager {
             exit_cv: Condvar::new(),
             reader_done: std::sync::atomic::AtomicBool::new(false),
             approval_pending: std::sync::atomic::AtomicBool::new(false),
+            created_ms: now_ms(),
             output_bytes: AtomicU64::new(0),
             approval_resolved_at_bytes: AtomicU64::new(0),
         });
@@ -1032,6 +1039,7 @@ impl SessionManager {
                 pid,
                 exit_code,
                 interrupted: false,
+                created_ms: session.created_ms,
             });
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));

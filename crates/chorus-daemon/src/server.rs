@@ -1530,7 +1530,7 @@ pub(crate) fn execute(
                 let mut describe = |s: chorus_core::SessionInfo| {
                     let mut row = json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
                                "pid": s.pid, "exit_code": s.exit_code,
-                               "interrupted": s.interrupted});
+                               "interrupted": s.interrupted, "created_ms": s.created_ms});
                     if health {
                         let pending = manager.approval_pending(&s.id).unwrap_or(false);
                         let results_count = manager

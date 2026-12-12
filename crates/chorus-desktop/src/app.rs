@@ -747,6 +747,7 @@ fn spawn_worker(
                                     pid: row["pid"].as_u64().unwrap_or(0) as u32,
                                     exit_code: row["exit_code"].as_i64().map(|v| v as i32),
                                     interrupted: row["interrupted"].as_bool().unwrap_or(false),
+                                    created_ms: row["created_ms"].as_u64().unwrap_or(0),
                                 })
                                 .collect();
                             let mut health = std::collections::HashMap::new();
@@ -1122,6 +1123,27 @@ fn history_step(
     (next, next.map(|position| history[position].clone()))
 }
 
+/// 会话年龄的人类可读形式（`12s` / `5m` / `3h` / `2d`）；未知返回空串。
+fn age_label(created_ms: u64) -> String {
+    if created_ms == 0 {
+        return String::new();
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now <= created_ms {
+        return "now".to_string();
+    }
+    let secs = (now - created_ms) / 1000;
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86400),
+    }
+}
+
 fn short_id(id: &str) -> String {
     if id.len() > 10 {
         format!("…{}", &id[id.len() - 8..])
@@ -1200,18 +1222,23 @@ impl Desktop {
                 eprintln!("desktop: poll_count={n}");
             }
         }
-        let fresh = self
-            .shared
-            .lock()
-            .ok()
-            .and_then(|slot| slot.as_ref().cloned());
+        let fresh = self.shared.lock().ok().and_then(|slot| slot.clone());
         if let Some(snapshot) = fresh {
-            self.sessions = snapshot.sessions;
+            // 只在内容真的变化时替换（避免每 200ms 全量 clone 会话/健康/agent 列表）
+            if self.sessions.len() != snapshot.sessions.len()
+                || self
+                    .sessions
+                    .iter()
+                    .zip(&snapshot.sessions)
+                    .any(|(a, b)| a.id != b.id || a.exit_code != b.exit_code)
+            {
+                self.sessions = snapshot.sessions;
+            }
             self.health = snapshot.health;
             self.active = snapshot.active;
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
-            self.agents = snapshot.agents.clone();
+            self.agents = snapshot.agents;
             if self.new_session_open && !self.agents.is_empty() {
                 self.new_session_agents =
                     self.agents.iter().map(|agent| agent.id.clone()).collect();
@@ -1857,7 +1884,14 @@ impl gpui::Render for Desktop {
                                     .ml_auto()
                                     .text_xs()
                                     .text_color(c(theme::FAINT))
-                                    .child(short_id(&row.id)),
+                                    .child({
+                                        let age = age_label(row.created_ms);
+                                        if age.is_empty() {
+                                            short_id(&row.id)
+                                        } else {
+                                            format!("{age} · {}", short_id(&row.id))
+                                        }
+                                    }),
                             ),
                     )
                     .child(
@@ -3567,7 +3601,7 @@ pub fn main() {
 #[cfg(test)]
 mod ui_tests {
     use super::{
-        AgentInfo, history_step, input_preview_lines, match_ranges, render_window,
+        AgentInfo, age_label, history_step, input_preview_lines, match_ranges, render_window,
         resolve_agent_program,
     };
 
@@ -3577,6 +3611,20 @@ mod ui_tests {
         assert_eq!(render_window(200, 200), (0, 0));
         assert_eq!(render_window(250, 200), (50, 50));
         assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn age_label_formats_seconds_minutes_hours_days() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap();
+        assert_eq!(age_label(0), "", "未知时间应返回空");
+        assert_eq!(age_label(now + 5_000), "now", "未来时间显示 now");
+        assert!(age_label(now - 5_000).ends_with('s'));
+        assert!(age_label(now - 300_000).ends_with('m'));
+        assert!(age_label(now - 7_200_000).ends_with('h'));
+        assert!(age_label(now - 200_000_000).ends_with('d'));
     }
 
     #[test]

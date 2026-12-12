@@ -1280,9 +1280,15 @@ impl App {
                 if pending {
                     extra.push_str(" 需审批");
                 }
+                let age = age_label(s.created_ms);
+                let age_part = if age.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {age}")
+                };
                 ListItem::new(vec![
                     Line::from(s.id.clone()),
-                    Line::from(format!("  {} · {state}{extra}", s.agent)),
+                    Line::from(format!("  {} · {state}{age_part}{extra}", s.agent)),
                 ])
             })
             .collect();
@@ -1699,6 +1705,27 @@ impl Bold for &'static str {
     }
 }
 
+/// 会话年龄的可读形式（与桌面壳一致）；未知返回空串。
+pub fn age_label(created_ms: u64) -> String {
+    if created_ms == 0 {
+        return String::new();
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now <= created_ms {
+        return "now".to_string();
+    }
+    let secs = (now - created_ms) / 1000;
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86400),
+    }
+}
+
 #[cfg(test)]
 mod agent_panel_tests {
     use super::{AgentRow, App};
@@ -1848,6 +1875,7 @@ mod tests {
             pid: 42,
             exit_code: None,
             interrupted: false,
+            created_ms: 0,
         }
     }
 
