@@ -3730,6 +3730,12 @@
 - **门禁**：`check-docs` 新增「文件名合法性」检查（含换行/引号/反斜杠的文件名会让
   Windows checkout 失败，v0.3.1 曾因此挂掉 release）。已实测能拦住故意构造的非法名。
 
+## V-2026-12-12-316 · v0.3.2 发布（侧栏滚动）
+
+- tag `v0.3.2` → release workflow 6 job 全绿
+- 本版：会话侧栏可滚动 + 切换跟随；`check-docs` 文件名合法性门禁
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
