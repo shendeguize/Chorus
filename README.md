@@ -12,7 +12,8 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 
 - **同一份状态**：daemon 权威 + append-only 事件日志，桌面 / TUI / Web / 手机看到同一条事件流。
 - **多机多环境**：每台机器一个 daemon，可选 server 做控制面；Agent 永远跑在它所在的 Host 上。
-- **多 Agent 并行**：每个 Agent 独立 worktree、独立 PTY、独立审批，互不污染；
+- **多 Agent 并行**：每个 Agent 独立 PTY、独立事件日志、独立审批，互不干扰；
+  可选 `--worktree` 为每个会话建独立 git worktree（同一仓库并行改动互不冲突）。
   内置 8 适配器目录（claude-code / codex / claude-acp / cursor-cli / opencode / gemini-cli / crush / goose），
   自动识别已安装项，GUI 场景也能找到 nvm 等非默认 PATH 里的可执行文件。
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
