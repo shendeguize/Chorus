@@ -370,6 +370,21 @@ PY
     || { echo "桌面未识别日志压缩"; tail -4 "$tmp/gui-trunc.log"; exit 1; }
   echo "truncation-hint-ok: 日志压缩后桌面提示早期成果可能缺失"
 
+  # 2a19) 静默提示：agent 长时间无输出时，桌面应能识别静默时长（不再「看起来什么都没发生」）
+  q_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "printf 'quiet-start\n'; sleep 300" --agent quiet --workspace /tmp)
+  sleep 1
+  set +e
+  CHORUS_QUIET_SESSION="$q_session" timeout 45 $DESKTOP --socket "$tmp/d.sock" --quiet-demo \
+    --auto-quit-ms 28000 >"$tmp/gui-quiet.log" 2>&1
+  q_status=$?
+  set -e
+  [ "$q_status" -eq 0 ] || { echo "静默提示场景退出码异常: $q_status"; tail -4 "$tmp/gui-quiet.log"; exit 1; }
+  silence=$(grep -oE "quiet-demo silence_secs=[0-9]+" "$tmp/gui-quiet.log" | sed 's/.*=//' | head -1)
+  [ -n "$silence" ] || { echo "静默提示未执行"; tail -4 "$tmp/gui-quiet.log"; exit 1; }
+  [ "${silence:-0}" -ge 20 ] || { echo "静默时长不足（${silence}s，应 >=20）"; exit 1; }
+  echo "quiet-hint-ok: 静默 ${silence}s 已识别（>=20s 阈值）"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -412,4 +427,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/静默提示/实时回显/审批/断线重连均验证通过"

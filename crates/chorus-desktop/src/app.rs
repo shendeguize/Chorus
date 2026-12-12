@@ -101,6 +101,7 @@ struct Options {
     search_demo: bool,
     scroll_demo: bool,
     truncation_demo: bool,
+    quiet_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -132,6 +133,7 @@ fn parse_args() -> Options {
         search_demo: false,
         scroll_demo: false,
         truncation_demo: false,
+        quiet_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -166,6 +168,7 @@ fn parse_args() -> Options {
             "--search-demo" => options.search_demo = true,
             "--scroll-demo" => options.scroll_demo = true,
             "--truncation-demo" => options.truncation_demo = true,
+            "--quiet-demo" => options.quiet_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -283,6 +286,8 @@ struct Snapshot {
     agents: Vec<AgentInfo>,
     /// 成果对应的日志是否已压缩（早期成果可能缺失）。
     results_truncated: bool,
+    /// 最后一次收到输出的时间（UI 提示静默用；由 worker 侧统计）。
+    last_output_at: Option<std::time::Instant>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -334,6 +339,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         notice: None,
         agents: Vec::new(),
         results_truncated: false,
+        last_output_at: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -570,6 +576,7 @@ fn spawn_worker(
             notice: None,
             agents: Vec::new(),
             results_truncated: false,
+            last_output_at: None,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -968,6 +975,8 @@ fn spawn_worker(
                                                         data, ..
                                                     } => {
                                                         let _ = emulator.feed(data);
+                                                        last_snapshot.last_output_at =
+                                                            Some(std::time::Instant::now());
                                                     }
                                                     chorus_proto::Event::SessionResized {
                                                         rows,
@@ -1197,6 +1206,8 @@ struct Desktop {
     results_filter: u8,
     /// 成果来源日志是否已压缩（UI 提示用）。
     results_truncated: bool,
+    /// 最后一次收到输出的时间（用于「长时间无输出」提示）。
+    last_output_at: Option<std::time::Instant>,
     /// 全局搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     search_scanned: usize,
@@ -1370,6 +1381,7 @@ impl Desktop {
             self.daemon = snapshot.daemon;
             self.agents = snapshot.agents;
             self.results_truncated = snapshot.results_truncated;
+            self.last_output_at = snapshot.last_output_at;
             self.search_hits = snapshot.search_hits;
             self.search_scanned = snapshot.search_scanned;
             self.search_query = snapshot.search_query;
@@ -3721,6 +3733,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 notice: None,
                 agents: Vec::new(),
                 results_truncated: false,
+                last_output_at: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -3754,6 +3767,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         search_demo: false,
         scroll_demo: false,
         truncation_demo: false,
+        quiet_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3780,6 +3794,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_search_demo = options.search_demo;
     let options_scroll_demo = options.scroll_demo;
     let options_truncation_demo = options.truncation_demo;
+    let options_quiet_demo = options.quiet_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3828,6 +3843,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         right_collapsed: true,
         results_filter: 0,
         results_truncated: false,
+        last_output_at: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -3890,6 +3906,28 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_quiet_demo {
+            let q_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                // 等超过 20s 静默阈值后打印状态栏是否会带「静默」后缀
+                cx.background_executor()
+                    .timer(Duration::from_millis(23000))
+                    .await;
+                q_view
+                    .update(cx, |state, _cx| {
+                        let quiet = state
+                            .last_output_at
+                            .map(|at| at.elapsed().as_secs())
+                            .unwrap_or(0);
+                        eprintln!(
+                            "desktop: quiet-demo silence_secs={quiet} status={}",
+                            state.status
+                        );
+                    })
+                    .ok();
             })
             .detach();
         }

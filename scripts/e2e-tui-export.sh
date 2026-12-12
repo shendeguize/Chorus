@@ -157,4 +157,19 @@ if missing:
 print("tui-global-search-ok: 跨会话全局搜索面板与命中均正常")
 PY
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索均验证通过"
+# 10) 静默提示：会话长时间无输出时状态栏应出现「已静默 Ns」（20s 阈值）
+q_sid=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'q-start\n'; sleep 300" --agent tui-quiet --workspace /tmp)
+sleep 1
+( sleep 24; printf 'q' ) | script -q /dev/null sh -c \
+  "stty rows 30 cols 120; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock --session $q_sid" \
+  >"$tmp/tui-quiet.log" 2>&1 || true
+python3 - "$tmp/tui-quiet.log" <<'PY' || exit 1
+import pathlib, re, sys
+plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", pathlib.Path(sys.argv[1]).read_text(errors="replace"))
+if "静默" not in plain:
+    print("TUI 未显示静默提示"); sys.exit(1)
+print("tui-quiet-hint-ok: 长时间无输出时显示静默秒数")
+PY
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示均验证通过"

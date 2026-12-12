@@ -234,6 +234,8 @@ pub struct App {
     pub needs_attention: bool,
     /// 当前 needs_attention 是否来自「CLI 前置提示」（信任/登录），而非审批事件。
     pub prompt_hint_active: bool,
+    /// 最后一次收到 PTY 输出的时间（用于「长时间无输出」提示）。
+    pub last_output_at: Option<std::time::Instant>,
     /// 会话过滤串（空表示不过滤）。
     pub session_filter: String,
     /// 输出区搜索串（空表示不搜索）。
@@ -297,6 +299,7 @@ impl App {
             filter_mode: false,
             needs_attention: false,
             prompt_hint_active: false,
+            last_output_at: None,
             pending_approval: None,
             input: String::new(),
             input_target: InputTarget::Session,
@@ -322,6 +325,7 @@ impl App {
                     self.output.drain(..cut);
                 }
                 replies = self.emulator.feed(data);
+                self.last_output_at = Some(std::time::Instant::now());
                 // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
                 // CLI 输出常被 PTY 分片、夹带光标控制序列，因此扫描「尾部全文」而非单分片。
                 // 只看「当前可见屏幕」：信任页只出现一次，用尾部历史判断会导致
@@ -395,6 +399,14 @@ impl App {
     }
 
     /// 用户回话（发送输入）后清除「需要关注」状态。
+    /// 长时间无输出时的状态栏后缀（20s 起提示，帮用户区分「卡住」与「在等」）。
+    pub fn quiet_suffix(&self) -> Option<String> {
+        self.last_output_at
+            .map(|at| at.elapsed().as_secs())
+            .filter(|secs| *secs >= 20)
+            .map(|secs| format!("（已静默 {secs}s）"))
+    }
+
     pub fn clear_attention(&mut self) {
         self.needs_attention = false;
     }
@@ -1568,10 +1580,15 @@ impl App {
         };
         frame.render_widget(output_body, body[1]);
 
+        // 长时间无输出：agent 可能在自升级/等待网络/卡住。给用户一个可判断的信号，
+        // 而不是让界面看起来「什么都没发生」。
+        let quiet = self.quiet_suffix();
         let footer = if self.input_mode {
             format!("> {}_", self.input)
         } else if self.raw_mode {
             format!("[RAW] Ctrl+B 退出 · {}", self.status)
+        } else if let Some(suffix) = quiet {
+            format!("{} {suffix}", self.status)
         } else {
             self.status.clone()
         };
@@ -2035,6 +2052,18 @@ mod tests {
         app.apply(&chunk(2, "Select login method: 1) browser"));
         assert!(app.needs_attention);
         assert!(app.status.contains("登录"), "status={}", app.status);
+    }
+
+    #[test]
+    fn quiet_indicator_appears_after_long_silence() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "start\n"));
+        // 刚有输出：不应提示
+        assert!(!app.quiet_suffix().unwrap_or_default().contains("静默"));
+        // 伪造 30s 前的最后一次输出
+        app.last_output_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(30));
+        let suffix = app.quiet_suffix().expect("应有静默提示");
+        assert!(suffix.contains("静默"), "suffix={suffix}");
     }
 
     #[test]

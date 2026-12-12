@@ -3945,6 +3945,28 @@
   同时暴露并修复 TUI 状态栏永久卡在「按 i 输入回答」的缺陷
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.1
 
+## V-2026-12-12-331 · 真实 codex 体检 + 「长时间无输出」静默提示
+
+- **codex 链路实测**（本机 codex 0.166.0）：
+  - 启动即进 REPL（**无信任页**，与 claude 不同），能正常接收输入
+  - 发 prompt 后报 `Missing environment variable: OPENAI_API_KEY` —— 但**直接跑
+    `codex exec` 同样报此错**，说明不是 Chorus 的问题，而是该 provider 配置需要该变量
+  - 顺带验证：daemon **正确透传环境变量**到 PTY（`CHORUS_TEST_VAR` 实测传入子进程）
+- **真实体验缺陷**：codex 首次启动会自行 `npm install -g @openai/codex` 升级，
+  界面**长时间没有任何输出**，用户无法区分「在等」与「卡死」。
+- 修复：新增**静默提示**（TUI + 桌面）——最后一次 PTY 输出超过 20s 时，状态栏追加
+  `（已静默 Ns）`。
+  ```
+  desktop: quiet-demo silence_secs=22
+  quiet-hint-ok: 静默 22s 已识别（>=20s 阈值）
+  tui-quiet-hint-ok: 长时间无输出时显示静默秒数
+  ```
+- 实现要点：TUI 把 `quiet_suffix()` 抽成可测方法并加单测
+  `quiet_indicator_appears_after_long_silence`；桌面由 worker 在 `PtyChunk` 时打时间戳
+  并经快照传给 UI。
+- 验证时踩到自己的坑：先用 20s 阈值测试一直不出现 —— 因为测试只等 12s；
+  临时降到 5s 确认通路后再恢复 20s。**不是代码错，是测试时长不够**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
