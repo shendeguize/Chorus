@@ -4273,6 +4273,12 @@
 - **重复踩到的坑（第二次）**：验证时又忘了 `cargo build`，读到旧二进制导致
   「diff 没生效」的误判。已在此记录：改完代码先 build 再验证。
 
+## V-2026-12-13-350 · v0.8.2 发布（ACP 审批显示 diff）
+
+- tag `v0.8.2` → release workflow 6 job 全绿
+- 本版：ACP 审批 detail 含 diff 摘要（新增/修改 + 行数），不再只显示路径
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
