@@ -3702,6 +3702,19 @@
   - `e2e-wasm-client` 增加 `step-global-search`
 - 结论：跨会话搜索已在 CLI / 桌面 / TUI / Web / WASM **五处**可用。
 
+## V-2026-12-12-314 · v0.3.1 发布 + 一次真实的仓库事故
+
+- tag `v0.3.1` → release workflow 6 job 全绿（重打 tag 后）
+- 产物实测：`version=0.3.1`
+- **事故与修复**：我在写 E2E 断言时引号写坏，导致一整段 JS 被 shell 当成文件名
+  重定向到磁盘（文件名含换行与引号），并误提交进仓库。
+  Windows 的 `git checkout` 因非法文件名直接失败（`invalid path`），release 首次跑挂。
+  处理：`git rm --cached` + 删除磁盘文件 + 重打 tag；并写了脚本扫描全部已跟踪路径，
+  确认无其它含换行/引号的文件名（0 条）。
+- 教训：**带 `>` 重定向的 heredoc/多行字符串写入必须先 `bash -n` 校验并检查产物**。
+  已在提交前加 `bash -n`，但这处是多行字符串内的引号问题，`bash -n` 也拦不住 ——
+  最终是靠 CI（Windows checkout）发现的，说明**跨平台 CI 有真实价值**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
