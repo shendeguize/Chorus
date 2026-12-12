@@ -247,6 +247,19 @@ PY
     || { echo "等待态被 PTY 回显误清除"; tail -6 "$tmp/gui-await.log"; exit 1; }
   echo "await-ok: 发送后保持「Agent 思考中」指示"
 
+  # 2a12) 布局折叠：默认对话优先（成果栏收起），可切换
+  set +e
+  timeout 40 $DESKTOP --socket "$tmp/d.sock" --layout-demo --auto-quit-ms 3000 \
+    >"$tmp/gui-layout.log" 2>&1
+  layout_status=$?
+  set -e
+  [ "$layout_status" -eq 0 ] || { echo "布局场景退出码异常: $layout_status"; tail -6 "$tmp/gui-layout.log"; exit 1; }
+  grep -q "layout default sidebar_collapsed=false right_collapsed=true" "$tmp/gui-layout.log" \
+    || { echo "默认布局不是对话优先"; tail -6 "$tmp/gui-layout.log"; exit 1; }
+  grep -q "layout toggled sidebar_collapsed=true right_collapsed=false" "$tmp/gui-layout.log" \
+    || { echo "布局切换未生效"; tail -6 "$tmp/gui-layout.log"; exit 1; }
+  echo "layout-ok: 默认对话优先（成果栏收起），可折叠切换"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -289,4 +302,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/实时回显/审批/断线重连均验证通过"

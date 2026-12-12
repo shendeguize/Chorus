@@ -94,6 +94,7 @@ struct Options {
     palette_demo: bool,
     focus_demo: bool,
     await_demo: bool,
+    layout_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -118,6 +119,7 @@ fn parse_args() -> Options {
         palette_demo: false,
         focus_demo: false,
         await_demo: false,
+        layout_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -145,6 +147,7 @@ fn parse_args() -> Options {
             "--palette-demo" => options.palette_demo = true,
             "--focus-demo" => options.focus_demo = true,
             "--await-demo" => options.await_demo = true,
+            "--layout-demo" => options.layout_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -1080,6 +1083,10 @@ struct Desktop {
     palette_selected: usize,
     /// 上滚阅读时来了新内容 → 显示「↓ 新内容」浮标。
     new_content: bool,
+    /// 会话侧栏是否折叠（对话优先：默认展开，折叠后释放 260px）。
+    sidebar_collapsed: bool,
+    /// 右侧成果/健康栏是否折叠（默认收起，需要时展开）。
+    right_collapsed: bool,
     /// 轮询循环是否已启动（render 每帧都会执行，避免重复 spawn 出多条循环）。
     poll_spawned: bool,
     status: String,
@@ -1740,8 +1747,8 @@ impl Desktop {
                 self.filter_edit = self.filter_query.clone();
                 self.status = "搜索会话内容（Enter 确认 / Esc 取消）".into();
             }
-            "j" => self.select(1),
-            "k" => self.select(-1),
+            "j" if !event.keystroke.modifiers.platform => self.select(1),
+            "k" if !event.keystroke.modifiers.platform => self.select(-1),
             "up" if !self.history.is_empty() => {
                 let (index, value) = history_step(&self.history, self.history_index, -1);
                 self.history_index = index;
@@ -1800,6 +1807,23 @@ impl Desktop {
                     });
                     self.status = "已发送 EOF（Ctrl+D）".into();
                 }
+            }
+            // 布局：Cmd+B 折叠会话侧栏，Cmd+J 折叠右侧成果栏（对话优先）
+            "b" if event.keystroke.modifiers.platform => {
+                self.sidebar_collapsed = !self.sidebar_collapsed;
+                self.status = if self.sidebar_collapsed {
+                    "会话栏已折叠（Cmd+B 展开）".into()
+                } else {
+                    "会话栏已展开".into()
+                };
+            }
+            "j" if event.keystroke.modifiers.platform => {
+                self.right_collapsed = !self.right_collapsed;
+                self.status = if self.right_collapsed {
+                    "成果栏已收起（Cmd+J 展开）".into()
+                } else {
+                    "成果栏已展开".into()
+                };
             }
             "y" => self.resolve_approval(true),
             "n" => self.resolve_approval(false),
@@ -2250,6 +2274,54 @@ impl gpui::Render for Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
+                            // 侧栏折叠时提供展开入口（不依赖快捷键）
+                            .when(self.sidebar_collapsed, |this| {
+                                this.child(
+                                    div()
+                                        .id("expand-sidebar")
+                                        .px_2()
+                                        .rounded_md()
+                                        .text_xs()
+                                        .text_color(c(theme::ACCENT))
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(c(theme::ELEVATED)))
+                                        .on_click(cx.listener(
+                                            move |this, _event, _window, cx| {
+                                                this.sidebar_collapsed = false;
+                                                this.status = "会话栏已展开".into();
+                                                cx.notify();
+                                            },
+                                        ))
+                                        .child("☰ 会话"),
+                                )
+                            })
+                            // 成果栏切换
+                            .child(
+                                div()
+                                    .id("toggle-results")
+                                    .px_2()
+                                    .rounded_md()
+                                    .text_xs()
+                                    .text_color(if self.right_collapsed {
+                                        c(theme::FAINT)
+                                    } else {
+                                        c(theme::ACCENT)
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(c(theme::ELEVATED)))
+                                    .on_click(cx.listener(
+                                        move |this, _event, _window, cx| {
+                                            this.right_collapsed = !this.right_collapsed;
+                                            this.status = if this.right_collapsed {
+                                                "成果栏已收起".into()
+                                            } else {
+                                                "成果栏已展开".into()
+                                            };
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child("◧ 成果"),
+                            )
                             .child(
                                 div()
                                     .text_xs()
@@ -2325,7 +2397,8 @@ impl gpui::Render for Desktop {
                     // 会话侧栏
                     .child(
                         div()
-                            .w(px(260.))
+                            .when(self.sidebar_collapsed, |this| this.w(px(0.)).hidden())
+                            .when(!self.sidebar_collapsed, |this| this.w(px(260.)))
                             .h_full()
                             .flex()
                             .flex_col()
@@ -2347,7 +2420,24 @@ impl gpui::Render for Desktop {
                                             .child(format!("会话 · {}", self.sessions.len())),
                                     )
                                     .child(
-                                        div().text_xs().text_color(c(theme::FAINT)).child("j/k"),
+                                        div()
+                                            .id("collapse-sidebar")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .text_xs()
+                                            .text_color(c(theme::FAINT))
+                                            .cursor_pointer()
+                                            .hover(|style| style.bg(c(theme::ELEVATED)))
+                                            .on_click(cx.listener(
+                                                move |this, _event, _window, cx| {
+                                                    this.sidebar_collapsed = true;
+                                                    this.status =
+                                                        "会话栏已折叠（Cmd+B 展开）".into();
+                                                    cx.notify();
+                                                },
+                                            ))
+                                            .child("◀"),
                                     ),
                             )
                             .child(div().flex_1().overflow_hidden().px_2().children(sessions)),
@@ -2649,7 +2739,8 @@ impl gpui::Render for Desktop {
                     )
             .child(
                 div()
-                    .w(px(272.))
+                    .when(self.right_collapsed, |this| this.w(px(0.)).hidden())
+                    .when(!self.right_collapsed, |this| this.w(px(272.)))
                     .h_full()
                     .flex()
                     .flex_col()
@@ -3224,6 +3315,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         palette_demo: false,
         focus_demo: false,
         await_demo: false,
+        layout_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3240,6 +3332,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_palette_demo = options.palette_demo;
     let options_focus_demo = options.focus_demo;
     let options_await_demo = options.await_demo;
+    let options_layout_demo = options.layout_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3282,6 +3375,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         palette_query: String::new(),
         palette_selected: 0,
         new_content: false,
+        sidebar_collapsed: false,
+        right_collapsed: true,
         poll_spawned: false,
         status: initial_status,
     };
@@ -3329,6 +3424,30 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_layout_demo {
+            let layout_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(700))
+                    .await;
+                layout_view
+                    .update(cx, |state, cx| {
+                        eprintln!(
+                            "desktop: layout default sidebar_collapsed={} right_collapsed={}",
+                            state.sidebar_collapsed, state.right_collapsed
+                        );
+                        state.sidebar_collapsed = true;
+                        state.right_collapsed = false;
+                        eprintln!(
+                            "desktop: layout toggled sidebar_collapsed={} right_collapsed={}",
+                            state.sidebar_collapsed, state.right_collapsed
+                        );
+                        cx.notify();
+                    })
+                    .ok();
             })
             .detach();
         }

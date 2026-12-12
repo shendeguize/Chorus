@@ -99,6 +99,7 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `e` / `H` | 导出成果 Markdown / HTML |
 | `y` / `n` | 批准 / 拒绝待审批 |
 | `Cmd +/-` / `Cmd+0` | 调整 / 复位 UI 字号 |
+| `Cmd+B` / `Cmd+J` | 折叠会话栏 / 展开成果栏（对话优先布局） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、`R` 成果面板。
 
