@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-13
+
+### Fixed
+- **ACP 会话 resume 后变成「running 但永远没有输出」的空会话**：
+  `SessionMeta`（持久化的会话元信息）**没有记录协议**，`resume` 一律按 PTY 路径重启，
+  于是 ACP agent 被当成终端程序启动，什么都不会输出。
+  - `SessionMeta` 新增 `protocol` 字段（`serde(default = "cli")`，旧数据自动兼容）
+  - 拆出 `create_with_backend_protocol`，创建时写入协议
+  - daemon 对 ACP 写 `"acp"`；`resume` 按 `meta.protocol` 选择后端
+  ```
+  acp-resume-ok: ACP 会话重启后 resume 仍可对话
+  ```
+- 单测 2 个：`meta_without_protocol_defaults_to_cli`（旧数据回落）/
+  `meta_roundtrips_acp_protocol`（测试数 164 → 166）。
+
+### Note
+- 这是同一类缺陷**第二次出现**（上一版修的是「创建」路径，这次是「resume」路径）。
+  教训：新增一种承载方式时，必须检查**所有创建会话的入口**，而不只是主路径。
+
 ## [0.7.2] - 2026-12-13
 
 ### Fixed
