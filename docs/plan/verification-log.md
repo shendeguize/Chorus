@@ -4172,6 +4172,38 @@
 - 本版：新增 3 个协议一致性集成测试（含反向验证），把同类缺陷的防线从人工检查变成机器门禁
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.4
 
+## V-2026-12-13-345 · ACP 对话上下文可跨进程恢复（session/load）
+
+- 上轮留下的问题：ACP 会话 resume 后**连接可用但对话上下文丢失**
+  （每次 resume 都是 `session/new`，模型「忘了」之前说过什么），而用户看不出这点。
+- 先实测 ACP 的 `loadSession` 能力（`claude-agent-acp` 0.100.3）：
+  ```
+  agentCapabilities.loadSession = True
+  进程1: session/new → prompt "记住暗号 BANANA42"
+  进程1 退出
+  进程2: session/load(同一 sessionId) → 成功
+  进程2: prompt "暗号是什么" → 回复 "BANANA42"
+  ```
+  **跨进程上下文恢复确实可行。**
+- 实现：
+  - `AcpSession::spawn_resuming(program, workspace, resume_session)`：
+    有上次 id 时先 `session/load`，失败再 `session/new`
+  - `AcpSession::acp_session_id()` 暴露当前 id
+  - `SessionMeta` 增 `acp_session` 字段（持久化）
+  - `create_with_backend_full(..., acp_session_id)`：创建时就记录 id
+  - `resume` 把 `meta.acp_session` 传给 `spawn_resuming`，并写回新 id
+- 端到端验证（两次重启）：
+  ```
+  创建时 acp_session: 75d79151-5012-40…
+  说暗号 KIWI88 → kill -9 daemon → 重启 → resume → 问暗号 → 回复 KIWI88
+  acp-context-restore-ok: resume 后仍记得重启前的暗号（session/load 生效）
+  ```
+- 回归门禁加强（`protocol_consistency` 现 4 例）：
+  - `resume_preserves_acp_backend` 追加断言：resume 后 `acp_session` 必须**非空**
+  - 新增 `acp_session_id_recorded_at_creation`：创建时就必须写入（否则第一次 resume
+    拿不到可 load 的 id —— 这正是本轮实现时踩到的：第一版只写了 resume 路径）
+- 测试数 169 → 170。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

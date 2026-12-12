@@ -160,10 +160,38 @@ if command -v claude-agent-acp >/dev/null 2>&1; then
     fi
   done
   [ "$a_ok" = "1" ] || { echo "ACP resume 后无对话（可能被当成 PTY 启动）"; exit 1; }
+  # 上下文恢复：resume 后模型应记得重启前说过的暗号（session/load 生效）
+  $CLI --socket "$tmp/a.sock" send "$a_new" "Remember the codeword ZEBRA55. Reply only: STORED" >/dev/null
+  sleep 1
+  $CLI --socket "$tmp/a.sock" send "$a_new" $'\n' >/dev/null
+  for _ in $(seq 1 12); do
+    sleep 2
+    $CLI --socket "$tmp/a.sock" snapshot "$a_new" 2>/dev/null | grep -q STORED && break
+  done
   kill "$a_daemon2" 2>/dev/null || true
+  sleep 1
+  ./target/debug/chorus-daemon --socket "$tmp/a.sock" --data-dir "$tmp/adata" >"$tmp/ad3.log" 2>&1 &
+  a_daemon3=$!
+  for _ in $(seq 1 100); do grep -q READY "$tmp/ad3.log" 2>/dev/null && break; sleep 0.1; done
+  a_new2=$($CLI --socket "$tmp/a.sock" resume "$a_new")
+  sleep 4
+  $CLI --socket "$tmp/a.sock" send "$a_new2" "What was the codeword? Reply only it." >/dev/null
+  sleep 1
+  $CLI --socket "$tmp/a.sock" send "$a_new2" $'\n' >/dev/null
+  a_ctx=0
+  for _ in $(seq 1 12); do
+    sleep 2
+    if $CLI --socket "$tmp/a.sock" snapshot "$a_new2" 2>/dev/null \
+      | python3 -c "import json,sys; sys.exit(0 if 'ZEBRA55' in json.load(sys.stdin)['tail'] else 1)" 2>/dev/null; then
+      a_ctx=1; break
+    fi
+  done
+  [ "$a_ctx" = "1" ] || { echo "ACP resume 后上下文丢失（模型不记得暗号）"; exit 1; }
+  kill "$a_daemon3" 2>/dev/null || true
+  echo "acp-context-restore-ok: resume 后仍记得重启前的暗号（session/load 生效）"
   echo "acp-resume-ok: ACP 会话重启后 resume 仍可对话"
 else
   echo "（跳过 ACP resume 验证：未安装 claude-agent-acp）"
 fi
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume"
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复"

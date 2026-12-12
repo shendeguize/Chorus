@@ -33,6 +33,11 @@ pub struct AcpSession {
 }
 
 impl AcpSession {
+    /// 当前 ACP 会话 id（用于持久化，`resume` 时传给 `session/load`）。
+    pub fn acp_session_id(&self) -> &str {
+        &self.acp_session_id
+    }
+
     /// 读线程是否已结束（agent 是否已停止产出）。
     pub fn reader_finished(&self) -> bool {
         self.reader_done.load(std::sync::atomic::Ordering::SeqCst)
@@ -40,10 +45,22 @@ impl AcpSession {
 }
 
 impl AcpSession {
-    /// 启动 ACP agent 并完成 `initialize` + `session/new` 握手。
+    /// 启动 ACP agent 并完成握手。
+    ///
+    /// `resume_session` 非空时先尝试 `session/load`（跨进程恢复对话上下文，
+    /// ACP agent 的 `loadSession` 能力实测可用），失败再退回新建。
     ///
     /// 握手期间收到的人类可读文本会作为第一批输出推入通道。
     pub fn spawn(program: &str, workspace: &str) -> Result<Self, HostError> {
+        Self::spawn_resuming(program, workspace, None)
+    }
+
+    /// 同 [`Self::spawn`]，但可传入上一次的 ACP 会话 id 以恢复上下文。
+    pub fn spawn_resuming(
+        program: &str,
+        workspace: &str,
+        resume_session: Option<&str>,
+    ) -> Result<Self, HostError> {
         let mut child = Command::new(program)
             .current_dir(workspace)
             .stdin(Stdio::piped())
@@ -84,16 +101,35 @@ impl AcpSession {
         if init.get("result").is_none() {
             return Err(HostError::Io(format!("ACP initialize 失败: {init}")));
         }
-        let created = session.call_sync(
-            "session/new",
-            json!({"cwd": workspace, "mcpServers": []}),
-            &mut reader,
-        )?;
-        let id = created
-            .pointer("/result/sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| HostError::Io(format!("ACP session/new 未返回 sessionId: {created}")))?
-            .to_string();
+        // 优先尝试恢复既有会话（保留对话上下文）；失败则新建。
+        let mut restored: Option<String> = None;
+        if let Some(previous) = resume_session
+            && let Ok(loaded) = session.call_sync(
+                "session/load",
+                json!({"sessionId": previous, "cwd": workspace, "mcpServers": []}),
+                &mut reader,
+            )
+            && let Some(id) = loaded.pointer("/result/sessionId").and_then(Value::as_str)
+        {
+            restored = Some(id.to_string());
+        }
+        let id = match restored {
+            Some(id) => id,
+            None => {
+                let created = session.call_sync(
+                    "session/new",
+                    json!({"cwd": workspace, "mcpServers": []}),
+                    &mut reader,
+                )?;
+                created
+                    .pointer("/result/sessionId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        HostError::Io(format!("ACP session/new 未返回 sessionId: {created}"))
+                    })?
+                    .to_string()
+            }
+        };
         session.acp_session_id = id;
 
         // 握手完成后移交读线程：把后续通知转成文本字节推给会话内核。

@@ -119,5 +119,60 @@ fn resume_preserves_acp_backend() {
         resumed_raw.contains("\"acp\""),
         "resume 出的会话必须仍是 acp 协议（否则会变成无输出的空会话）: {resumed_raw}"
     );
+    assert!(
+        resumed_raw.contains("\"acp_session\""),
+        "resume 出的会话必须记录 ACP 会话 id（否则下次 resume 无法 session/load 恢复上下文）: {resumed_raw}"
+    );
+    let value: serde_json::Value = serde_json::from_str(&resumed_raw).expect("json");
+    let acp_session = value
+        .get("acp_session")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(
+        !acp_session.is_empty(),
+        "ACP 会话 id 不应为空（空值说明未真正建立 ACP 会话）"
+    );
     let _ = reopened.terminate(&resumed);
+}
+
+/// 创建 ACP 会话时就应记录 ACP 会话 id —— 否则第一次 resume 拿不到可 load 的 id。
+#[test]
+fn acp_session_id_recorded_at_creation() {
+    if chorus_plugins_official::agents::catalog()
+        .into_iter()
+        .find(|adapter| adapter.id() == "claude-acp")
+        .map(|adapter| !adapter.detect().installed)
+        .unwrap_or(true)
+    {
+        eprintln!("跳过：未安装 claude-agent-acp");
+        return;
+    }
+    let dir = tmp_dir("acpcreate");
+    let workspace = std::env::temp_dir().join(format!("chorus-acp-ws2-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&workspace);
+    let manager = SessionManager::new(&dir).expect("manager");
+    let session =
+        chorus_core::acp::AcpSession::spawn("claude-agent-acp", &workspace.display().to_string())
+            .expect("启动 ACP");
+    let acp_id = session.acp_session_id().to_string();
+    let mut spec = PtySpawn::new("claude-agent-acp", Vec::<String>::new());
+    spec.cwd = Some(workspace.clone());
+    let id = manager
+        .create_with_backend_full(
+            Box::new(session),
+            &spec,
+            "claude-acp",
+            &workspace.display().to_string(),
+            "acp",
+            Some(acp_id.clone()),
+        )
+        .expect("创建");
+    let raw = std::fs::read_to_string(dir.join(format!("{id}.meta.json"))).expect("meta");
+    let value: serde_json::Value = serde_json::from_str(&raw).expect("json");
+    assert_eq!(
+        value.get("acp_session").and_then(|v| v.as_str()),
+        Some(acp_id.as_str()),
+        "创建时必须把 ACP 会话 id 写入 meta: {raw}"
+    );
+    let _ = manager.terminate(&id);
 }

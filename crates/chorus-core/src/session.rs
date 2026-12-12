@@ -52,6 +52,12 @@ struct SessionMeta {
     /// 结果是「running 但永远没有输出」的空会话（实测踩到）。
     #[serde(default = "default_protocol")]
     protocol: String,
+    /// ACP 会话 id（仅协议为 acp 时有值）。
+    ///
+    /// 持久化它才能在 resume 时用 `session/load` 恢复**对话上下文**
+    /// （否则只是新建连接，用户会发现模型「忘了」之前说过什么）。
+    #[serde(default)]
+    acp_session: Option<String>,
 }
 
 fn default_protocol() -> String {
@@ -406,14 +412,21 @@ impl SessionManager {
         spec.cols = meta.cols;
         // ACP 会话必须用 ACP 后端重启：当成 PTY 启动会得到「running 但永远没有输出」的空会话。
         let new_id = if meta.protocol == "acp" {
-            let session = crate::acp::AcpSession::spawn(&spec.program, &meta.workspace)
-                .map_err(CoreError::Host)?;
-            self.create_with_backend_protocol(
+            // 带上上次的 ACP 会话 id：能用 session/load 恢复对话上下文
+            let session = crate::acp::AcpSession::spawn_resuming(
+                &spec.program,
+                &meta.workspace,
+                meta.acp_session.as_deref(),
+            )
+            .map_err(CoreError::Host)?;
+            let acp_id = session.acp_session_id().to_string();
+            self.create_with_backend_full(
                 Box::new(session),
                 &spec,
                 &meta.agent,
                 &meta.workspace,
                 "acp",
+                Some(acp_id),
             )?
         } else {
             self.create(spec, &meta.agent, &meta.workspace)?
@@ -607,11 +620,24 @@ impl SessionManager {
     /// 同 [`Self::create_with_backend`]，但显式指定承载协议（用于 ACP 等）。
     pub fn create_with_backend_protocol(
         &self,
+        pty: Box<dyn AgentBackend>,
+        spec: &PtySpawn,
+        agent: &str,
+        workspace: &str,
+        protocol: &str,
+    ) -> Result<String, CoreError> {
+        self.create_with_backend_full(pty, spec, agent, workspace, protocol, None)
+    }
+
+    /// 完整版：额外记录 ACP 会话 id（供 resume 用 `session/load` 恢复上下文）。
+    pub fn create_with_backend_full(
+        &self,
         mut pty: Box<dyn AgentBackend>,
         spec: &PtySpawn,
         agent: &str,
         workspace: &str,
         protocol: &str,
+        acp_session_id: Option<String>,
     ) -> Result<String, CoreError> {
         let pid = pty.pid();
         let output = pty
@@ -632,6 +658,7 @@ impl SessionManager {
             cols: spec.cols,
             worktree: None,
             protocol: protocol.to_string(),
+            acp_session: acp_session_id,
         };
         if let Ok(raw) = serde_json::to_string_pretty(&meta) {
             let _ = std::fs::write(self.log.dir().join(format!("{id}.meta.json")), raw);

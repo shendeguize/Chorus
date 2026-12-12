@@ -925,13 +925,18 @@ pub(crate) fn execute(
                 .any(|adapter| adapter.id() == agent && adapter.protocol() == "acp");
             let created = if is_acp {
                 match chorus_core::acp::AcpSession::spawn(program, workspace) {
-                    Ok(session) => manager.create_with_backend_protocol(
-                        Box::new(session),
-                        &spec,
-                        agent,
-                        workspace,
-                        "acp",
-                    ),
+                    Ok(session) => {
+                        // 记录 ACP 会话 id，供后续 resume 用 session/load 恢复对话上下文
+                        let acp_id = session.acp_session_id().to_string();
+                        manager.create_with_backend_full(
+                            Box::new(session),
+                            &spec,
+                            agent,
+                            workspace,
+                            "acp",
+                            Some(acp_id),
+                        )
+                    }
                     Err(err) => {
                         return Outcome::Reply(json!({
                             "ok": false,
