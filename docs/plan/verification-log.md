@@ -3831,6 +3831,13 @@
 - 诚实说明：VSCode 宿主无法无头启动，所以「命令在编辑器里点击生效」这一段仍未自动化验证；
   已自动化的部分是「代码能编译」+「它用的协议真的能跑通」。
 
+## V-2026-12-12-324 · v0.4.0 发布（VSCode 扩展可用）
+
+- tag `v0.4.0` → release workflow 6 job 全绿
+- 本版：VSCode 扩展从 15 行占位变为可用客户端（会话树/输出/审批/多 Host），
+  `tsc` 严格模式零错误，新增 `e2e-vscode-extension` 用相同协议连真实 daemon 验证
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.4.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
