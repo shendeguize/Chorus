@@ -3648,6 +3648,28 @@
   记录「桌面切换缺陷在 Web/TUI 不存在」的排查结论
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.2.3
 
+## V-2026-12-12-311 · 跨会话全局搜索（daemon + CLI + 桌面 + TUI）
+
+- 背景：此前搜索只作用于**当前所选会话**。多 agent 并行时，「哪个会话出现过这个错误」
+  无法回答 —— 这是并行场景的核心诉求。
+- **daemon 新增 `search` 命令**：扫描指定（或全部）会话的最近输出（默认 256 KiB/会话），
+  逐行匹配（大小写不敏感），返回 `session/agent/workspace/line_no/text` 与
+  `scanned_sessions`、`truncated`；`max_hits` 默认 200 防爆量。
+- **CLI**：`search <q> [--session ID] [--max N]`，表格输出 + `--json`。
+- **桌面**：`Cmd+Shift+F` 打开全局搜索浮层 → Enter 后结果渲染在右栏（点击跳转到命中会话）。
+- **TUI**：`Ctrl+G` → 输入关键词 → Enter，结果以「全局搜索」面板展示（`Esc` 关闭）。
+- 实测（三端各一条）：
+  ```
+  CLI:    扫描 2 个会话，1 处命中 / s18f…851a00 a1 851a00:1 alpha: E0599 failed
+  桌面:   desktop: search q="E0599" scanned=3 hits=2
+          global-search-ok: 跨会话搜索命中多个会话
+  TUI:    全局搜索「E0599」：扫描 2 会话，2 处命中
+          a1 · 52f100:1 aaa: E0599 here / a2 · d39681:1 bbb: E0599 there
+          tui-global-search-ok: 跨会话全局搜索面板与命中均正常
+  ```
+- 性能说明：搜索按会话读 tail 并用终端仿真器还原屏幕文本（与成果解析同源），
+  未引入全文索引；200 命中上限与 256 KiB/会话 的 tail 上限保证响应可控。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

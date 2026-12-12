@@ -131,4 +131,30 @@ printf '%s' "$out_b" | grep -q "SN-B-marker" || { echo "会话 B 输出缺失"; 
 printf '%s' "$out_b" | grep -q "SN-A-marker" && { echo "会话 B 串入 A 的输出"; exit 1; }
 echo "tui-session-isolation-ok: 指定会话输出互不串扰"
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离均验证通过"
+# 9) 全局搜索（Ctrl+G）：跨会话命中并显示统计
+gs_a=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'gs-a: E0599 hit\n'; sleep 60" --agent gsa --workspace /tmp)
+gs_b=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'gs-b: E0599 hit\n'; sleep 60" --agent gsb --workspace /tmp)
+sleep 1.2
+( sleep 1.5; printf '\007'; sleep 0.8; printf 'E0599'; sleep 0.5; printf '\r'; sleep 2.5; printf 'q' ) | \
+  script -q /dev/null sh -c "stty rows 30 cols 120; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock" \
+  >"$tmp/tui-global.log" 2>&1 || true
+python3 - "$tmp/tui-global.log" <<'PY' || exit 1
+import pathlib, re, sys
+raw = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw)
+checks = {
+    "panel": "全局搜索" in plain,
+    "stat": "处命中" in plain,
+    "hit_a": "gs-a:E0599hit" in plain.replace(" ", ""),
+    "hit_b": "gs-b:E0599hit" in plain.replace(" ", ""),
+}
+missing = [k for k, v in checks.items() if not v]
+if missing:
+    print("全局搜索缺失:", missing)
+    sys.exit(1)
+print("tui-global-search-ok: 跨会话全局搜索面板与命中均正常")
+PY
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索均验证通过"

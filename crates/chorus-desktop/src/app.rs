@@ -98,6 +98,7 @@ struct Options {
     worktree_demo: bool,
     results_filter_demo: bool,
     select_demo: bool,
+    search_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -126,6 +127,7 @@ fn parse_args() -> Options {
         worktree_demo: false,
         results_filter_demo: false,
         select_demo: false,
+        search_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -157,6 +159,7 @@ fn parse_args() -> Options {
             "--worktree-demo" => options.worktree_demo = true,
             "--results-filter-demo" => options.results_filter_demo = true,
             "--select-demo" => options.select_demo = true,
+            "--search-demo" => options.search_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -272,6 +275,12 @@ struct Snapshot {
     notice: Option<String>,
     /// agent 适配器列表（daemon 探测结果）。
     agents: Vec<AgentInfo>,
+    /// 跨会话搜索结果（session, agent, line_no, text）。
+    search_hits: Vec<(String, String, u64, String)>,
+    /// 上次搜索扫描的会话数。
+    search_scanned: usize,
+    /// 上次搜索的关键词。
+    search_query: String,
 }
 
 /// 读取 daemon 版本/运行时长，用于头部状态显示。
@@ -316,6 +325,9 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         daemon,
         notice: None,
         agents: Vec::new(),
+        search_hits: Vec::new(),
+        search_scanned: 0,
+        search_query: String::new(),
     })
 }
 fn export_report_for(
@@ -505,6 +517,10 @@ enum Request {
     Select {
         session: String,
     },
+    /// 跨会话搜索（全局）。
+    Search {
+        query: String,
+    },
     /// 发送原始字节（如 \x03 中断）到活动会话。
     SendRaw {
         session: String,
@@ -544,6 +560,9 @@ fn spawn_worker(
             daemon: None,
             notice: None,
             agents: Vec::new(),
+            search_hits: Vec::new(),
+            search_scanned: 0,
+            search_query: String::new(),
         };
 
         let publish = |snapshot: &Snapshot| {
@@ -686,6 +705,48 @@ fn spawn_worker(
                                 );
                             }
                             publish(&last_snapshot);
+                        }
+                    }
+                }
+                Ok(Request::Search { query }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.search(&query, None, 200) {
+                            Ok(value) => {
+                                let hits: Vec<(String, String, u64, String)> = value["hits"]
+                                    .as_array()
+                                    .map(|rows| {
+                                        rows.iter()
+                                            .map(|row| {
+                                                (
+                                                    row["session"]
+                                                        .as_str()
+                                                        .unwrap_or_default()
+                                                        .to_string(),
+                                                    row["agent"]
+                                                        .as_str()
+                                                        .unwrap_or_default()
+                                                        .to_string(),
+                                                    row["line_no"].as_u64().unwrap_or(0),
+                                                    row["text"]
+                                                        .as_str()
+                                                        .unwrap_or_default()
+                                                        .to_string(),
+                                                )
+                                            })
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                let scanned = value["scanned_sessions"].as_u64().unwrap_or(0);
+                                eprintln!(
+                                    "desktop: search q={query:?} scanned={scanned} hits={}",
+                                    hits.len()
+                                );
+                                last_snapshot.search_hits = hits;
+                                last_snapshot.search_scanned = scanned as usize;
+                                last_snapshot.search_query = query;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker search failed: {err}"),
                         }
                     }
                 }
@@ -1119,6 +1180,13 @@ struct Desktop {
     right_collapsed: bool,
     /// 成果过滤：0=全部 1=仅成功 2=仅失败（`f` 循环）。
     results_filter: u8,
+    /// 全局搜索结果（session, agent, line_no, text）。
+    search_hits: Vec<(String, String, u64, String)>,
+    search_scanned: usize,
+    search_query: String,
+    /// 全局搜索输入模式。
+    global_search_mode: bool,
+    global_search_edit: String,
     /// 轮询循环是否已启动（render 每帧都会执行，避免重复 spawn 出多条循环）。
     poll_spawned: bool,
     status: String,
@@ -1284,6 +1352,9 @@ impl Desktop {
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
             self.agents = snapshot.agents;
+            self.search_hits = snapshot.search_hits;
+            self.search_scanned = snapshot.search_scanned;
+            self.search_query = snapshot.search_query;
             if self.new_session_open && !self.agents.is_empty() {
                 self.new_session_agents =
                     self.agents.iter().map(|agent| agent.id.clone()).collect();
@@ -1666,6 +1737,47 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+        }
+        // Cmd+Shift+F：跨会话全局搜索
+        if event.keystroke.modifiers.platform && event.keystroke.modifiers.shift && key == "f" {
+            self.global_search_mode = true;
+            self.global_search_edit.clear();
+            self.status = "全局搜索：输入关键词后 Enter（扫描所有会话）".into();
+            cx.notify();
+            return;
+        }
+        if self.global_search_mode {
+            match key.as_str() {
+                "escape" => {
+                    self.global_search_mode = false;
+                    self.global_search_edit.clear();
+                    self.status = "已取消全局搜索".into();
+                }
+                "enter" => {
+                    let query = self.global_search_edit.trim().to_string();
+                    self.global_search_mode = false;
+                    if query.is_empty() {
+                        self.status = "搜索关键词为空".into();
+                    } else {
+                        let _ = self.requests.send(Request::Search {
+                            query: query.clone(),
+                        });
+                        self.status = format!("正在跨会话搜索「{query}」…");
+                    }
+                }
+                "backspace" => {
+                    self.global_search_edit.pop();
+                }
+                _ => {
+                    if let Some(text) = ch {
+                        if !text.is_empty() && !event.keystroke.modifiers.modified() {
+                            self.global_search_edit.push_str(&text);
+                        }
+                    }
+                }
+            }
+            cx.notify();
+            return;
         }
         // Cmd+K 命令面板
         if event.keystroke.modifiers.platform && key == "k" {
@@ -2819,7 +2931,16 @@ impl gpui::Render for Desktop {
                                 div()
                                     .text_xs()
                                     .text_color(c(theme::FAINT))
-                                    .child(format!("成果 · {}", results.len())),
+                                    .child(if self.search_query.is_empty() {
+                                        format!("成果 · {}", results.len())
+                                    } else {
+                                        format!(
+                                            "搜索「{}」· {} 处 / {} 会话",
+                                            self.search_query,
+                                            self.search_hits.len(),
+                                            self.search_scanned
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
@@ -2874,7 +2995,61 @@ impl gpui::Render for Desktop {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(if results.is_empty() {
+                            .child(if !self.search_query.is_empty() {
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(self.search_hits.iter().enumerate().map(
+                                        |(index, (session, agent, line_no, text))| {
+                                            let session = session.clone();
+                                            let session_label = short_id(&session);
+                                            let view = results_view.clone();
+                                            div()
+                                                .id(("search-hit", index))
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_md()
+                                                .bg(c(theme::ELEVATED))
+                                                .cursor_pointer()
+                                                .hover(|style| style.bg(c(theme::SELECTED)))
+                                                .on_click(move |_event, _window, cx| {
+                                                    view.update(cx, |state, cx| {
+                                                        if let Some(pos) = state
+                                                            .sessions
+                                                            .iter()
+                                                            .position(|row| row.id == session)
+                                                        {
+                                                            state.select_index(pos);
+                                                        }
+                                                        state.status =
+                                                            "已跳转到命中会话".into();
+                                                        cx.notify();
+                                                    })
+                                                    .ok();
+                                                })
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(c(theme::ACCENT))
+                                                        .child(format!(
+                                                            "{} · {}:{}",
+                                                            agent,
+                                                            session_label,
+                                                            line_no
+                                                        )),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(c(theme::TEXT))
+                                                        .child(text.clone()),
+                                                )
+                                                .into_any_element()
+                                        },
+                                    ))
+                                    .into_any_element()
+                            } else if results.is_empty() {
                                 div()
                                     .px_2()
                                     .py_2()
@@ -2939,6 +3114,62 @@ impl gpui::Render for Desktop {
                     ),
             )
             )
+            .when(self.global_search_mode, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .items_start()
+                        .justify_center()
+                        .pt(px(120.))
+                        .bg(gpui::rgba(0x0a0d12cc))
+                        .child(
+                            div()
+                                .w(px(560.))
+                                .p_4()
+                                .rounded_xl()
+                                .bg(c(theme::ELEVATED))
+                                .border_1()
+                                .border_color(c(theme::ACCENT))
+                                .flex()
+                                .flex_col()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(c(theme::TEXT))
+                                        .child("跨会话搜索"),
+                                )
+                                .child(
+                                    div()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .bg(c(theme::CODE_BG))
+                                        .border_1()
+                                        .border_color(c(theme::BORDER))
+                                        .text_sm()
+                                        .text_color(c(theme::TEXT))
+                                        .child(if self.global_search_edit.is_empty() {
+                                            "（输入关键词，扫描所有会话的最近输出）".to_string()
+                                        } else {
+                                            self.global_search_edit.clone()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(c(theme::FAINT))
+                                        .child("Enter 搜索 · Esc 取消"),
+                                ),
+                        ),
+                )
+            })
             .when(self.new_session_open, |this| {
                 this.child(
                     div()
@@ -3457,6 +3688,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 daemon: None,
                 notice: None,
                 agents: Vec::new(),
+                search_hits: Vec::new(),
+                search_scanned: 0,
+                search_query: String::new(),
             },
             format!("未连接 daemon（{err}）· 已尝试自动拉起未果，可手动启动后按 r 重试"),
         ),
@@ -3484,6 +3718,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         worktree_demo: false,
         results_filter_demo: false,
         select_demo: false,
+        search_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3507,6 +3742,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_tcp = options.tcp.clone();
     let options_token = options.token.clone();
     let options_select_demo = options.select_demo;
+    let options_search_demo = options.search_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3553,6 +3789,11 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         sidebar_collapsed: false,
         right_collapsed: true,
         results_filter: 0,
+        search_hits: Vec::new(),
+        search_scanned: 0,
+        search_query: String::new(),
+        global_search_mode: false,
+        global_search_edit: String::new(),
         poll_spawned: false,
         status: initial_status,
     };
@@ -3610,6 +3851,44 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_search_demo {
+            let sd_view = desktop_entity.clone();
+            let query = std::env::var("CHORUS_SEARCH_QUERY").unwrap_or_else(|_| "E0599".into());
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(900))
+                    .await;
+                sd_view
+                    .update(cx, |state, cx| {
+                        state.global_search_mode = true;
+                        state.global_search_edit = query.clone();
+                        let _ = state.requests.send(Request::Search {
+                            query: query.clone(),
+                        });
+                        state.global_search_mode = false;
+                        state.status = format!("全局搜索：{query}");
+                        cx.notify();
+                    })
+                    .ok();
+                for _ in 0..60 {
+                    let done = sd_view
+                        .update(cx, |state, _cx| !state.search_query.is_empty())
+                        .unwrap_or(false);
+                    if done {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                sd_view
+                    .update(cx, |_state, _cx| {
+                        eprintln!("desktop: search-demo completed");
+                    })
+                    .ok();
             })
             .detach();
         }

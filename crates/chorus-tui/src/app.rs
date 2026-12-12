@@ -26,6 +26,8 @@ pub enum InputTarget {
     PairingPeer,
     /// 配对：输入对端密文文件路径。
     PairingSealed,
+    /// 跨会话全局搜索。
+    GlobalSearch,
     /// 输出区搜索。
     Search,
 }
@@ -238,6 +240,10 @@ pub struct App {
     pub search_hit_index: usize,
     /// 命中行滚动偏移（行号，0 表示不滚动）。
     pub search_scroll_line: u16,
+    /// 全局搜索结果面板（agent, session 短 id, line_no, text）。
+    pub global_results: Option<Vec<(String, String, u64, String)>>,
+    /// 全局搜索状态行（如「扫描 N 会话，M 处命中」）。
+    pub global_status: String,
     /// 是否处于过滤输入模式（`/` 进入）。
     pub filter_mode: bool,
     /// 待审批的会话 id（收到 ApprovalRequested 后设置，y/n 处理）。
@@ -284,6 +290,8 @@ impl App {
             search_query: String::new(),
             search_hit_index: 0,
             search_scroll_line: 0,
+            global_results: None,
+            global_status: String::new(),
             filter_mode: false,
             needs_attention: false,
             pending_approval: None,
@@ -1303,7 +1311,29 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(panel) = &self.agent_panel {
+        let output_body = if let Some(hits) = &self.global_results {
+            let mut lines = vec![Line::from(self.global_status.clone())];
+            lines.push(Line::from(String::new()));
+            for (agent, session, line_no, text) in hits.iter().take(200) {
+                let short: String = session
+                    .chars()
+                    .rev()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                lines.push(Line::from(format!("{agent} · {short}:{line_no}  {text}")));
+            }
+            if hits.is_empty() {
+                lines.push(Line::from("（无命中）"));
+            }
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from("Esc 关闭 · Ctrl+G 重新搜索"));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("全局搜索"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(panel) = &self.agent_panel {
             let mut lines = vec![Line::from(
                 "选择 agent（↑/↓ 移动 · Enter 创建 · Esc 关闭）：",
             )];

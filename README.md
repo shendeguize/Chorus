@@ -115,6 +115,7 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `y` / `n` | 批准 / 拒绝待审批 |
 | `Cmd +/-` / `Cmd+0` | 调整 / 复位 UI 字号 |
 | `Cmd+B` / `Cmd+J` | 折叠会话栏 / 展开成果栏（对话优先布局） |
+| `Cmd+Shift+F` | 跨会话全局搜索（扫描所有会话的最近输出） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、`R` 成果面板。
 
@@ -142,6 +143,7 @@ chorus-cli --socket /tmp/chorus.sock events <id> --json   # 事件负载（JSONL
 chorus-cli --socket /tmp/chorus.sock export-results --to report.md
 chorus-cli --socket /tmp/chorus.sock export-html --to report.html
 chorus-cli --socket /tmp/chorus.sock share <id> --ttl 86400   # 输出只读分享链接
+chorus-cli --socket /tmp/chorus.sock search E0599            # 跨会话搜索输出（支持 --session/--json）
 chorus-cli --socket /tmp/chorus.sock doctor / diagnostics --to diag.json / config / storage
 ```
 

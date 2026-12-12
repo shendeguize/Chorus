@@ -313,6 +313,24 @@ PY
     || { echo "切换后内容未跟随（worker 未换订阅）"; grep "select-demo" "$tmp/gui-select.log"; exit 1; }
   echo "select-sync-ok: 切换会话后输出跟随新会话"
 
+  # 2a16) 跨会话全局搜索：Cmd+Shift+F 等价路径，命中应跨多个会话
+  $CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'q-alpha: E0599 hit\n'; sleep 60" \
+    --agent qa --workspace /tmp >/dev/null
+  $CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'q-beta: E0599 hit\n'; sleep 60" \
+    --agent qb --workspace /tmp >/dev/null
+  sleep 1.2
+  set +e
+  CHORUS_SEARCH_QUERY=E0599 timeout 40 $DESKTOP --socket "$tmp/d.sock" --search-demo \
+    --auto-quit-ms 9000 >"$tmp/gui-search.log" 2>&1
+  search_status=$?
+  set -e
+  [ "$search_status" -eq 0 ] || { echo "全局搜索场景退出码异常: $search_status"; tail -6 "$tmp/gui-search.log"; exit 1; }
+  grep -q "search q=\"E0599\" scanned=" "$tmp/gui-search.log" \
+    || { echo "全局搜索未执行"; tail -4 "$tmp/gui-search.log"; exit 1; }
+  grep -qE "hits=[2-9]" "$tmp/gui-search.log" \
+    || { echo "跨会话搜索命中数不足（应 >=2）"; grep "search q=" "$tmp/gui-search.log"; exit 1; }
+  echo "global-search-ok: 跨会话搜索命中多个会话"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -355,4 +373,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/切换跟随/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/实时回显/审批/断线重连均验证通过"

@@ -619,6 +619,26 @@ impl DaemonClient {
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing session"))
     }
 
+    /// 跨会话搜索：返回命中列表（含 session/agent/line_no/text）。
+    pub fn search(
+        &mut self,
+        query: &str,
+        session: Option<&str>,
+        max_hits: usize,
+    ) -> std::io::Result<Value> {
+        let mut payload = json!({
+            "cmd": "search",
+            "query": query,
+            "max_hits": max_hits,
+        });
+        if let Some(id) = session {
+            payload["session"] = json!(id);
+        }
+        let reply = self.call(payload)?;
+        ensure_ok(&reply)?;
+        Ok(reply)
+    }
+
     /// 列出 agent 适配器探测结果。
     pub fn agents(&mut self) -> std::io::Result<Vec<Value>> {
         let reply = self.call(json!({"cmd":"agents"}))?;

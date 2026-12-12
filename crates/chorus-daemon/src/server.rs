@@ -1327,6 +1327,67 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err.to_string()}),
             })
         }
+        "search" => {
+            // 跨会话搜索：在指定（或全部）会话的最近输出里找关键词，
+            // 返回命中行 + 会话元信息，供 GUI/TUI/Web 的「全局搜索」使用。
+            let query = request.get("query").and_then(Value::as_str).unwrap_or("");
+            let only = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let tail_bytes = request
+                .get("tail_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(256 * 1024) as usize;
+            let max_hits = request
+                .get("max_hits")
+                .and_then(Value::as_u64)
+                .unwrap_or(200) as usize;
+            if query.is_empty() {
+                return Outcome::Reply(json!({"ok": false, "error": "query 不能为空"}));
+            }
+            let needle = query.to_lowercase();
+            let sessions = match manager.list() {
+                Ok(rows) => rows,
+                Err(err) => return Outcome::Reply(error_json(&err)),
+            };
+            let mut hits: Vec<Value> = Vec::new();
+            let mut scanned = 0usize;
+            for row in sessions {
+                if !only.is_empty() && row.id != only {
+                    continue;
+                }
+                let Ok(snapshot) = manager.snapshot(&row.id, tail_bytes) else {
+                    continue;
+                };
+                scanned += 1;
+                let mut emulator = chorus_term::Emulator::new(40, 200);
+                let _ = emulator.feed(snapshot.tail.as_bytes());
+                for (line_no, line) in emulator.screen_text().lines().enumerate() {
+                    if !line.to_lowercase().contains(&needle) {
+                        continue;
+                    }
+                    hits.push(json!({
+                        "session": row.id,
+                        "agent": row.agent,
+                        "workspace": row.workspace,
+                        "line_no": line_no + 1,
+                        "text": line.chars().take(240).collect::<String>(),
+                        "truncated_log": snapshot.truncated,
+                    }));
+                    if hits.len() >= max_hits {
+                        break;
+                    }
+                }
+                if hits.len() >= max_hits {
+                    break;
+                }
+            }
+            Outcome::Reply(json!({
+                "ok": true,
+                "query": query,
+                "scanned_sessions": scanned,
+                "hits": hits,
+                "truncated": hits.len() >= max_hits,
+            }))
+        }
         "snapshot" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let tail_bytes = request

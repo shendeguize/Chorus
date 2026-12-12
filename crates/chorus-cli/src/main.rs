@@ -748,6 +748,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "search" => {
+            let query = cmd_args.first().ok_or("search 需要 <关键词>")?;
+            let session = flag(cmd_args, "--session");
+            let max_hits = flag(cmd_args, "--max")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(200);
+            let value = client.search(query, session.as_deref(), max_hits)?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                outln!(
+                    "扫描 {} 个会话，{} 处命中",
+                    value["scanned_sessions"],
+                    value["hits"].as_array().map(Vec::len).unwrap_or(0)
+                );
+                for hit in value["hits"].as_array().cloned().unwrap_or_default() {
+                    outln!(
+                        "{}\t{}\t{}:{}\t{}",
+                        hit["session"].as_str().unwrap_or("?"),
+                        hit["agent"].as_str().unwrap_or("?"),
+                        short_id_of(hit["session"].as_str().unwrap_or("")),
+                        hit["line_no"].as_u64().unwrap_or(0),
+                        hit["text"].as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
             if client.protocol_mismatch() {
@@ -983,6 +1010,17 @@ fn emit_sealed(args: &[String], sealed: &str) -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+/// 会话 id 的短形式（末 6 位），用于紧凑输出。
+fn short_id_of(id: &str) -> String {
+    id.chars()
+        .rev()
+        .take(6)
+        .collect::<Vec<char>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -1034,7 +1072,8 @@ fn print_help() {
          approve|deny <id>            记录审批结论\n  \
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
-         info                         守护进程信息\n  \
+         search <q> [--session ID] [--max N] 跨会话搜索输出（默认扫全部会话）\n  \
+  info                         守护进程信息\n  \
          snapshot <session>           会话快照（元信息+最近输出）\n  \
          plugin-keygen                生成插件签名密钥（seed/pubkey）\n  \
          plugin-sign --wasm f --key k 对 wasm 文件签名\n  \

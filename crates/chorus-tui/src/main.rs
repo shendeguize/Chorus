@@ -853,6 +853,13 @@ fn run_interactive(
                     KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                         app.begin_search()
                     }
+                    KeyCode::Char('g') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        app.global_results = None;
+                        app.status = "全局搜索：输入关键词后 Enter（扫描所有会话）".into();
+                        app.input_target = InputTarget::GlobalSearch;
+                        app.input_mode = true;
+                        app.input.clear();
+                    }
                     // 输入模式优先：所有按键都进入输入缓冲
                     KeyCode::Esc if app.input_mode => app.cancel_input(),
                     KeyCode::Enter if app.input_mode => {
@@ -884,6 +891,53 @@ fn run_interactive(
                             InputTarget::Search => {
                                 app.input = line;
                                 app.commit_search();
+                            }
+                            InputTarget::GlobalSearch => {
+                                let query = line.trim().to_string();
+                                if query.is_empty() {
+                                    app.status = "搜索关键词为空".into();
+                                } else {
+                                    match client.search(&query, None, 200) {
+                                        Ok(value) => {
+                                            let hits: Vec<(String, String, u64, String)> =
+                                                value["hits"]
+                                                    .as_array()
+                                                    .map(|rows| {
+                                                        rows.iter()
+                                                            .map(|row| {
+                                                                (
+                                                                    row["agent"]
+                                                                        .as_str()
+                                                                        .unwrap_or("?")
+                                                                        .to_string(),
+                                                                    row["session"]
+                                                                        .as_str()
+                                                                        .unwrap_or("")
+                                                                        .to_string(),
+                                                                    row["line_no"]
+                                                                        .as_u64()
+                                                                        .unwrap_or(0),
+                                                                    row["text"]
+                                                                        .as_str()
+                                                                        .unwrap_or("")
+                                                                        .to_string(),
+                                                                )
+                                                            })
+                                                            .collect()
+                                                    })
+                                                    .unwrap_or_default();
+                                            let scanned =
+                                                value["scanned_sessions"].as_u64().unwrap_or(0);
+                                            app.global_status = format!(
+                                                "全局搜索「{query}」：扫描 {scanned} 会话，{} 处命中",
+                                                hits.len()
+                                            );
+                                            app.status = app.global_status.clone();
+                                            app.global_results = Some(hits);
+                                        }
+                                        Err(err) => app.status = format!("搜索失败: {err}"),
+                                    }
+                                }
                             }
                             InputTarget::PairingSealed => {
                                 let path = line.clone();
@@ -1202,6 +1256,10 @@ fn run_interactive(
                     KeyCode::Esc if !app.search_query.is_empty() => app.clear_search(),
                     KeyCode::Char('n') if !app.search_query.is_empty() => app.search_jump(1),
                     KeyCode::Char('N') if !app.search_query.is_empty() => app.search_jump(-1),
+                    KeyCode::Esc if app.global_results.is_some() => {
+                        app.global_results = None;
+                        app.status = "已关闭全局搜索".into();
+                    }
                     KeyCode::Esc if app.audit_panel.is_some() => app.close_audit(),
                     KeyCode::Esc if app.policy_panel.is_some() => app.close_policy(),
                     KeyCode::Esc if app.sync_panel.is_some() => app.close_sync(),
