@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+### Added
+- **worktree 入口铺到四端**：v0.2.0 只有 CLI 能用，现在
+  - 桌面：新建会话对话框「☑ 独立 git worktree（多 Agent 并行）」
+  - TUI：agent 面板 `☐/☑` 行 + `w` 键切换
+  - Web：新建面板 `独立 git worktree` 复选框
+  三端复用同一条 daemon create 路径，无分叉逻辑。
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
