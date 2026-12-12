@@ -289,6 +289,14 @@ pub trait AgentAdapter: Send + Sync {
     fn detect(&self) -> Detection {
         detect_program(self.program())
     }
+    /// 适配器默认启动参数（用户未显式指定时使用）。
+    ///
+    /// 某些 CLI 必须带子命令才进入交互模式（例如 `cursor agent`），
+    /// 缺省参数会让进程立刻退出（实测 cursor 不带 `agent` 时静默 exit=0）。
+    fn default_args(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// 生成启动规格（M1 先不带 prompt；交互式会话由用户在 PTY 中输入）。
     fn spawn_spec(&self, workspace: &str) -> PtySpawn {
         let mut spec = PtySpawn::new(self.program(), Vec::<String>::new());
@@ -353,6 +361,10 @@ pub struct CursorCli;
 impl AgentAdapter for CursorCli {
     fn id(&self) -> &'static str {
         "cursor-cli"
+    }
+    fn default_args(&self) -> Vec<String> {
+        // `cursor agent` 才是终端交互 agent；不带子命令会打开编辑器后立即退出
+        vec!["agent".to_string()]
     }
     fn program(&self) -> &'static str {
         "cursor"
@@ -514,6 +526,35 @@ mod tests {
             let version = codex.version.clone().unwrap_or_default();
             assert!(!version.is_empty());
             println!("codex version: {version}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod default_args_tests {
+    use super::*;
+
+    #[test]
+    fn cursor_adapter_needs_agent_subcommand() {
+        let adapter = CursorCli;
+        assert_eq!(
+            adapter.default_args(),
+            vec!["agent".to_string()],
+            "cursor 不带 `agent` 子命令会打开编辑器后立即退出，必须带该参数"
+        );
+    }
+
+    #[test]
+    fn other_adapters_have_no_default_args() {
+        for adapter in catalog() {
+            if adapter.id() == "cursor-cli" {
+                continue;
+            }
+            assert!(
+                adapter.default_args().is_empty(),
+                "{} 不应有默认参数",
+                adapter.id()
+            );
         }
     }
 }

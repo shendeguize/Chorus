@@ -4080,6 +4080,30 @@
   TUI `Ctrl+U` / 桌面 `Cmd+Shift+U` 复制登录链接
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.7.1
 
+## V-2026-12-13-339 · 查到「桌面建的 cursor 会话秒退」根因：适配器默认参数缺失
+
+- 上轮记录了一个未定位问题：桌面 autospawn 场景下 cursor 会话立刻 `exit=0`。
+  **本轮定位并修复。**
+- 排查路径（逐步排除）：
+  1. PATH 缺 nvm？→ 实测 autospawn daemon 的 PATH 确实没有 nvm，但把 cursor 放到
+     同样的 PATH 下运行行为一致 → **不是 PATH**
+  2. 数据目录 `~/.chorus/data`？→ 用同一目录手动起 daemon，cursor 正常 → **不是数据目录**
+  3. TTY？→ cursor 在非 TTY 下会报 `Authentication required` 并退出 → 但 daemon 提供的是 PTY
+  4. **决定性对比**：同一个 autospawn daemon 上，**用 CLI 创建** cursor 会话 → 正常；
+     **用桌面 `Request::CreateSession`** 创建 → 秒退
+- **根因**：桌面壳调用 `create_with_worktree(&program, &[], ...)` 传的是**空参数数组**，
+  而 `cursor` 必须先带 `agent` 子命令才进入终端交互模式；不带子命令时它打开编辑器后
+  静默 `exit=0`。
+- **架构缺陷**：适配器 trait 只有 `spawn_spec()`（固定空 args），没有「默认参数」概念，
+  于是任何需要子命令的 CLI 都会在「不显式传 args」的调用方那里失效。
+- 修复：
+  - `AgentAdapter::default_args()`（默认空），`CursorCli` 返回 `["agent"]`
+  - daemon `create`：**args 为空时套用适配器默认参数**
+  - 单测 2 个：`cursor_adapter_needs_agent_subcommand` /
+    `other_adapters_have_no_default_args`（测试 162 → 164）
+  - E2E：`adapter-default-args-ok: cursor 不传 args 也能进入交互模式`
+- 验证：桌面创建的 cursor 会话 `exit: None` 且 `has login page: True`（不再秒退）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

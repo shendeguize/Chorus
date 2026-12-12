@@ -109,4 +109,23 @@ else
   echo "（跳过 ACP 对话验证：未安装 claude-agent-acp）"
 fi
 
+# 适配器默认参数：cursor 必须带 `agent` 子命令，否则（不传 args 时）会秒退
+if [ -x "/Applications/Cursor.app/Contents/Resources/app/bin/cursor" ]; then
+  mkdir -p "$tmp/cursor-ws"
+  csid=$($CLI --socket "$tmp/d.sock" create \
+    --program /Applications/Cursor.app/Contents/Resources/app/bin/cursor \
+    --agent cursor-cli --workspace "$tmp/cursor-ws" 2>&1)
+  case "$csid" in
+    s*) ;;
+    *) echo "cursor 会话创建失败: $csid"; exit 1 ;;
+  esac
+  sleep 8
+  cexit=$($CLI --socket "$tmp/d.sock" list | grep "$csid" | awk -F'\t' '{print $4}')
+  [ "$cexit" = "running" ] \
+    || { echo "cursor 会话秒退（state=$cexit）——默认参数可能未生效"; $CLI --socket "$tmp/d.sock" snapshot "$csid" | head -c 200; exit 1; }
+  echo "adapter-default-args-ok: cursor 不传 args 也能进入交互模式（默认带 agent 子命令）"
+else
+  echo "（跳过 cursor 默认参数验证：未安装 Cursor）"
+fi
+
 echo "e2e-agents OK: 8 适配器目录 / 本机识别 / refresh / 未安装拒建"

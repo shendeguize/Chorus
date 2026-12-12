@@ -858,7 +858,7 @@ pub(crate) fn execute(
                 .get("program")
                 .and_then(Value::as_str)
                 .unwrap_or("sh");
-            let args: Vec<String> = request
+            let mut args: Vec<String> = request
                 .get("args")
                 .and_then(Value::as_array)
                 .map(|a| {
@@ -872,6 +872,15 @@ pub(crate) fn execute(
                 .get("agent")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown");
+            // 未显式指定参数时用适配器默认值：某些 CLI 必须带子命令才进交互模式
+            // （cursor 不带 `agent` 会直接退出；此前桌面壳不传 args 因此会话秒退）。
+            if args.is_empty()
+                && let Some(adapter) = chorus_plugins_official::agents::catalog()
+                    .into_iter()
+                    .find(|adapter| adapter.id() == agent)
+            {
+                args = adapter.default_args();
+            }
             let workspace = request
                 .get("workspace")
                 .and_then(Value::as_str)
