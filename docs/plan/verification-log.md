@@ -4303,6 +4303,12 @@
 - 测试设计踩坑：第一版面板检查里顺手按了 `n`（拒绝），把后面的「批准后执行」用例
   消耗掉了 —— 同一会话不能同时用于两条互斥断言。已改为只按 `d`。
 
+## V-2026-12-13-352 · v0.8.3 发布（ACP 审批面板）
+
+- tag `v0.8.3` → release workflow 6 job 全绿
+- 本版：审批写操作时按 `d` 展开「待审批改动」面板，可见具体 `+`/`-` 行
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.3
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
