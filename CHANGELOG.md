@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+- **移动端内核可用**（此前 `chorus-mobile-core` 只有 6 行骨架）：通过 uniffi 导出最小 API，
+  保持 ADR-0002「移动端只做薄壳、无业务逻辑」的定位：
+  - `ChorusTarget`（Socket / Tcp+token）→ `connect()` 返回可复用 `ChorusHandle`
+  - `sessions()` → `SessionSummary{id,agent,workspace,state,results_count,approval_pending}`
+  - `session_output(session, tailBytes)`、`approve(session)`、`deny(session)`
+  - `ChorusError`（uniffi Error）、`proto_major()` 握手校验
+- **绑定链路已实测**：`chorus-uniffi-bindgen` 生成 Swift 1157 行 / Kotlin 1878 行；
+  写了一个 Swift 可执行文件用生成的绑定**连真实 daemon** → 列会话 → 读输出：
+  ```
+  swift-session-ok: swift-test state=running results=1
+  swift-output-ok: 42 chars（含 "test result: ok"）
+  ```
+- `e2e-mobile-bindings`：绑定生成 + Swift 真实调用（macOS+swiftc 时运行），接入常规 CI。
+
+### Known limitation
+- `platforms/ios` / `platforms/android` 的 **UI 壳仍是占位目录**（M4 计划）。
+  本版交付的是「移动端可用的内核 API + 已验证的绑定链路」，不是可安装的 App。
+- Kotlin 侧本机无 JDK，仅验证生成（与 S5 spike 结论一致）。
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
