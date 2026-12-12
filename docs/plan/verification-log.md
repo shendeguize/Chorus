@@ -3428,6 +3428,26 @@
 - 常规 CI：85 组 E2E 中 83 组运行（2 组 WASM 已知缺陷显式 skip），全绿
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.1
 
+## V-2026-12-12-294 · **V-290 修复**：WASM 100ms 循环无节流刷新导致输入丢失
+
+- **根因**：`crates/chorus-wasm/www/index.html` 的 100ms `setInterval` 里
+  **无条件**调用 `agents_refresh()` 与 `results_refresh()`。而 `agents_refresh`
+  发的是 `{"cmd":"agents","refresh":true}` —— daemon 每次都**重新探测 8 个 agent CLI**
+  （每个 spawn 一个子进程）。实测 40 秒内：**213 次 agents + 218 次 results**。
+  控制通道被这堆请求占满，壳内 `input` 排在它们后面，与事件通道重建竞争时被丢弃。
+- **证据链**：
+  1. hook `WebSocket.prototype.send` → input 确实发出，session id 正确
+  2. daemon `CHORUS_WS_DEBUG` 打印每条 WS 命令 → 40s 内 213 agents / 218 results / **仅 2 条 input**
+     （应有 3 条）→ 第三条从未到达 daemon
+  3. 同一脚本去掉 `drop` 重连（即没有事件通道重建竞争）→ 100% 成功
+- **修复**：
+  - `agents_refresh` 节流到 **5s**（探测有 60s 缓存，5s 足够）
+  - `results_refresh` 节流到 **1s 且仅在事件计数变化时**（无新输出不重新解析）
+  - `if (!instance) return` 提前到循环开头，避免实例未就绪时仍发请求
+- **验证**：`e2e-wasm-client` 连续 3 次通过；`e2e-wasm-reconnect` 连续 2 次通过。
+  CI 中这两组已**移除 skip**，恢复正常运行。
+- **顺带收益**：WASM 壳空闲时的 IPC 请求量从 ~10/秒 降到 ~0.3/秒，daemon CPU 显著下降。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

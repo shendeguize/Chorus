@@ -323,6 +323,17 @@ pub fn handle_ws(
         if request.get("frames").and_then(serde_json::Value::as_bool) == Some(true) {
             frames = true;
         }
+        if std::env::var("CHORUS_WS_DEBUG").is_ok() {
+            eprintln!(
+                "ws-cmd: {} authed={} raw={}",
+                request
+                    .get("cmd")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("?"),
+                authed,
+                request.to_string().chars().take(140).collect::<String>()
+            );
+        }
         match crate::server::execute(
             &request,
             &manager,

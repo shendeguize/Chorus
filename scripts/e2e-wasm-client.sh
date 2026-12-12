@@ -127,7 +127,7 @@ script='(async () => {
   if (!(await waitRaw("echo:shell-input"))) {
     return "FAIL no-shell-echo; pageId=" + (window.__currentSessionId || "-") +
       " newest=" + newestId +
-      " sessions=" + JSON.stringify((window.s7_sessions_text ? window.s7_sessions_text() : "")) +
+      " sessions=" + (window.s7_sessions_text ? window.s7_sessions_text() : "").replace(/\n/g, " ") +
       " ws=" + JSON.stringify(window.s7_ws_state ? window.s7_ws_state() : null) +
       " raw=" + JSON.stringify(raw().slice(-160));
   }

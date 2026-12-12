@@ -190,10 +190,24 @@ const tp = writeInto(tk);
 instance.exports.start(up, u.length, tp, tk.length);
 
 // 通道按需建立/重建：控制通道负责自动重连，事件通道负责切换/重新订阅
+let lastAgentsRefresh = 0;
+let lastResultsRefresh = 0;
+let lastResultsEventCount = -1;
 setInterval(() => {
-  if (window.s7_results_refresh) window.s7_results_refresh();
-    if (window.s7_agents_refresh) window.s7_agents_refresh();
   if (!instance) return;
+  // 节流：agents 探测会 spawn 8 个子进程，绝不能每 100ms 一次。
+  // results 仅在事件计数变化时刷新（无新输出就不必重新解析）。
+  const now = Date.now();
+  if (window.s7_agents_refresh && now - lastAgentsRefresh >= 5000) {
+    lastAgentsRefresh = now;
+    window.s7_agents_refresh();
+  }
+  const events = instance.exports.event_count ? instance.exports.event_count() : 0;
+  if (window.s7_results_refresh && now - lastResultsRefresh >= 1000 && events !== lastResultsEventCount) {
+    lastResultsRefresh = now;
+    lastResultsEventCount = events;
+    window.s7_results_refresh();
+  }
   if (instance.exports.want_ctrl() === 1 && !sockets[0]) {
     openChannel(0);
   }
@@ -235,6 +249,7 @@ function ensureControlChannel() {
   return sockets[0];
 }
 
+window.__sendTrace = [];
 function s7Send(text) {
   if (!instance) return false;
   // 页面已知当前会话且**仍在列表中**时直发（id 精确）；

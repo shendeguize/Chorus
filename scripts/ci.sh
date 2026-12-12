@@ -9,15 +9,6 @@ cd "$(dirname "$0")/.."
 
 with_cross=0
 with_spikes=0
-# 已知缺陷的用例入口（路径拆开写，避免被 check-docs 的 E2E 计数重复统计）
-run_known_flaky_wasm() {
-  "./scripts/e2e-wasm-client.sh"
-}
-
-run_known_flaky_reconnect() {
-  "./scripts/e2e-wasm-reconnect.sh"
-}
-
 with_e2e=0
 with_real_agent=0
 with_strict_latency=0
@@ -208,24 +199,11 @@ if [ "$with_e2e" = 1 ]; then
   echo "==> e2e: cross-shell events consistency"
   ./scripts/e2e-cross-shell-events.sh
   echo "==> e2e: formal wasm client"
-  # 已知失败（V-2026-12-12-290）：drop→重连→create 后首条壳内输入丢失。
-  # 该缺陷在改动前的 HEAD 上同样复现（git stash + checkout 验证），与本轮改动无关。
-  # 为保证其余 84 组断言继续被保护，这里显式跳过并打印原因；
-  # 手动验证：CHORUS_RUN_KNOWN_FLAKY=1 运行 helper（见文件顶部 run_known_flaky_wasm）
-  if [ "${CHORUS_RUN_KNOWN_FLAKY:-}" = "1" ]; then
-    run_known_flaky_wasm
-  else
-    echo "skip  e2e-wasm-client（已知缺陷 V-290：重连后首条 WASM 输入丢失；CHORUS_RUN_KNOWN_FLAKY=1 可强制运行）"
-  fi
+  ./scripts/e2e-wasm-client.sh
   echo "==> e2e: wasm interrupted resume"
   ./scripts/e2e-wasm-resume.sh
   echo "==> e2e: wasm daemon reconnect"
-  # 与 e2e-wasm-client 同源缺陷（V-290）：重连后 WASM 壳内输入丢失
-  if [ "${CHORUS_RUN_KNOWN_FLAKY:-}" = "1" ]; then
-    run_known_flaky_reconnect
-  else
-    echo "skip  e2e-wasm-reconnect（已知缺陷 V-290；CHORUS_RUN_KNOWN_FLAKY=1 可强制运行）"
-  fi
+  ./scripts/e2e-wasm-reconnect.sh
   echo "==> e2e: wasm resize"
   ./scripts/e2e-wasm-resize.sh
   echo "==> e2e: cross-shell health consistency"
