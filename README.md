@@ -16,8 +16,9 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
   可选 `--worktree` 为每个会话建独立 git worktree（同一仓库并行改动互不冲突）。
   内置 8 适配器目录（claude-code / codex / claude-acp / cursor-cli / opencode / gemini-cli / crush / goose），
   自动识别已安装项，GUI 场景也能找到 nvm 等非默认 PATH 里的可执行文件。
-  **其中 `claude-acp` 使用 ACP（stdio JSON-RPC）协议，当前版本尚未接入**——
-  创建时会被明确拒绝并提示改用 CLI 适配器（不会给你一个无输出的空会话）。
+  **其中 `claude-acp` 使用 ACP（stdio JSON-RPC）协议**：由 daemon 的 ACP 后端承载
+  （握手 initialize/session-new，用户输入包装为 session/prompt），输出同样汇入统一事件流，
+  因此桌面 / TUI / Web / WASM 无需差异处理。
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
 - **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
 
@@ -33,7 +34,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**154 个测试**、**88 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**157 个测试**、**88 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >

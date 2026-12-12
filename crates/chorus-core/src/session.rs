@@ -110,11 +110,53 @@ pub struct SessionInfo {
     pub created_ms: u64,
 }
 
+/// 会话后端：把「agent 进程」抽象出来，使 PTY 与 ACP 两种承载方式共用同一套会话逻辑。
+///
+/// - PTY 后端：交互式终端 CLI（claude / codex / 任意 shell）
+/// - ACP 后端：stdio JSON-RPC agent（claude-acp），没有终端，输出是结构化消息
+///
+/// 抽象只覆盖会话内核真正用到的五个动作，避免为抽象而抽象。
+pub trait AgentBackend: Send {
+    /// 子进程 pid（ACP 与 PTY 都有真实进程）。
+    fn pid(&self) -> u32;
+    /// 非阻塞检查是否退出。
+    fn try_wait(&mut self) -> Result<Option<i32>, chorus_host::HostError>;
+    /// 写入用户输入（PTY 写终端；ACP 封装成 session/prompt）。
+    fn write(&mut self, data: &[u8]) -> Result<(), chorus_host::HostError>;
+    /// 调整尺寸（ACP 无视该调用）。
+    fn resize(&mut self, rows: u16, cols: u16) -> Result<(), chorus_host::HostError>;
+    /// 终止进程。
+    fn terminate(&mut self, grace: Duration) -> Result<bool, chorus_host::HostError>;
+    /// 取出输出通道（仅创建时调用一次）。
+    fn take_output(&mut self) -> Option<std::sync::mpsc::Receiver<Vec<u8>>>;
+}
+
+impl AgentBackend for PtySession {
+    fn pid(&self) -> u32 {
+        PtySession::pid(self)
+    }
+    fn try_wait(&mut self) -> Result<Option<i32>, chorus_host::HostError> {
+        PtySession::try_wait(self)
+    }
+    fn write(&mut self, data: &[u8]) -> Result<(), chorus_host::HostError> {
+        PtySession::write(self, data)
+    }
+    fn resize(&mut self, rows: u16, cols: u16) -> Result<(), chorus_host::HostError> {
+        PtySession::resize(self, rows, cols)
+    }
+    fn terminate(&mut self, grace: Duration) -> Result<bool, chorus_host::HostError> {
+        PtySession::terminate(self, grace)
+    }
+    fn take_output(&mut self) -> Option<std::sync::mpsc::Receiver<Vec<u8>>> {
+        PtySession::take_output(self)
+    }
+}
+
 struct Session {
     id: String,
     agent: String,
     workspace: String,
-    pty: Mutex<PtySession>,
+    pty: Mutex<Box<dyn AgentBackend>>,
     subs: Mutex<Vec<Sender<EventRecord>>>,
     next_seq: AtomicU64,
     exit: Mutex<Option<i32>>,
@@ -519,11 +561,22 @@ impl SessionManager {
         agent: &str,
         workspace: &str,
     ) -> Result<String, CoreError> {
-        let mut pty = PtySession::spawn(&spec)?;
+        let pty = PtySession::spawn(&spec)?;
+        self.create_with_backend(Box::new(pty), &spec, agent, workspace)
+    }
+
+    /// 用指定后端创建会话（ACP 等非 PTY 承载方式走这里）。
+    pub fn create_with_backend(
+        &self,
+        mut pty: Box<dyn AgentBackend>,
+        spec: &PtySpawn,
+        agent: &str,
+        workspace: &str,
+    ) -> Result<String, CoreError> {
         let pid = pty.pid();
         let output = pty
             .take_output()
-            .ok_or_else(|| CoreError::Host(HostError::Io("pty output already taken".into())))?;
+            .ok_or_else(|| CoreError::Host(HostError::Io("输出通道已被取走".into())))?;
 
         let id = new_session_id(self.counter.fetch_add(1, Ordering::SeqCst));
         let meta = SessionMeta {

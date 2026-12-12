@@ -4002,6 +4002,37 @@
 - 本版：ACP agent 创建时明确拒绝并说明原因（此前会得到永远无输出的空会话）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.3
 
+## V-2026-12-12-335 · ACP 真正接入：会话后端抽象 + JSON-RPC 承载（推翻上轮的「拒绝」）
+
+- 上轮结论是「不实现 ACP，改为明确拒绝」。本轮把债还了：**ACP 已可用**。
+- **第一步：会话后端抽象**。`Session` 原本 `pty: Mutex<PtySession>` 强绑 PTY；
+  抽出 `AgentBackend` trait（`pid` / `try_wait` / `write` / `resize` / `terminate` /
+  `take_output` 六个方法），`Session` 改为 `Mutex<Box<dyn AgentBackend>>`。
+  耦合点只有 6 处，改动可控。
+- **第二步：ACP 后端**（`crates/chorus-core/src/acp.rs`）：
+  - `initialize` → `session/new` **同步握手**（必须在启动读线程之前完成，
+    否则响应被读线程消费、握手永远拿不到 sessionId —— 这是实测踩到的第一个坑）
+  - 握手后移交读线程，把 `session/update` 的 `agent_message_chunk` 转成文本字节，
+    推入与会话内核约定的同一条输出通道
+  - 用户输入按行包装成 `session/prompt`
+  - 按 id 跳过通知、错误响应转成 `[ACP 错误] ...`（不静默吞掉）
+- **第三步：daemon 接入**。`create` 时识别 `protocol == "acp"`，
+  走 `AcpSession::spawn` + `create_with_backend`，替换掉上轮的拒绝分支。
+- **实测（真实 claude-agent-acp 0.100.3）**：
+  ```
+  create → sid=s18f08ce45a1733900（握手成功）
+  send "Reply with exactly: ACP_REAL_OK" + 回车
+  snapshot.tail = 'ACP_REAL_OK'
+  ```
+  并且 **TUI 直接能看到**（`ACP_REAL_OK`）、`export-results` 正常、桌面 probe 正常
+  —— **五个前端一行代码都没改**，因为它们本来只消费事件流。
+- E2E：`acp-dialog-ok: ACP 会话真实对话成功（JSON-RPC 后端）`
+  （替换掉上轮的 `acp-rejected-ok`）。
+- 单测 3 个：`parses_agent_message_chunk` / `ignores_non_text_updates` /
+  `surfaces_error_responses`（测试数 154 → 157）。
+- 排查插曲：`cargo test --workspace` 一度挂住 20 分钟，逐 crate 单跑全部通过；
+  清理残留 daemon / claude-agent-acp 进程后恢复。不是代码问题。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

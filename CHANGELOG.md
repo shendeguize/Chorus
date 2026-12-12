@@ -356,7 +356,7 @@
 
 ### Changed
 
-- 验证规模：**154 单元/集成测试**、**85 组 E2E**、6 个 spike；文档事实门禁
+- 验证规模：**157 单元/集成测试**、**85 组 E2E**、6 个 spike；文档事实门禁
   （`scripts/check-docs.sh`）校验测试数/E2E 数/ADR/覆盖矩阵/相对链接/wasm 体积。
 
 ### Known limitations

@@ -79,12 +79,34 @@ else
   echo "agents-guard-skip: goose 已安装，跳过拒绝断言"
 fi
 
-# ACP 协议 agent 必须明确拒绝（而不是给出无输出的空会话）
-acp_err=$($CLI --socket "$tmp/d.sock" create --program claude-agent-acp \
-  --agent claude-acp --workspace /tmp 2>&1 || true)
-case "$acp_err" in
-  *ACP*) echo "acp-rejected-ok: 明确拒绝 ACP 会话并说明原因" ;;
-  *) echo "ACP 未被正确拒绝: $acp_err"; exit 1 ;;
-esac
+# ACP 协议 agent：走 JSON-RPC 后端，必须能真正对话（不是空会话）
+if command -v claude-agent-acp >/dev/null 2>&1; then
+  mkdir -p "$tmp/acp-ws"
+  acp_sid=$($CLI --socket "$tmp/d.sock" create --program claude-agent-acp \
+    --agent claude-acp --workspace "$tmp/acp-ws" 2>&1)
+  case "$acp_sid" in
+    s*) ;;
+    *) echo "ACP 会话创建失败: $acp_sid"; exit 1 ;;
+  esac
+  $CLI --socket "$tmp/d.sock" send "$acp_sid" "Reply with exactly: ACP_E2E_OK" >/dev/null
+  sleep 1
+  $CLI --socket "$tmp/d.sock" send "$acp_sid" $'\n' >/dev/null
+  acp_ok=0
+  for _ in $(seq 1 15); do
+    sleep 2
+    if $CLI --socket "$tmp/d.sock" snapshot "$acp_sid" 2>/dev/null \
+      | python3 -c "import json,sys; sys.exit(0 if 'ACP_E2E_OK' in json.load(sys.stdin)['tail'] else 1)" 2>/dev/null; then
+      acp_ok=1; break
+    fi
+  done
+  [ "$acp_ok" = "1" ] || {
+    echo "ACP 会话未返回回复"
+    $CLI --socket "$tmp/d.sock" snapshot "$acp_sid" 2>/dev/null | head -c 400
+    exit 1
+  }
+  echo "acp-dialog-ok: ACP 会话真实对话成功（JSON-RPC 后端）"
+else
+  echo "（跳过 ACP 对话验证：未安装 claude-agent-acp）"
+fi
 
 echo "e2e-agents OK: 8 适配器目录 / 本机识别 / refresh / 未安装拒建"

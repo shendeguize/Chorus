@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod acp;
 pub mod audit;
 pub mod log;
 pub mod report;

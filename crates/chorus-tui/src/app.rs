@@ -1365,8 +1365,12 @@ impl App {
                 let state = if !row.installed {
                     "未安装".to_string()
                 } else if row.protocol == "acp" {
-                    // ACP 协议尚未接入：明确标注，避免用户选了却得到空会话
-                    "已安装 · ACP 未接入".to_string()
+                    // ACP 走 JSON-RPC 后端，与 CLI 会话等价可用；标注便于用户辨识承载方式
+                    if row.version.is_empty() {
+                        "已安装 · ACP".to_string()
+                    } else {
+                        format!("{} · ACP", row.version)
+                    }
                 } else if row.version.is_empty() {
                     "已安装".to_string()
                 } else {
