@@ -4241,6 +4241,12 @@
 - 插曲：中途一次测试显示 ACP 无输出，误判为改动破坏；实际是复用了旧二进制。
   用 `git stash` 跑干净版本对比后确认当前代码正常。
 
+## V-2026-12-13-348 · v0.8.1 发布（ACP 工具审批）
+
+- tag `v0.8.1` → release workflow 6 job 全绿
+- 本版：ACP 的 `session/request_permission` 接入统一审批流（批准执行 / 拒绝不执行）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.1
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
