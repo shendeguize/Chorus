@@ -4370,6 +4370,12 @@
 - 回归：桌面 26 项 E2E 断言全通过；新增 `idle-cpu-ok`（中位数 ≤3%，实测 0.4%）。
   阈值 3% 的选取依据：优化后 0.4–1.0%，若回归到「每 200ms 无条件重绘」会回到 4–5%。
 
+## V-2026-12-13-356 · v0.8.5 发布（桌面空闲 CPU 优化）
+
+- tag `v0.8.5` → release workflow 6 job 全绿
+- 本版：桌面壳空闲重绘导致常驻 4–5% CPU → 0.4%（约 10 倍），有输出时 0.4–1.4%
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.5
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
