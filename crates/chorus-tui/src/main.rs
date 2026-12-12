@@ -773,7 +773,10 @@ fn run_interactive(
                             rx = new_rx;
                             subscribed = Some(id);
                         }
-                        Err(err) => app.status = format!("subscribe failed: {err}"),
+                        Err(err) => {
+                            app.status = format!("subscribe failed: {err}");
+                            pending_dirty = true;
+                        }
                     }
                 }
             }
@@ -785,6 +788,7 @@ fn run_interactive(
                 if !probe_ok {
                     was_disconnected = true;
                     app.status = "daemon 连接断开（等待恢复…）".into();
+                    pending_dirty = true;
                 } else if was_disconnected {
                     match reconnect() {
                         Ok(new_client) => {
@@ -800,6 +804,7 @@ fn run_interactive(
                                         app.replace_sessions(sessions, &old_active);
                                         refresh_health(client, app);
                                         app.status = "已重新连接 daemon".into();
+                                        pending_dirty = true;
                                     } else if sessions.iter().any(|session| {
                                         session.id == old_active && session.interrupted
                                     }) {
@@ -836,6 +841,9 @@ fn run_interactive(
                                 Err(err) => app.status = format!("重连后刷新列表失败: {err}"),
                             }
                             subscribed = None;
+                            // 重连分支改的是 app.status 等状态，没有事件触发重绘，
+                            // 必须显式请求（否则界面上看不到「已重新连接」）。
+                            pending_dirty = true;
                         }
                         Err(_) => app.status = "daemon 恢复中（重试…）".into(),
                     }
