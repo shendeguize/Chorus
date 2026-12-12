@@ -3809,6 +3809,28 @@
 - 本版为覆盖补强（新增 `worktree-resume-ok`），无功能变更
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.5
 
+## V-2026-12-12-323 · VSCode 扩展从占位变成可用客户端
+
+- **背景**：`clients/vscode/src/extension.ts` 之前只有 15 行 —— 两个命令弹「将在 M5 接入」，
+  **从未编译过、从未连过 daemon**。README 里却列着「VSCode 薄扩展」。
+- 实现（仍是 ADR-0010 的薄壳定位，只做面板，状态全部来自 daemon）：
+  - `DaemonLink`：Unix socket / TCP+token 两种连接，NDJSON 协议
+  - **协议关键点**：daemon **不回显请求 id**，因此用 **FIFO 队列**匹配响应（不是 id 映射）
+  - 侧栏会话树：agent · 状态 · 需审批 · ✓成果数，点击查看输出
+  - 输出通道展示 `snapshot` tail；命令：刷新 / 批准 / 拒绝 / 切换 Host
+  - 配置项：`chorus.socket` / `host` / `port` / `token`
+  - 10s 定时刷新（避免高频 spawn agent 探测）
+- 编译：`tsc` **严格模式零错误**（补 `@types/node` + tsconfig `types`）
+- 验证（新增 `e2e-vscode-extension`，接入常规 CI）：
+  ```
+  vscode-compile-ok: tsc 严格模式通过
+  vscode-protocol-ok: list health / snapshot 在真实 daemon 上成立
+  ```
+  E2E 用与扩展**相同的 FIFO 逻辑**连真实 daemon，验证 `results_count >= 1`
+  与 `snapshot.tail` 含预期输出 —— 不是 mock。
+- 诚实说明：VSCode 宿主无法无头启动，所以「命令在编辑器里点击生效」这一段仍未自动化验证；
+  已自动化的部分是「代码能编译」+「它用的协议真的能跑通」。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

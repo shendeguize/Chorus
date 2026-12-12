@@ -31,7 +31,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**150 个测试**、**86 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**150 个测试**、**87 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
@@ -58,6 +58,17 @@ E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本
 - 会话的 `meta.json` 记录该路径，`resume` 会回到同一目录（改动上下文不丢）
 - 会话被 `prune` 清理时自动 `git worktree remove`，不会泄漏磁盘
 - 非 git 仓库会明确报错，不会静默降级
+
+### VSCode 扩展
+
+```bash
+cd clients/vscode && npm install && npm run compile
+# 在 VSCode 里以「扩展开发宿主」打开 clients/vscode 即可加载
+```
+
+侧栏「Chorus」视图列出会话（agent · 状态 · 需审批 · ✓成果数），点击查看输出；
+命令：刷新 / 批准 / 拒绝 / 切换 Host。连接配置在设置里：`chorus.socket`（默认
+`/tmp/chorus.sock`）或 `chorus.host` + `chorus.port` + `chorus.token`（远程）。
 
 ### 桌面壳（macOS）
 

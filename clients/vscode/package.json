@@ -2,23 +2,94 @@
   "name": "chorus-vscode",
   "displayName": "Chorus",
   "description": "Chorus 的 VSCode 薄扩展：会话面板、审批与 diff，全部状态来自 daemon",
-  "version": "0.0.0",
+  "version": "0.3.5",
   "private": true,
-  "engines": { "vscode": "^1.96.0" },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
-      { "command": "chorus.openPanel", "title": "Chorus: 打开会话面板" },
-      { "command": "chorus.switchHost", "title": "Chorus: 切换 Host" }
-    ]
+      {
+        "command": "chorus.openPanel",
+        "title": "Chorus: 打开会话面板"
+      },
+      {
+        "command": "chorus.refresh",
+        "title": "Chorus: 刷新会话"
+      },
+      {
+        "command": "chorus.openOutput",
+        "title": "Chorus: 查看会话输出"
+      },
+      {
+        "command": "chorus.approve",
+        "title": "Chorus: 批准待审批会话"
+      },
+      {
+        "command": "chorus.deny",
+        "title": "Chorus: 拒绝待审批会话"
+      },
+      {
+        "command": "chorus.switchHost",
+        "title": "Chorus: 切换 Host"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "chorus",
+          "title": "Chorus",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "views": {
+      "chorus": [
+        {
+          "id": "chorus.sessions",
+          "name": "会话"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Chorus",
+      "properties": {
+        "chorus.socket": {
+          "type": "string",
+          "default": "/tmp/chorus.sock",
+          "description": "本地 daemon 的 Unix socket 路径"
+        },
+        "chorus.host": {
+          "type": "string",
+          "default": "",
+          "description": "远程 daemon 主机（留空则用本地 socket）"
+        },
+        "chorus.port": {
+          "type": "number",
+          "default": 0,
+          "description": "远程 daemon 端口（配合 host 使用）"
+        },
+        "chorus.token": {
+          "type": "string",
+          "default": "",
+          "description": "TCP 连接的配对 token"
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.96.0",
     "typescript": "^5.7.0"
   }

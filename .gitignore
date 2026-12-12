@@ -16,3 +16,7 @@
 *.key
 secrets/
 .spike-out/
+
+# VSCode 扩展（clients/vscode）
+clients/vscode/node_modules/
+clients/vscode/dist/
