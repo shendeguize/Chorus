@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-12
+
+### Performance
+- **`list health` 87× 提速**：桌面每 200ms 轮询该命令，daemon 原本对每个会话读 8 KiB tail
+  并用终端仿真器重新解析成果 —— 40 会话时 43.6ms/次（约单核 20%）。
+  改为新增 `SessionManager::current_seq()`（纯内存事件序号）做缓存键：
+  **43.6ms → 0.5ms**。缓存失效正确性有 E2E 覆盖（追加成果后计数 1 → 2）。
+
+### Added
+- CLI `list --health`：列出会话并附带成果数（脚本化健康检查用）。
+
+### Fixed
+- `agents` 命令存在但 `--help` 未列出（文档缺失）。
+- `check-docs` 新增 **CLI 子命令完整性**门禁：`--help` 必须列出核心子命令，
+  防止大段误删（本轮开发中曾误删 591 行，靠 `git checkout` 恢复）。
+
 ## [0.3.3] - 2026-12-12
 
 ### Fixed
