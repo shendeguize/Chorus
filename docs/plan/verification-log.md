@@ -3485,6 +3485,14 @@
   ```
 - 附带收益：等待期间轮询间隔自动切到 40ms（自适应），回复更跟手。
 
+## V-2026-12-12-298 · v0.1.3 发布（可读性 + 等待指示）
+
+- tag `v0.1.3` → release workflow 6 job 全绿；产物实测 `version=0.1.3`、会话创建正常
+- 本版：FAINT 对比度达 WCAG AA（并加单测锁死）、「Agent 思考中」指示修复、
+  WASM 控制面刷新节流（V-290 根因）
+- 本地全量门禁（85 组 E2E，含恢复的 2 组 WASM）全绿
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.3
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
