@@ -849,12 +849,24 @@ impl SessionManager {
                         } else {
                             let summaries: Vec<String> =
                                 request.diffs.iter().map(|diff| diff.summary()).collect();
-                            format!(
-                                "{}\ntool={} id={}",
-                                summaries.join("；"),
-                                request.tool,
-                                request.rpc_id
-                            )
+                            // 附带改动预览（每处最多 12 行）：审批一个写操作时
+                            // 光看「改了 3 行」仍然不够，要看得到改的是什么。
+                            let previews: Vec<String> = request
+                                .diffs
+                                .iter()
+                                .map(|diff| diff.preview(12))
+                                .filter(|text| !text.is_empty())
+                                .collect();
+                            let mut detail = summaries.join("；");
+                            if !previews.is_empty() {
+                                detail.push('\n');
+                                detail.push_str(&previews.join("\n"));
+                            }
+                            detail.push_str(&format!(
+                                "\ntool={} id={}",
+                                request.tool, request.rpc_id
+                            ));
+                            detail
                         };
                         let record = emit(
                             &monitor_log,

@@ -236,6 +236,10 @@ pub struct App {
     pub needs_attention: bool,
     /// 当前 needs_attention 是否来自「CLI 前置提示」（信任/登录），而非审批事件。
     pub prompt_hint_active: bool,
+    /// 待审批工具改动的完整说明（多行，含 diff 预览）。
+    pub approval_detail: Option<String>,
+    /// 是否正在展示改动面板。
+    pub show_approval_detail: bool,
     /// 最后一次收到 PTY 输出的时间（用于「长时间无输出」提示）。
     pub last_output_at: Option<std::time::Instant>,
     /// 会话过滤串（空表示不过滤）。
@@ -301,6 +305,8 @@ impl App {
             filter_mode: false,
             needs_attention: false,
             prompt_hint_active: false,
+            approval_detail: None,
+            show_approval_detail: false,
             last_output_at: None,
             pending_approval: None,
             input: String::new(),
@@ -357,10 +363,18 @@ impl App {
                 reason,
                 detail,
             } => {
-                self.status = if detail.is_empty() {
-                    format!("需审批: {reason}（y 批准 / n 拒绝）")
+                // 多行 detail（含 diff）不能塞进单行状态栏：摘要进状态栏，
+                // 完整内容进 approval_detail，由输出面板展示。
+                let summary = detail.lines().next().unwrap_or("").trim().to_string();
+                self.status = if summary.is_empty() {
+                    format!("需审批: {reason}（y 批准 / n 拒绝 · d 查看改动）")
                 } else {
-                    format!("需审批: {reason} · {detail}（y 批准 / n 拒绝）")
+                    format!("需审批: {reason} · {summary}（y 批准 / n 拒绝 · d 查看改动）")
+                };
+                self.approval_detail = if detail.trim().is_empty() {
+                    None
+                } else {
+                    Some(detail.clone())
                 };
                 self.needs_attention = true;
                 self.pending_approval = Some(session.clone());
@@ -373,6 +387,7 @@ impl App {
                 };
                 self.needs_attention = false;
                 self.pending_approval = None;
+                self.approval_detail = None;
             }
             Event::SessionResized { rows, cols, .. } => {
                 self.emulator.resize(*rows, *cols);
@@ -520,6 +535,15 @@ impl App {
     }
 
     /// 进入输出区搜索输入模式。
+    /// 打开/关闭「待审批改动」面板（展示 diff 预览）。
+    pub fn toggle_approval_detail(&mut self) {
+        if self.approval_detail.is_some() {
+            self.show_approval_detail = !self.show_approval_detail;
+        } else {
+            self.status = "当前没有待审批的改动".into();
+        }
+    }
+
     pub fn begin_search(&mut self) {
         self.input_target = InputTarget::Search;
         self.input_mode = true;
@@ -1360,7 +1384,29 @@ impl App {
         state.select(Some(self.selected));
         frame.render_stateful_widget(list, body[0], &mut state);
 
-        let output_body = if let Some(hits) = &self.global_results {
+        let show_detail = self.show_approval_detail
+            || (self.approval_detail.is_some()
+                && std::env::var("CHORUS_TUI_OPEN_APPROVAL").is_ok());
+        let output_body = if show_detail && let Some(detail) = &self.approval_detail {
+            let mut lines: Vec<Line> = detail
+                .lines()
+                .map(|line| {
+                    let style = if line.starts_with('+') {
+                        Style::default().fg(Color::Green)
+                    } else if line.starts_with('-') {
+                        Style::default().fg(Color::Red)
+                    } else {
+                        Style::default()
+                    };
+                    Line::styled(line.to_string(), style)
+                })
+                .collect();
+            lines.push(Line::from(String::new()));
+            lines.push(Line::from("y 批准 · n 拒绝 · d 关闭"));
+            Paragraph::new(Text::from(lines))
+                .block(Block::default().borders(Borders::ALL).title("待审批改动"))
+                .wrap(Wrap { trim: false })
+        } else if let Some(hits) = &self.global_results {
             let mut lines = vec![Line::from(self.global_status.clone())];
             lines.push(Line::from(String::new()));
             for (agent, session, line_no, text) in hits.iter().take(200) {
@@ -2068,6 +2114,50 @@ mod tests {
         app.apply(&chunk(2, "Select login method: 1) browser"));
         assert!(app.needs_attention);
         assert!(app.status.contains("登录"), "status={}", app.status);
+    }
+
+    #[test]
+    fn approval_detail_is_split_from_status_line() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&EventRecord {
+            seq: 1,
+            ts_ms: 0,
+            event: chorus_proto::Event::ApprovalRequested {
+                session: "s1".into(),
+                reason: "claude-acp 请求执行工具: Write /tmp/a.txt".into(),
+                detail: "新增 /tmp/a.txt（0 → 2 行）\n+ one\n+ two\ntool=Write id=0".into(),
+            },
+        });
+        // 状态栏只放摘要，不能把整个 diff 挤进一行
+        assert!(
+            app.status.contains("新增 /tmp/a.txt"),
+            "status={}",
+            app.status
+        );
+        assert!(
+            !app.status.contains("+ one"),
+            "状态栏不应包含 diff 行: {}",
+            app.status
+        );
+        // 完整 detail 单独保存，供 d 键展开
+        let detail = app.approval_detail.clone().expect("应保存完整改动说明");
+        assert!(detail.contains("+ one") && detail.contains("+ two"));
+        // d 键切换面板
+        assert!(!app.show_approval_detail);
+        app.toggle_approval_detail();
+        assert!(app.show_approval_detail);
+        app.toggle_approval_detail();
+        assert!(!app.show_approval_detail);
+        // 审批结论后清空
+        app.apply(&EventRecord {
+            seq: 2,
+            ts_ms: 0,
+            event: chorus_proto::Event::ApprovalResolved {
+                session: "s1".into(),
+                approved: true,
+            },
+        });
+        assert!(app.approval_detail.is_none(), "审批后应清空改动说明");
     }
 
     #[test]

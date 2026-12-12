@@ -226,6 +226,20 @@ for line in sys.stdin:
 sys.exit(1)
 " || { echo "ACP 审批事件未包含 diff 摘要"; exit 1; }
   echo "acp-approval-diff-ok: 审批事件含 diff 摘要（新增/修改 + 行数）"
+  # TUI 改动面板：真实按键路径（i 之外的 d 键）打开面板并看到具体改动行
+  ( sleep 1.2; printf 'd'; sleep 2; printf 'q' ) | \
+    script -q /dev/null sh -c "stty rows 34 cols 130; exec ./target/debug/chorus-tui --socket $tmp/a.sock --session $p_sid" \
+    >"$tmp/panel.log" 2>&1 || true
+  python3 - "$tmp/panel.log" <<'PY'
+import pathlib, re, sys
+plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", pathlib.Path(sys.argv[1]).read_text(errors="replace"))
+if "待审批改动" not in plain and "y 批准" not in plain:
+    print("TUI 未展示改动面板"); print(plain[-400:]); sys.exit(1)
+if not re.search(r"\+\s+\S", plain):
+    print("改动面板未显示具体改动行"); print(plain[-400:]); sys.exit(1)
+print("acp-approval-panel-ok: TUI 改动面板展示具体 diff 行")
+PY
+
   # 批准 → 工具应真正执行
   python3 - "$tmp/a.sock" "$p_sid" <<'PY'
 import json, socket, sys

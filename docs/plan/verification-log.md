@@ -4279,6 +4279,30 @@
 - 本版：ACP 审批 detail 含 diff 摘要（新增/修改 + 行数），不再只显示路径
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.2
 
+## V-2026-12-13-351 · ACP 审批面板：看得到具体改动行
+
+- 上轮把 diff 摘要（「新增 X（0 → 2 行）」）放进了审批 detail，但 `AcpDiff::preview()`
+  **只在单测里被调用过** —— 用户仍然看不到改的是什么。
+- 实现：
+  - 审批 `detail` 追加每处改动的预览（最多 12 行，`+`/`-` 前缀）
+  - TUI：`approval_detail` 与状态栏摘要**分离**（多行不能挤进单行状态栏）；
+    新增 `d` 键打开「待审批改动」面板，`+` 绿 / `-` 红着色，底部提示
+    「y 批准 · n 拒绝 · d 关闭」
+  - 桌面：banner 只取 detail 首行摘要，完整内容存 `approval_detail` 供面板展开
+- 实测（真实 claude-agent-acp）：
+  ```
+  新增 /private/tmp/pv-ws/p.txt（0 → 2 行）
+  + alpha
+  + beta
+  ```
+  TUI 面板实拍同样显示这两行。
+- E2E：`acp-approval-panel-ok` —— **走真实按键路径**（按 d 打开面板），
+  不是靠环境变量绕过。
+- 单测 1 个（`approval_detail_is_split_from_status_line`）：断言状态栏不含 diff 行、
+  detail 单独保存、d 键可切换、审批后清空。测试 174 → 175。
+- 测试设计踩坑：第一版面板检查里顺手按了 `n`（拒绝），把后面的「批准后执行」用例
+  消耗掉了 —— 同一会话不能同时用于两条互斥断言。已改为只按 `d`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

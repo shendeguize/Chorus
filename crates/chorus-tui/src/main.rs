@@ -1189,6 +1189,10 @@ fn run_interactive(
                         }
                     }
                     // Ctrl+U：复制登录链接（长 URL 在状态栏放不下，必须能整段取走）
+                    // d：查看待审批改动的完整 diff（批准前必须能看到改什么）
+                    KeyCode::Char('d') if app.pending_approval.is_some() => {
+                        app.toggle_approval_detail();
+                    }
                     KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                         match app.login_url() {
                             Some(url) => match copy_to_clipboard(&url) {

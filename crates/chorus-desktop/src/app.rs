@@ -296,6 +296,8 @@ struct Snapshot {
     last_output_at: Option<std::time::Instant>,
     /// CLI 前置提示（信任/登录）。登录时含完整可复制链接。
     prompt_hint: Option<String>,
+    /// 待审批工具改动的完整说明（多行，含 diff 预览）。
+    approval_detail: Option<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -349,6 +351,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         results_truncated: false,
         last_output_at: None,
         prompt_hint: None,
+        approval_detail: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -587,6 +590,7 @@ fn spawn_worker(
             results_truncated: false,
             last_output_at: None,
             prompt_hint: None,
+            approval_detail: None,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -1010,14 +1014,26 @@ fn spawn_worker(
                                                         detail,
                                                         ..
                                                     } => {
-                                                        replay_approval =
-                                                            Some(Some(if detail.is_empty() {
+                                                        // 多行 detail 不能压进单行 banner：
+                                                        // 摘要取首行，完整内容留给审批面板。
+                                                        let summary = detail
+                                                            .lines()
+                                                            .next()
+                                                            .unwrap_or("")
+                                                            .trim()
+                                                            .to_string();
+                                                        last_snapshot.approval_detail =
+                                                            (!detail.trim().is_empty())
+                                                                .then(|| detail.clone());
+                                                        replay_approval = Some(Some(
+                                                            if summary.is_empty() {
                                                                 format!("{session}: {reason}")
                                                             } else {
                                                                 format!(
-                                                                    "{session}: {reason} · {detail}"
+                                                                    "{session}: {reason} · {summary}"
                                                                 )
-                                                            }));
+                                                            },
+                                                        ));
                                                     }
                                                     chorus_proto::Event::ApprovalResolved {
                                                         ..
@@ -1230,6 +1246,8 @@ struct Desktop {
     last_output_at: Option<std::time::Instant>,
     /// CLI 前置提示（信任/登录），由共享识别逻辑产出。
     prompt_hint: Option<String>,
+    /// 待审批工具改动的完整说明（含 diff），审批面板展开用。
+    approval_detail: Option<String>,
     /// 全局搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     search_scanned: usize,
@@ -1405,6 +1423,7 @@ impl Desktop {
             self.results_truncated = snapshot.results_truncated;
             self.last_output_at = snapshot.last_output_at;
             self.prompt_hint = snapshot.prompt_hint;
+            self.approval_detail = snapshot.approval_detail;
             self.search_hits = snapshot.search_hits;
             self.search_scanned = snapshot.search_scanned;
             self.search_query = snapshot.search_query;
@@ -3778,6 +3797,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 results_truncated: false,
                 last_output_at: None,
                 prompt_hint: None,
+                approval_detail: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -3893,6 +3913,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         results_truncated: false,
         last_output_at: None,
         prompt_hint: None,
+        approval_detail: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
