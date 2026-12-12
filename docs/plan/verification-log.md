@@ -4341,6 +4341,35 @@
 - 本版：修正 2 处失实文档 + 补 2 处缺失记录；新增 `check-claims.sh` 4 项机器检查
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.4
 
+## V-2026-12-13-355 · 桌面壳空闲空转重绘：CPU 4–5% → 0.4%（约 10 倍）
+
+- 目标里「实际性能」这条线，本轮首次对**桌面 GUI** 做定量测量
+  （此前测的是 daemon 侧的 list health）。
+- 方法：`pgrep -x chorus-desktop` 精确取进程（前几次误取到 `timeout` 包装进程，
+  RSS 只有 144KB，明显不对），再 `ps -o rss,%cpu` 多点采样。
+- **基线（优化前）**：
+  ```
+  空载（1 个空闲会话）:  CPU 3.8% / 5.4% / 5.1%，RSS ≈ 91 MB
+  12 个活跃会话:        CPU 7.8–12.2%，RSS ≈ 92 MB
+  ```
+  daemon 侧 CPU 为 **0.0%** —— 说明开销全在桌面壳。
+- **根因**：`render()` 里启动的轮询循环，空闲时每 **200ms 无条件 `cx.notify()`**，
+  等于每秒 5 次全窗口重绘，而绝大多数时候界面内容根本没变。
+  另外 `poll()` 每次都无条件替换 `health`/`active`/`approval`/`agents` 等字段
+  （注释里写了「只在变化时替换」，但实际只对 `sessions.len()` 做了判断）。
+- 修复：
+  - `poll()` 改为返回 `bool`（**界面内容是否真的变化**）；
+    `health` / `agents` 内部未实现 `PartialEq`，改用内容摘要（排序后哈希）比较
+  - 轮询间隔空闲 200ms → **500ms**（等待 agent 输出时仍是 40ms，不掉跟手）
+  - 只在「内容变化 / 静默秒数推进 / 正在等待 agent」时 `notify()`
+- **优化后**：
+  ```
+  空载:      CPU 0.4% / 1.0% / 0.4% / 0.4%，RSS ≈ 94–100 MB
+  持续输出:  CPU 0.4% / 0.5% / 1.4%
+  ```
+- 回归：桌面 26 项 E2E 断言全通过；新增 `idle-cpu-ok`（中位数 ≤3%，实测 0.4%）。
+  阈值 3% 的选取依据：优化后 0.4–1.0%，若回归到「每 200ms 无条件重绘」会回到 4–5%。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

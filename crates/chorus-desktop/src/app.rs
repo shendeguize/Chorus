@@ -29,6 +29,35 @@ const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 /// 对话区最多渲染的块数（更早的内容折叠，避免长会话全量布局造成卡顿）。
 const MAX_RENDERED_BLOCKS: usize = 200;
 
+/// `health` 的内容摘要：用于判断快照里健康信息是否真的变化
+/// （`HashMap` 未实现 `PartialEq`，且直接比较开销大）。
+fn health_signature(health: &std::collections::HashMap<String, SessionHealth>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut keys: Vec<&String> = health.keys().collect();
+    keys.sort();
+    for key in keys {
+        key.hash(&mut hasher);
+        if let Some(h) = health.get(key) {
+            h.results.hash(&mut hasher);
+            h.pending.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// `agents` 的内容摘要。
+fn agents_signature(agents: &[AgentInfo]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for agent in agents {
+        agent.id.hash(&mut hasher);
+        agent.installed.hash(&mut hasher);
+        agent.version.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// 计算可见块窗口：(起始下标, 跳过数量)。
 fn render_window(total: usize, max: usize) -> (usize, usize) {
     if total <= max {
@@ -1248,6 +1277,12 @@ struct Desktop {
     prompt_hint: Option<String>,
     /// 待审批工具改动的完整说明（含 diff），审批面板展开用。
     approval_detail: Option<String>,
+    /// `health` 的内容摘要（HashMap 无 PartialEq，用摘要判断是否变化）。
+    health_signature: u64,
+    /// `agents` 的内容摘要。
+    agents_signature: u64,
+    /// 上次重绘时展示的静默秒数（避免每秒都重绘）。
+    last_quiet_shown: u64,
     /// 全局搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     search_scanned: usize,
@@ -1394,7 +1429,12 @@ fn workspace_name(path: &str) -> String {
 }
 
 impl Desktop {
-    fn poll(&mut self) {
+    /// 从 worker 拉取最新快照。
+    ///
+    /// 返回 `true` 表示**界面内容真的变了**（调用方据此决定是否 `cx.notify()`）。
+    /// 空闲时每 200ms 无条件重绘会让桌面壳常驻 4–5% CPU —— 实测值，
+    /// 而这些重绘在状态没变时纯属浪费。
+    fn poll(&mut self) -> bool {
         // 调试：确认只有一条轮询循环（多循环会把计数推高数倍）
         static POLL_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         if std::env::var("CHORUS_DESKTOP_DEBUG").is_ok() {
@@ -1403,6 +1443,7 @@ impl Desktop {
                 eprintln!("desktop: poll_count={n}");
             }
         }
+        let mut changed = false;
         let fresh = self.shared.lock().ok().and_then(|slot| slot.clone());
         if let Some(snapshot) = fresh {
             // 只在内容真的变化时替换（避免每 200ms 全量 clone 会话/健康/agent 列表）
@@ -1414,19 +1455,43 @@ impl Desktop {
                     .any(|(a, b)| a.id != b.id || a.exit_code != b.exit_code)
             {
                 self.sessions = snapshot.sessions;
+                changed = true;
             }
-            self.health = snapshot.health;
-            self.active = snapshot.active;
-            self.approval = snapshot.approval;
-            self.daemon = snapshot.daemon;
-            self.agents = snapshot.agents;
-            self.results_truncated = snapshot.results_truncated;
+            // 逐项比较后再赋值：只在真的变化时标记 changed，避免空转重绘。
+            macro_rules! assign_changed {
+                ($field:ident, $value:expr) => {
+                    if self.$field != $value {
+                        self.$field = $value;
+                        changed = true;
+                    }
+                };
+            }
+            // health / agents 内部未实现 PartialEq：用「内容摘要」比较，
+            // 既能发现变化，也避免每 200ms 全量替换。
+            let health_sig = health_signature(&snapshot.health);
+            if self.health_signature != health_sig {
+                self.health_signature = health_sig;
+                self.health = snapshot.health;
+                changed = true;
+            }
+            let agents_sig = agents_signature(&snapshot.agents);
+            if self.agents_signature != agents_sig {
+                self.agents_signature = agents_sig;
+                self.agents = snapshot.agents;
+                changed = true;
+            }
+            assign_changed!(active, snapshot.active);
+            assign_changed!(approval, snapshot.approval);
+            assign_changed!(daemon, snapshot.daemon);
+            assign_changed!(results_truncated, snapshot.results_truncated);
+            assign_changed!(prompt_hint, snapshot.prompt_hint);
+            assign_changed!(approval_detail, snapshot.approval_detail);
+            assign_changed!(search_hits, snapshot.search_hits);
+            assign_changed!(search_scanned, snapshot.search_scanned);
+            assign_changed!(search_query, snapshot.search_query);
+            // last_output_at 只用于「静默 N 秒」文案，变化本身不需要立即重绘；
+            // 静默秒数由主循环按秒推着重绘（见下面的 quiet tick）。
             self.last_output_at = snapshot.last_output_at;
-            self.prompt_hint = snapshot.prompt_hint;
-            self.approval_detail = snapshot.approval_detail;
-            self.search_hits = snapshot.search_hits;
-            self.search_scanned = snapshot.search_scanned;
-            self.search_query = snapshot.search_query;
             if self.new_session_open && !self.agents.is_empty() {
                 self.new_session_agents =
                     self.agents.iter().map(|agent| agent.id.clone()).collect();
@@ -1485,8 +1550,10 @@ impl Desktop {
                 self.selected = 0;
             } else if self.selected >= self.sessions.len() {
                 self.selected = self.sessions.len() - 1;
+                changed = true;
             }
         }
+        changed
     }
 
     fn refresh(&mut self) {
@@ -2131,16 +2198,31 @@ impl gpui::Render for Desktop {
                     let busy = this
                         .update(cx, |state, _cx| state.awaiting_since.is_some())
                         .unwrap_or(false);
+                    // 等待 agent 输出时 40ms（跟手）；空闲时 500ms。
+                    // 原先空闲 200ms 且**无条件重绘**，实测桌面壳常驻 4–5% CPU。
                     let interval = if busy {
                         Duration::from_millis(40)
                     } else {
-                        Duration::from_millis(200)
+                        Duration::from_millis(500)
                     };
                     cx.background_executor().timer(interval).await;
                     let alive = this
                         .update(cx, |state, cx| {
-                            state.poll();
-                            cx.notify();
+                            let changed = state.poll();
+                            // 静默秒数需要按秒推着走；其余情况只有内容变了才重绘。
+                            let quiet_tick = state.last_output_at.is_some_and(|at| {
+                                let secs = at.elapsed().as_secs();
+                                secs >= 20 && secs != state.last_quiet_shown
+                            });
+                            if quiet_tick {
+                                state.last_quiet_shown = state
+                                    .last_output_at
+                                    .map(|at| at.elapsed().as_secs())
+                                    .unwrap_or(0);
+                            }
+                            if changed || quiet_tick || state.awaiting_since.is_some() {
+                                cx.notify();
+                            }
                         })
                         .is_ok();
                     if !alive {
@@ -3914,6 +3996,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         last_output_at: None,
         prompt_hint: None,
         approval_detail: None,
+        health_signature: 0,
+        agents_signature: 0,
+        last_quiet_shown: 0,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),

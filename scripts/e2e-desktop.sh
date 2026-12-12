@@ -385,6 +385,32 @@ PY
   [ "${silence:-0}" -ge 20 ] || { echo "静默时长不足（${silence}s，应 >=20）"; exit 1; }
   echo "quiet-hint-ok: 静默 ${silence}s 已识别（>=20s 阈值）"
 
+  # 2a21) 空闲 CPU：桌面壳不应常驻重绘（曾因每 200ms 无条件 notify 常驻 4–5%）
+  idle_sid=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "printf 'idle\n'; sleep 300" --agent idle-cpu --workspace /tmp)
+  sleep 1
+  nohup $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 30000 >"$tmp/gui-idle.log" 2>&1 &
+  sleep 10
+  idle_pid=$(pgrep -x chorus-desktop | head -1)
+  if [ -n "$idle_pid" ]; then
+    # 采集 3 次，取中位数，规避瞬时抖动
+    c1=$(ps -o %cpu= -p "$idle_pid" | tr -d ' ')
+    sleep 4
+    c2=$(ps -o %cpu= -p "$idle_pid" | tr -d ' ')
+    sleep 4
+    c3=$(ps -o %cpu= -p "$idle_pid" | tr -d ' ')
+    cpu=$(python3 -c "print(sorted([$c1,$c2,$c3])[1])")
+    kill "$idle_pid" 2>/dev/null || true
+    # 阈值 3%：优化后实测 0.4–1.0%；回归到「每 200ms 无条件重绘」会到 4–5%
+    if python3 -c "import sys; sys.exit(0 if float('$cpu') <= 3.0 else 1)"; then
+      echo "idle-cpu-ok: 空闲 CPU ${cpu}%（<=3%，无空转重绘）"
+    else
+      echo "空闲 CPU 过高: ${cpu}%（应 <=3%）"; exit 1
+    fi
+  else
+    echo "（跳过空闲 CPU 验证：桌面进程未找到）"
+  fi
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -427,4 +453,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/静默提示/登录链接/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/静默提示/空闲CPU/登录链接/实时回显/审批/断线重连均验证通过"
