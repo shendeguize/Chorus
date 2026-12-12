@@ -349,6 +349,27 @@ PY
   [ "${scroll_n:-0}" -ge 6 ] || { echo "会话数不足（$scroll_line）"; exit 1; }
   echo "sidebar-scroll-ok: 多会话侧栏可滚动并跟随切换"
 
+  # 2a18) 日志压缩提示：大输出触发压缩后，桌面应知道「早期成果可能缺失」
+  tr_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+    --arg "yes compaction-padding-line | head -c 5000000; printf '\$ cargo test\ntest result: ok. 150 passed\n'; sleep 30" \
+    --agent truncation --workspace /tmp)
+  for _ in $(seq 1 60); do
+    truncated=$($CLI --socket "$tmp/d.sock" snapshot "$tr_session" 2>/dev/null \
+      | python3 -c "import json,sys; print(json.load(sys.stdin).get('truncated'))" 2>/dev/null || echo False)
+    [ "$truncated" = "True" ] && break
+    sleep 1
+  done
+  [ "$truncated" = "True" ] || { echo "大输出未触发日志压缩"; exit 1; }
+  set +e
+  CHORUS_TRUNC_SESSION="$tr_session" timeout 40 $DESKTOP --socket "$tmp/d.sock" --truncation-demo --auto-quit-ms 14000 \
+    >"$tmp/gui-trunc.log" 2>&1
+  tr_status=$?
+  set -e
+  [ "$tr_status" -eq 0 ] || { echo "压缩提示场景退出码异常: $tr_status"; tail -6 "$tmp/gui-trunc.log"; exit 1; }
+  grep -q "truncation-demo results_truncated=true" "$tmp/gui-trunc.log" \
+    || { echo "桌面未识别日志压缩"; tail -4 "$tmp/gui-trunc.log"; exit 1; }
+  echo "truncation-hint-ok: 日志压缩后桌面提示早期成果可能缺失"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -391,4 +412,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/实时回显/审批/断线重连均验证通过"

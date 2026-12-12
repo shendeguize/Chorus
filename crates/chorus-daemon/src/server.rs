@@ -1449,6 +1449,10 @@ pub(crate) fn execute(
                         "results": results,
                         "command_count": command_count,
                         "markdown": markdown,
+                        // 结果基于 tail 解析：日志被压缩或输出超过窗口时，早期成果可能缺失
+                        "tail_bytes": tail_bytes,
+                        "log_truncated": snap.truncated,
+                        "last_seq": snap.last_seq,
                     });
                     if want_html {
                         reply["html"] = json!(chorus_core::report::results_html(

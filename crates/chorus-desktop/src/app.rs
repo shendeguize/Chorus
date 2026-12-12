@@ -100,6 +100,7 @@ struct Options {
     select_demo: bool,
     search_demo: bool,
     scroll_demo: bool,
+    truncation_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -130,6 +131,7 @@ fn parse_args() -> Options {
         select_demo: false,
         search_demo: false,
         scroll_demo: false,
+        truncation_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -163,6 +165,7 @@ fn parse_args() -> Options {
             "--select-demo" => options.select_demo = true,
             "--search-demo" => options.search_demo = true,
             "--scroll-demo" => options.scroll_demo = true,
+            "--truncation-demo" => options.truncation_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -278,6 +281,8 @@ struct Snapshot {
     notice: Option<String>,
     /// agent 适配器列表（daemon 探测结果）。
     agents: Vec<AgentInfo>,
+    /// 成果对应的日志是否已压缩（早期成果可能缺失）。
+    results_truncated: bool,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -328,6 +333,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         daemon,
         notice: None,
         agents: Vec::new(),
+        results_truncated: false,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -563,6 +569,7 @@ fn spawn_worker(
             daemon: None,
             notice: None,
             agents: Vec::new(),
+            results_truncated: false,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -933,7 +940,10 @@ fn spawn_worker(
                                     if let Ok(snapshot) =
                                         active_client.snapshot(id, options.tail_bytes)
                                     {
-                                        if snapshot["truncated"].as_bool() == Some(true) {
+                                        let log_truncated =
+                                            snapshot["truncated"].as_bool() == Some(true);
+                                        last_snapshot.results_truncated = log_truncated;
+                                        if log_truncated {
                                             let tail =
                                                 snapshot["tail"].as_str().unwrap_or_default();
                                             let _ = emulator.feed(tail.as_bytes());
@@ -1185,6 +1195,8 @@ struct Desktop {
     right_collapsed: bool,
     /// 成果过滤：0=全部 1=仅成功 2=仅失败（`f` 循环）。
     results_filter: u8,
+    /// 成果来源日志是否已压缩（UI 提示用）。
+    results_truncated: bool,
     /// 全局搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     search_scanned: usize,
@@ -1357,6 +1369,7 @@ impl Desktop {
             self.approval = snapshot.approval;
             self.daemon = snapshot.daemon;
             self.agents = snapshot.agents;
+            self.results_truncated = snapshot.results_truncated;
             self.search_hits = snapshot.search_hits;
             self.search_scanned = snapshot.search_scanned;
             self.search_query = snapshot.search_query;
@@ -2947,7 +2960,11 @@ impl gpui::Render for Desktop {
                                     .text_xs()
                                     .text_color(c(theme::FAINT))
                                     .child(if self.search_query.is_empty() {
-                                        format!("成果 · {}", results.len())
+                                        if self.results_truncated {
+                                            format!("成果 · {}（日志已压缩，早期可能缺失）", results.len())
+                                        } else {
+                                            format!("成果 · {}", results.len())
+                                        }
                                     } else {
                                         format!(
                                             "搜索「{}」· {} 处 / {} 会话",
@@ -3703,6 +3720,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 daemon: None,
                 notice: None,
                 agents: Vec::new(),
+                results_truncated: false,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -3735,6 +3753,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         select_demo: false,
         search_demo: false,
         scroll_demo: false,
+        truncation_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3760,6 +3779,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_select_demo = options.select_demo;
     let options_search_demo = options.search_demo;
     let options_scroll_demo = options.scroll_demo;
+    let options_truncation_demo = options.truncation_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3807,6 +3827,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         sidebar_collapsed: false,
         right_collapsed: true,
         results_filter: 0,
+        results_truncated: false,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -3869,6 +3890,47 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_truncation_demo {
+            let tr_view = desktop_entity.clone();
+            let tr_target = std::env::var("CHORUS_TRUNC_SESSION").ok();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1200))
+                    .await;
+                if let Some(id) = tr_target {
+                    tr_view
+                        .update(cx, |state, _cx| {
+                            if let Some(index) = state.sessions.iter().position(|row| row.id == id)
+                            {
+                                state.select_index(index);
+                            }
+                        })
+                        .ok();
+                    // 等订阅完成并拿到 truncated 标记
+                    for _ in 0..60 {
+                        let seen = tr_view
+                            .update(cx, |state, _cx| state.results_truncated)
+                            .unwrap_or(false);
+                        if seen {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(150))
+                            .await;
+                    }
+                }
+                tr_view
+                    .update(cx, |state, _cx| {
+                        eprintln!(
+                            "desktop: truncation-demo results_truncated={} blocks={}",
+                            state.results_truncated,
+                            state.blocks.len()
+                        );
+                    })
+                    .ok();
             })
             .detach();
         }

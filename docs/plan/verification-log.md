@@ -3736,6 +3736,26 @@
 - 本版：会话侧栏可滚动 + 切换跟随；`check-docs` 文件名合法性门禁
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.3.2
 
+## V-2026-12-12-317 · 大输出/长会话边界体检：成果可能缺失却无提示
+
+- 体检方法：造 5 MB 高吞吐会话（触发日志压缩）与 120 条成果的会话，观察各处行为。
+- 发现：
+  - 高吞吐会话 `truncated=True` / `last_seq=105270`，桌面此前**完全不知道**日志被压缩，
+    成果栏照常显示「成果 · 1」，用户会误以为早期没有成果
+  - daemon `results` 默认只取 64 KiB tail 解析（长会话早期成果确实会缺席），
+    返回体里也没有任何「可能不完整」的信号
+- 修复：
+  - daemon `results` 返回 `tail_bytes / log_truncated / last_seq`（完整性元数据）
+  - 桌面 worker 订阅时把 `snapshot.truncated` 记录进快照；成果栏标题在日志压缩时
+    显示「成果 · N（日志已压缩，早期可能缺失）」
+- 验证：
+  ```
+  desktop: truncation-demo results_truncated=true blocks=1
+  truncation-hint-ok: 日志压缩后桌面提示早期成果可能缺失
+  ```
+- 说明：这是**诚实性修复**——数据本来就可能不完整，之前 UI 却表现得像完整。
+  真正的「完整成果」需要事件级索引，属后续工作。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
