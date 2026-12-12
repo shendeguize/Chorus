@@ -9,8 +9,14 @@
 //! - [`ChorusHandle::approve`] / [`ChorusHandle::deny`]：审批结论
 //! - [`proto_major`]：协议主版本，供壳做握手校验
 //!
-//! 同步阻塞 API：uniffi 会在调用侧线程上执行，移动壳应放在后台线程/协程里调用
-//! （与 Swift/Kotlin 的 async 桥接由壳负责，内核不引入 runtime）。
+//! **同步阻塞 API**：uniffi 在调用侧线程上执行，网络 I/O 会阻塞该线程。
+//!
+//! 壳必须把调用放到后台线程/协程：
+//! - Swift：`Task.detached { ... }` 后回 `MainActor` 更新 UI
+//! - Kotlin：`withContext(Dispatchers.IO)`
+//!
+//! 这一点是**实测踩过的坑**：最初的 iOS 壳在 `MainActor` 上直接 `connect()`，
+//! 连接期间主线程被阻塞，界面白屏不绘制。
 
 uniffi::setup_scaffolding!();
 
