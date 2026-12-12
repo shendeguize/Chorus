@@ -3902,6 +3902,14 @@
 - 截图：`docs/assets/ios-shell.png`（模拟器实拍）。
 - 限制：仅模拟器验证；真机需签名证书；未实现推送/多 Host 管理/diff/断线重连。
 
+## V-2026-12-12-328 · v0.6.0 发布（iOS SwiftUI 薄壳）
+
+- tag `v0.6.0` → release workflow 6 job 全绿
+- 本版：`platforms/ios` 从占位 README 变为可构建可安装的 SwiftUI 壳；
+  `scripts/ios-shell.sh` 三模式（build/run/verify）；模拟器实测连上 daemon
+- 顺带修复白屏（主线程同步 uniffi 调用）、端口写死、verify 假阳性
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.6.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
