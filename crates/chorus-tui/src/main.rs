@@ -755,6 +755,9 @@ fn run_interactive(
     let mut subscribed = app.active.clone();
     let mut last_health = Instant::now();
     let mut was_disconnected = false;
+    // 跨轮「需要重绘」标记：按键在 draw 之后处理，必须留到下一轮消费，
+    // 否则那次输入带来的界面变化会丢失（实测：全局搜索面板不显示）。
+    let mut pending_dirty = true;
     let result = (|| -> std::io::Result<()> {
         loop {
             // 切换会话后重新订阅（j/k、n、c 都会改 active）
@@ -838,7 +841,12 @@ fn run_interactive(
                     }
                 }
             }
-            terminal.draw(|frame| app.render(frame))?;
+            // 只在确有变化时重绘：此前每轮（50ms）无条件 draw，空闲时
+            // 等于每秒 20 次全屏重绘（实测 TUI 空载 CPU 7%）。
+            //
+            // `dirty` 必须跨轮保留：按键在 draw 之后才被处理，若用局部变量，
+            // 该次输入带来的界面变化会丢到下一轮（下一轮若无事件则完全不重绘）。
+            let mut dirty = std::mem::take(&mut pending_dirty);
             while let Ok(record) = rx.try_recv() {
                 let replies = app.apply(&record);
                 if !replies.is_empty()
@@ -846,8 +854,24 @@ fn run_interactive(
                 {
                     let _ = client.input(&id, &String::from_utf8_lossy(&replies));
                 }
+                dirty = true;
+            }
+            // 静默秒数每秒推进一次（需要重绘），其余时间不重绘
+            let quiet_secs = app
+                .last_output_at
+                .map(|at| at.elapsed().as_secs())
+                .filter(|secs| *secs >= 20)
+                .unwrap_or(0);
+            if quiet_secs != app.last_quiet_shown {
+                app.last_quiet_shown = quiet_secs;
+                dirty = true;
+            }
+            if dirty {
+                terminal.draw(|frame| app.render(frame))?;
             }
             if event::poll(Duration::from_millis(50))? {
+                // 处理完按键后置位 pending_dirty，由下一轮消费
+                pending_dirty = true;
                 let term_event = event::read()?;
                 if let TermEvent::Resize(cols, rows) = term_event {
                     app.emulator.resize(rows, cols);

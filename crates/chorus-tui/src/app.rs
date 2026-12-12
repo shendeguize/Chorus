@@ -242,6 +242,8 @@ pub struct App {
     pub show_approval_detail: bool,
     /// 最后一次收到 PTY 输出的时间（用于「长时间无输出」提示）。
     pub last_output_at: Option<std::time::Instant>,
+    /// 上次重绘时展示的静默秒数（只在秒数推进时重绘，避免空转）。
+    pub last_quiet_shown: u64,
     /// 会话过滤串（空表示不过滤）。
     pub session_filter: String,
     /// 输出区搜索串（空表示不搜索）。
@@ -308,6 +310,7 @@ impl App {
             approval_detail: None,
             show_approval_detail: false,
             last_output_at: None,
+            last_quiet_shown: 0,
             pending_approval: None,
             input: String::new(),
             input_target: InputTarget::Session,

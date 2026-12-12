@@ -174,4 +174,30 @@ if "静默" not in plain:
 print("tui-quiet-hint-ok: 长时间无输出时显示静默秒数")
 PY
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示均验证通过"
+# 11) 空闲 CPU：TUI 不应常驻重绘（曾因每 50ms 无条件 draw 空载 7%）
+i_sid=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'idle\n'; sleep 300" --agent tui-idle --workspace /tmp)
+sleep 1
+nohup script -q /dev/null sh -c \
+  "stty rows 34 cols 120; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock --session $i_sid" \
+  >/dev/null 2>&1 &
+sleep 8
+tui_pid=$(pgrep -x chorus-tui | head -1)
+if [ -n "$tui_pid" ]; then
+  c1=$(ps -o %cpu= -p "$tui_pid" | tr -d ' ')
+  sleep 4
+  c2=$(ps -o %cpu= -p "$tui_pid" | tr -d ' ')
+  sleep 4
+  c3=$(ps -o %cpu= -p "$tui_pid" | tr -d ' ')
+  tui_cpu=$(python3 -c "print(sorted([$c1,$c2,$c3])[1])")
+  kill "$tui_pid" 2>/dev/null || true
+  if python3 -c "import sys; sys.exit(0 if float('$tui_cpu') <= 3.0 else 1)"; then
+    echo "tui-idle-cpu-ok: 空闲 CPU ${tui_cpu}%（<=3%，无空转重绘）"
+  else
+    echo "TUI 空闲 CPU 过高: ${tui_cpu}%（应 <=3%）"; exit 1
+  fi
+else
+  echo "（跳过 TUI 空闲 CPU 验证：进程未找到）"
+fi
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示 / 空闲 CPU 均验证通过"
