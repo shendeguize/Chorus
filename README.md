@@ -31,7 +31,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**150 个测试**、**87 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**152 个测试**、**88 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
@@ -58,6 +58,20 @@ E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本
 - 会话的 `meta.json` 记录该路径，`resume` 会回到同一目录（改动上下文不丢）
 - 会话被 `prune` 清理时自动 `git worktree remove`，不会泄漏磁盘
 - 非 git 仓库会明确报错，不会静默降级
+
+### 移动端内核（iOS / Android）
+
+`crates/chorus-mobile-core` 通过 uniffi 导出最小 API（连接 / 会话列表 / 输出 / 审批），
+Swift 与 Kotlin 绑定均可生成；Swift 侧已实测可连 daemon 取数据。
+
+```bash
+cargo build -p chorus-mobile-core
+cargo run -p chorus-mobile-core --bin chorus-uniffi-bindgen -- \
+  generate --library target/debug/libchorus_mobile_core.dylib --language swift --out-dir out/swift
+```
+
+**注意**：`platforms/ios` 与 `platforms/android` 的 UI 壳仍是占位目录（M4 计划），
+当前交付的是内核 API 与已验证的绑定链路，尚不是可安装的 App。
 
 ### VSCode 扩展
 

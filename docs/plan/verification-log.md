@@ -3838,6 +3838,31 @@
   `tsc` 严格模式零错误，新增 `e2e-vscode-extension` 用相同协议连真实 daemon 验证
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.4.0
 
+## V-2026-12-12-325 · 移动端内核从 6 行骨架变成可用 API（Swift 真实调用验证）
+
+- **背景**：`chorus-mobile-core/src/lib.rs` 之前只有 6 行（一个 `CRATE_VERSION` 常量），
+  `platforms/ios` 与 `platforms/android` 只有占位 README。README 却把「手机」列为四端之一。
+- 实现（保持 ADR-0002「移动端只做薄壳、无业务逻辑」）：
+  - `ChorusTarget`（Socket / Tcp+token）→ `connect()` 返回可复用 `ChorusHandle`
+  - `ChorusHandle::sessions()` → `SessionSummary{id,agent,workspace,state,results_count,approval_pending}`
+  - `ChorusHandle::session_output(session, tailBytes)`
+  - `ChorusHandle::approve/deny`（走 `emit_approval_resolved`）
+  - `ChorusError`（uniffi Error），`proto_major()` 握手校验
+- 绑定生成：`chorus-uniffi-bindgen generate --library libchorus_mobile_core.dylib`
+  ```
+  Swift:  1157 行，swiftc -parse 通过
+  Kotlin: 1878 行（本机无 JDK，仅验证生成，与 S5 spike 结论一致）
+  ```
+- **真实调用验证**（不只是生成）：写了一个 Swift 可执行文件，用生成的绑定
+  连真实 daemon → 列会话 → 读输出：
+  ```
+  swift-session-ok: swift-test state=running results=1
+  swift-output-ok: 42 chars（含 "test result: ok"）
+  ```
+- 新增 `e2e-mobile-bindings`（macOS+swiftc 时运行），接入常规 CI。
+- 限制（诚实）：`platforms/ios` / `platforms/android` 的 **真正 UI 壳仍未实现**；
+  本版交付的是「移动端能用的内核 API + 已验证的绑定链路」，不是可安装的 App。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

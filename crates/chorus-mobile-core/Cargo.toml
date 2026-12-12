@@ -7,4 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+
 [dependencies]
+uniffi = { version = "0.33", features = ["cli"] }
+chorus-proto = { path = "../chorus-proto" }
+chorus-client = { path = "../chorus-client" }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[bin]]
+name = "chorus-uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"

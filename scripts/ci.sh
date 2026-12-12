@@ -210,6 +210,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-cross-shell-health.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
+  echo "==> e2e: mobile bindings"
+  ./scripts/e2e-mobile-bindings.sh || echo "（跳过：非 macOS 或无 swiftc）"
   echo "==> e2e: vscode extension"
   ./scripts/e2e-vscode-extension.sh || echo "（跳过：node 或依赖不可用）"
   echo "==> e2e: git worktree isolation"
