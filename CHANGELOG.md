@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+- **ACP 对话上下文可跨进程恢复**：此前 ACP 会话 resume 只是重新 `session/new`，
+  连接可用但**模型忘了之前说过什么**，而用户完全看不出来。
+  - `AcpSession::spawn_resuming`：有上次 id 时先 `session/load`，失败再 `session/new`
+  - `SessionMeta` 增 `acp_session` 字段；**创建时即记录**（只写 resume 路径不够 ——
+    那样第一次 resume 拿不到可 load 的 id，这个疏漏被新增的审计测试当场抓到）
+  - `resume` 把 `meta.acp_session` 传给 `spawn_resuming` 并写回新 id
+- 实测依据（`claude-agent-acp` 0.100.3，`loadSession = True`）：
+  进程 1 说暗号 `BANANA42` 后退出，进程 2 `session/load` 同一 id 再问，模型准确复述。
+- E2E：`acp-context-restore-ok` —— 重启两次后仍记得暗号（`ZEBRA55`）。
+
+### Changed
+- 协议审计测试扩到 4 例：新增 `acp_session_id_recorded_at_creation`，
+  `resume_preserves_acp_backend` 追加「`acp_session` 必须非空」断言。
+- 测试数 169 → 170。
+
 ## [0.7.4] - 2026-12-13
 
 ### Added
