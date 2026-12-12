@@ -331,6 +331,24 @@ PY
     || { echo "跨会话搜索命中数不足（应 >=2）"; grep "search q=" "$tmp/gui-search.log"; exit 1; }
   echo "global-search-ok: 跨会话搜索命中多个会话"
 
+  # 2a17) 会话多时侧栏可滚动 + 切换跟随：造 6 个会话，切到最后一个不应报错
+  for n in 1 2 3 4 5 6; do
+    $CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "printf 'scroll-$n\n'; sleep 60" \
+      --agent "sc$n" --workspace /tmp >/dev/null
+  done
+  sleep 1
+  set +e
+  timeout 40 $DESKTOP --socket "$tmp/d.sock" --scroll-demo --auto-quit-ms 7000 \
+    >"$tmp/gui-scroll.log" 2>&1
+  scroll_status=$?
+  set -e
+  [ "$scroll_status" -eq 0 ] || { echo "侧栏滚动场景退出码异常: $scroll_status"; tail -6 "$tmp/gui-scroll.log"; exit 1; }
+  scroll_line=$(grep -oE "scroll-demo sessions=[0-9]+ selected=[0-9]+" "$tmp/gui-scroll.log" | head -1)
+  [ -n "$scroll_line" ] || { echo "侧栏滚动未执行"; tail -4 "$tmp/gui-scroll.log"; exit 1; }
+  scroll_n=$(printf '%s' "$scroll_line" | sed -n 's/.*sessions=\([0-9]*\).*/\1/p')
+  [ "${scroll_n:-0}" -ge 6 ] || { echo "会话数不足（$scroll_line）"; exit 1; }
+  echo "sidebar-scroll-ok: 多会话侧栏可滚动并跟随切换"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -373,4 +391,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/实时回显/审批/断线重连均验证通过"

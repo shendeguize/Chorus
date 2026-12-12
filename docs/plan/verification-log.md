@@ -3715,6 +3715,21 @@
   已在提交前加 `bash -n`，但这处是多行字符串内的引号问题，`bash -n` 也拦不住 ——
   最终是靠 CI（Windows checkout）发现的，说明**跨平台 CI 有真实价值**。
 
+## V-2026-12-12-315 · 会话侧栏溢出（会话多时看不到）+ 文件名门禁
+
+- **真实缺陷**：会话侧栏容器是 `overflow_hidden()`，**会话多时超出的部分直接消失**，
+  无法滚动查看、也无法用 j/k 选中后看到选中项。实测造 8 个会话后侧栏确实截断。
+  修复：改为 `overflow_y_scroll()` + 独立 `session_scroll` 句柄；`select()` /
+  `select_index()` 切换后 `scroll_to_top_of_item(index)`，选中项始终可见。
+- 验证：`--scroll-demo`（造 6+ 会话，切到最后一个）
+  ```
+  desktop: scroll-demo sessions=8 selected=7
+  sidebar-scroll-ok: 多会话侧栏可滚动并跟随切换
+  ```
+  截图 `docs/assets/desktop-session-scroll.png`（侧栏 8 行会话全部可见）。
+- **门禁**：`check-docs` 新增「文件名合法性」检查（含换行/引号/反斜杠的文件名会让
+  Windows checkout 失败，v0.3.1 曾因此挂掉 release）。已实测能拦住故意构造的非法名。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -99,6 +99,7 @@ struct Options {
     results_filter_demo: bool,
     select_demo: bool,
     search_demo: bool,
+    scroll_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -128,6 +129,7 @@ fn parse_args() -> Options {
         results_filter_demo: false,
         select_demo: false,
         search_demo: false,
+        scroll_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -160,6 +162,7 @@ fn parse_args() -> Options {
             "--results-filter-demo" => options.results_filter_demo = true,
             "--select-demo" => options.select_demo = true,
             "--search-demo" => options.search_demo = true,
+            "--scroll-demo" => options.scroll_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -1131,6 +1134,8 @@ struct Desktop {
     selected: usize,
     blocks: Vec<Block>,
     scroll: gpui::ScrollHandle,
+    /// 会话侧栏滚动句柄（会话多时需可滚动，并在切换时滚到可见）。
+    session_scroll: gpui::ScrollHandle,
     /// 根节点键盘焦点（GPUI 需要焦点节点才能分发按键到 on_key_down）。
     focus_handle: Option<gpui::FocusHandle>,
     expanded: std::collections::HashSet<usize>,
@@ -1550,6 +1555,7 @@ impl Desktop {
             self.status = format!("已切换到 {}", short_id(&id));
             // 通知 worker 改订阅目标（此前只改本地 selected，后台仍订阅旧会话）
             let _ = self.requests.send(Request::Select { session: id });
+            self.session_scroll.scroll_to_top_of_item(self.selected);
         }
     }
 
@@ -1562,6 +1568,7 @@ impl Desktop {
                 let id = row.id.clone();
                 self.status = format!("已切换到 {}", short_id(&id));
                 let _ = self.requests.send(Request::Select { session: id });
+                self.session_scroll.scroll_to_top_of_item(index);
             }
         }
     }
@@ -2612,7 +2619,15 @@ impl gpui::Render for Desktop {
                                             .child("◀"),
                                     ),
                             )
-                            .child(div().flex_1().overflow_hidden().px_2().children(sessions)),
+                            .child(
+                                div()
+                                    .id("session-list")
+                                    .flex_1()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.session_scroll)
+                                    .px_2()
+                                    .children(sessions),
+                            ),
                     )
                     // 对话主区
                     .child(
@@ -3719,6 +3734,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         results_filter_demo: false,
         select_demo: false,
         search_demo: false,
+        scroll_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3743,6 +3759,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_token = options.token.clone();
     let options_select_demo = options.select_demo;
     let options_search_demo = options.search_demo;
+    let options_scroll_demo = options.scroll_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -3754,6 +3771,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         selected: 0,
         blocks: Vec::new(),
         scroll: gpui::ScrollHandle::new(),
+        session_scroll: gpui::ScrollHandle::new(),
         focus_handle: None,
         expanded: std::collections::HashSet::new(),
         output_raw: String::new(),
@@ -3851,6 +3869,37 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_scroll_demo {
+            let sc_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                for _ in 0..80 {
+                    let ready = sc_view
+                        .update(cx, |state, _cx| state.sessions.len() >= 3)
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+                sc_view
+                    .update(cx, |state, cx| {
+                        let n = state.sessions.len();
+                        // 从第一个切到最后一个（模拟会话多时用 j/k 走到底）
+                        for index in [0, 1, n.saturating_sub(1)] {
+                            state.select_index(index);
+                        }
+                        eprintln!(
+                            "desktop: scroll-demo sessions={} selected={} status={}",
+                            n, state.selected, state.status
+                        );
+                        cx.notify();
+                    })
+                    .ok();
             })
             .detach();
         }
