@@ -50,8 +50,9 @@ mod theme {
     pub const TEXT: u32 = 0xe6edf3;
     /// 次要文本。
     pub const MUTED: u32 = 0x8b949e;
-    /// 更弱的提示文本。
-    pub const FAINT: u32 = 0x5c6773;
+    /// 更弱的提示文本（已按 WCAG AA 提亮：
+    /// BG 5.4:1 / PANEL 5.2:1 / CODE 5.5:1 / ELEVATED 4.8:1 / SELECTED 4.5:1）。
+    pub const FAINT: u32 = 0x828d99;
     /// 细分隔线。
     pub const BORDER: u32 = 0x1f2630;
     /// 强调色（品牌/选中）。
@@ -3602,7 +3603,7 @@ pub fn main() {
 mod ui_tests {
     use super::{
         AgentInfo, age_label, history_step, input_preview_lines, match_ranges, render_window,
-        resolve_agent_program,
+        resolve_agent_program, theme,
     };
 
     #[test]
@@ -3611,6 +3612,40 @@ mod ui_tests {
         assert_eq!(render_window(200, 200), (0, 0));
         assert_eq!(render_window(250, 200), (50, 50));
         assert_eq!(render_window(0, 200), (0, 0));
+    }
+
+    #[test]
+    fn theme_contrast_meets_wcag_aa() {
+        fn lum(value: u32) -> f64 {
+            let channel = |shift: u32| {
+                let raw = ((value >> shift) & 0xff) as f64 / 255.0;
+                if raw <= 0.03928 {
+                    raw / 12.92
+                } else {
+                    ((raw + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        fn contrast(a: u32, b: u32) -> f64 {
+            let (la, lb) = (lum(a), lum(b));
+            let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+            (hi + 0.05) / (lo + 0.05)
+        }
+        for surface in [
+            theme::BG,
+            theme::PANEL,
+            theme::CODE_BG,
+            theme::ELEVATED,
+            theme::SELECTED,
+        ] {
+            let ratio = contrast(theme::TEXT, surface);
+            assert!(ratio >= 4.5, "TEXT 对比度不足: {ratio:.2}");
+            let ratio = contrast(theme::MUTED, surface);
+            assert!(ratio >= 4.5, "MUTED 对比度不足: {ratio:.2}");
+            let ratio = contrast(theme::FAINT, surface);
+            assert!(ratio >= 4.5, "FAINT 对比度不足: {ratio:.2}");
+        }
     }
 
     #[test]

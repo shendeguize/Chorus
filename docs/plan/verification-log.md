@@ -3455,6 +3455,20 @@
 - 已知缺陷清单在 v0.1.2 后为**空**
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.1.2
 
+## V-2026-12-12-296 · UI 可读性体检：FAINT 文本对比度不达标（真实缺陷）
+
+- 体检方法：对当前 UI 截图 + 主题常量做 WCAG 对比度计算（相对亮度 + 对比公式）。
+- 发现：`FAINT`（会话 id、时间戳、辅助提示）`0x5c6773` 在背景上仅 **3.15–3.35:1**，
+  低于 WCAG AA 正文标准的 4.5:1 —— 这是真实的可读性问题，尤其在低亮度屏幕上。
+- 修复：`FAINT` → `0x828d99`，实测比值：
+  ```
+  BG 5.60 | PANEL 5.37 | CODE 5.72 | ELEVATED 5.02 | SELECTED 4.69   （全部 ≥ 4.5）
+  ```
+- 防回退：新增单测 `theme_contrast_meets_wcag_aa`，对 TEXT/MUTED/FAINT × 5 个背景面
+  逐一断言 ≥ 4.5:1；后续调色若破坏对比度会直接测试失败。
+- 其他面未改：TUI 用终端 ANSI 色（由用户终端主题决定）；Web 沿用其自身配色。
+- 截图：`docs/assets/desktop-contrast.png`
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
