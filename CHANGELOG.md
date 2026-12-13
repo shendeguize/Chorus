@@ -5,6 +5,35 @@
 
 ## [Unreleased]
 
+## [0.9.13] - 2026-12-13
+
+### Fixed
+- **Web 壳的审批 diff 被压成一行**。上一版修了桌面壳，本轮查 Web 发现同构缺陷：
+  Web 把整段 `detail` 拼进一行状态文本，`log()` 只写 `#status.textContent`，
+  换行天然丢失：
+  ```
+  需审批: … · 新增 …（0 → 2 行） + hello + world tool=Write id=0
+  ```
+  用户看不出哪行是新增、哪行是元信息。
+  - 新增 `#approval-detail` 容器 + `renderApprovalDetail(detail)` 逐行渲染
+    （`+` 绿 / `-` 红 / 其他灰），状态栏只保留**首行摘要**
+  - 审批结论后清空并隐藏
+
+### Verified
+- CDP 读取真实 DOM 确认：
+  ```
+  lines: ["新增 …（0 → 2 行）" 灰, "+ alpha" 绿, "+ beta" 绿, "tool=Write id=0" 灰]
+  status: 只含摘要
+  ```
+- E2E：`web-approval-detail-ok`（检查容器、渲染函数、`+` 着色三处）。
+  第一版用 HTTP 抓页面 —— 失败，因为 daemon 未指定 `--static-dir` 时不提供页面；
+  改为检查源文件本身。
+
+### Note
+- **同一缺陷的第三个端**：TUI（v0.8.3 已有）→ 桌面（v0.9.12 补）→ Web（本版补）。
+  三端 UI 技术栈完全不同（ratatui / GPUI / DOM），但「多行数据被压平」重复出现两次。
+  这类问题单测抓不到，只能逐端对比。
+
 ## [0.9.12] - 2026-12-13
 
 ### Fixed
