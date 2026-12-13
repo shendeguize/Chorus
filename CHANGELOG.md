@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.22] - 2026-12-13
+
+### Fixed
+- **`chorus-daemon --help` 报「未知参数」**。这是新用户必经的第一步（先起 daemon），
+  却连用法都看不到，只能去翻 README 猜参数。现在输出完整用法：
+  传输选项、常用选项、以及本地壳 / Web 壳两组完整示例。
+- **token 从哪来完全没说清**。文档写 `--token <token>`，新用户会以为有生成命令。
+  实际是**自己随便设一个字符串**，壳用同一个值连。两处改进：
+  - `--help` 明确写「自己设定任意字符串，不是自动生成的」，
+    并给出 `--token mytoken` → `?token=mytoken` 的对应示例
+  - Web 页面遇到 `unauthorized` 时给出可操作提示：
+    「token 由启动 daemon 时的 --token 指定（例如 --token mytoken），
+    浏览器地址里要用同一个值：?token=mytoken」
+    此前只有一句 `错误: unauthorized`
+
+### Verified
+- CDP 实测：错误 token 时状态区显示上述完整提示。
+- E2E：`daemon-help-ok`（退出码 0、含 `--token` 说明与 `mytoken` 示例）。
+
 ## [0.9.21] - 2026-12-13
 
 ### Fixed
