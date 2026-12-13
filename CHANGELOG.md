@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-14
+
+### Fixed
+- **「agent 需要登录」是误报**。这是在跑真实任务（让 claude 修一个失败的测试）时发现的：
+  状态栏显示「需要登录」，但屏幕上**没有任何登录提示**。
+  - 根因：`status_line()` 只要缓冲区里找到 URL 就无条件显示「需要登录」
+  - claude 的账单说明里带了一个普通文档链接
+    `https://code.claude.com/docs/en/auto-mode-classifier-billing`，
+    见到 URL 就喊登录 —— 误报
+  - 修复：新增 `prompt::looks_like_login_url`，只有链接含
+    `login` / `signin` / `authorize` / `oauth` / `/auth` / `sso` /
+    `device-code` / `challenge=` / `redirect_uri` 之一时才认定为登录链接
+- 修复后同一会话状态栏变为「已就绪（已静默 9m27s · agent 可能已卡住）」——
+  既准确，又给出了更有用的信息。
+
+### Verified
+- 单测 2 个：文档链接不误报（3 例）、真实登录链接能识别（4 例）。测试数 212 → 214。
+
+### Note
+- 真实任务本身**没有完成**：claude 卡在 `Bash(...) Waiting…`（它自身状态问题），
+  208 秒未产出。但过程中的这个误报是 Chorus 的真实缺陷，值得单独修。
+
 ## [0.9.24] - 2026-12-13
 
 ### Fixed
