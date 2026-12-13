@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.9.45] - 2026-12-14
+
+### Fixed
+- **`CHORUS_STORAGE_KEEP` 设了完全没用**（两处独立原因）：
+  1. CLI 的 `prune` 自己写死 `unwrap_or(100)`，根本不给 daemon 决定的机会
+  2. daemon 端的该变量只在**同时**设了 `CHORUS_STORAGE_MAX_BYTES` 或
+     `CHORUS_DISK_MIN_FREE_MB` 时才被读取
+  - 用户明确写了「保留 2 个」，实际一个都没清理。修复后：
+    ```
+    CHORUS_STORAGE_KEEP=2 → prune removed=6，8 → 2 ✓
+    不设该变量            → removed=0（3 个会话都在 20 以内，正确）✓
+    ```
+
+### Added
+- `e2e-daemon-flags.sh` 增加 `storage-keep-ok` 与 `audit-rotate-ok` 两条环境变量断言。
+
+### Verified（其余环境变量对照结果）
+| 变量 | 对照实验 | 结果 |
+| --- | --- | --- |
+| `CHORUS_AUDIT_MAX_BYTES` | 设 100 字节，写 5 条审计 | ✓ 生成 `audit.log.1` |
+| `CHORUS_SESSION_RETENTION` | 设 2，重启 | ✓ 只留 2 个会话 |
+| `CHORUS_EXPORT_DIR` | 查使用路径 | ✓ 仅桌面导出用，CLI 走 stdout（符合设计） |
+
 ## [0.9.44] - 2026-12-14
 
 ### Added
