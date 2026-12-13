@@ -161,6 +161,7 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `Cmd+Shift+U` | 复制状态栏里的登录链接（agent 登录 URL 常超宽折行） |
 | `A` | 打开/关闭运维面板（安全审计 + 存储占用与磁盘剩余） |
 | `P` | 打开/关闭审批策略（哪些工作区前缀可自动通过审批） |
+| `D` | 导出诊断包到临时目录（排障时一次性收集） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
 `d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。

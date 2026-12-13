@@ -179,6 +179,7 @@ fn reserved_letter(key: &str) -> bool {
             | "W"
             | "A"
             | "P"
+            | "D"
     )
 }
 
@@ -495,6 +496,8 @@ struct Snapshot {
     worktree_preview: Option<String>,
     /// 安全审计条目（每条形如「时间 · 来源 · 动作」）。
     audit_lines: Vec<String>,
+    /// 自检结果（每行「[status] name · detail」）。
+    doctor_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -556,6 +559,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         worktree_preview: None,
         audit_lines: Vec::new(),
         policy_rules: Vec::new(),
+        doctor_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -761,6 +765,10 @@ enum Request {
     Prune {
         keep: usize,
     },
+    /// 自检（doctor）：出问题时的第一入口，桌面此前完全没有。
+    Doctor,
+    /// 导出诊断包（聚合 doctor/info/storage/audit/sessions）。
+    Diagnostics,
     /// 存储统计（会话数/占用/磁盘剩余）。
     StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
@@ -830,6 +838,7 @@ fn spawn_worker(
             worktree_preview: None,
             audit_lines: Vec::new(),
             policy_rules: Vec::new(),
+            doctor_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1168,6 +1177,67 @@ fn spawn_worker(
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
+                Ok(Request::Doctor) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({"cmd": "doctor"})) {
+                            Ok(value) => {
+                                let checks =
+                                    value["checks"].as_array().cloned().unwrap_or_default();
+                                let mut lines: Vec<String> = Vec::new();
+                                let mut bad = 0usize;
+                                for check in &checks {
+                                    let status = check["status"].as_str().unwrap_or("?");
+                                    if status == "fail" || status == "warn" {
+                                        bad += 1;
+                                    }
+                                    lines.push(format!(
+                                        "[{}] {} · {}",
+                                        status,
+                                        check["name"].as_str().unwrap_or("-"),
+                                        check["detail"].as_str().unwrap_or("")
+                                    ));
+                                }
+                                if lines.is_empty() {
+                                    lines.push("（自检无输出）".to_string());
+                                }
+                                last_snapshot.doctor_lines = lines;
+                                last_snapshot.notice = Some(if bad == 0 {
+                                    "自检通过（无 fail/warn）".to_string()
+                                } else {
+                                    format!("自检发现 {bad} 项异常")
+                                });
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker doctor failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::Diagnostics) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({"cmd": "diagnostics"})) {
+                            Ok(value) => {
+                                let stamp = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_secs())
+                                    .unwrap_or(0);
+                                let path = std::env::temp_dir()
+                                    .join(format!("chorus-diagnostics-{stamp}.json"));
+                                match serde_json::to_string_pretty(&value) {
+                                    Ok(text) => match std::fs::write(&path, text) {
+                                        Ok(()) => {
+                                            last_snapshot.notice =
+                                                Some(format!("诊断包已导出: {}", path.display()));
+                                        }
+                                        Err(err) => eprintln!("diagnostics write failed: {err}"),
+                                    },
+                                    Err(err) => eprintln!("diagnostics encode failed: {err}"),
+                                }
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker diagnostics failed: {err}"),
+                        }
+                    }
+                }
                 Ok(Request::Prune { keep }) => {
                     if let Some(active_client) = client.as_mut() {
                         match active_client.call(serde_json::json!({
@@ -1703,6 +1773,8 @@ pub struct Desktop {
     show_audit: bool,
     /// 审批策略面板是否展开。
     show_policy: bool,
+    /// 自检结果（每行「[status] name · detail」）。
+    doctor_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -2826,6 +2898,16 @@ impl Desktop {
                     self.status = "已关闭审批策略".into();
                 }
             }
+            // D：导出诊断包（排障用；桌面此前只有 CLI 能出）
+            "D" if shortcut_ok => {
+                let _ = self.requests.send(Request::Diagnostics);
+                self.status = "正在收集诊断包…".into();
+            }
+            // D：导出诊断包（排障用；桌面此前只有 CLI 能出）
+            "D" if shortcut_ok => {
+                let _ = self.requests.send(Request::Diagnostics);
+                self.status = "正在收集诊断包…".into();
+            }
             // A：安全审计面板（策略/密钥/插件/凭据变更）——
             // TUI 与 Web 都有审计，桌面此前完全没有运维能力。
             "A" if shortcut_ok => {
@@ -2834,6 +2916,7 @@ impl Desktop {
                     let _ = self.requests.send(Request::Audit { limit: 50 });
                     // 顺带刷新存储统计：磁盘写满会让 daemon 静默失败，值得在运维面板里常驻
                     let _ = self.requests.send(Request::StorageStats);
+                    let _ = self.requests.send(Request::Doctor);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -3742,6 +3825,25 @@ impl gpui::Render for Desktop {
                             div()
                                 .text_xs()
                                 .text_color(c(theme::FAINT))
+                        .when(!self.doctor_lines.is_empty(), |this| {
+                            let lines = self.doctor_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(lines.into_iter().take(10).map(|line| {
+                                        let color = if line.starts_with("[fail]") {
+                                            theme::DANGER
+                                        } else if line.starts_with("[warn]") {
+                                            theme::WARN
+                                        } else {
+                                            theme::MUTED
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
                                 .child("a 刷新 · A 关闭"),
                         ),
                 )
@@ -4874,6 +4976,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 worktree_preview: None,
                 audit_lines: Vec::new(),
                 policy_rules: Vec::new(),
+                doctor_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -4951,6 +5054,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         show_audit: false,
         show_history: false,
         show_policy: false,
+        doctor_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),

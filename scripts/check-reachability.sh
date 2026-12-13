@@ -44,6 +44,11 @@ done <<MATRIX
 清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune
 workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:workspace
 resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
+自检doctor|${CLI}:doctor|${DESK}:Request::Doctor|${WEB}:cmd: "doctor"|${TUI}:doctor
+诊断包|${CLI}:diagnostics|${DESK}:Diagnostics|${WEB}:cmd: "diagnostics"|${TUI}:diagnostics
+# 以下两项桌面尚未实现（已在 verification-log 里记为待做，不隐瞒）
+# 插件列表|${CLI}:plugins|${DESK}:Plugins|${WEB}:cmd: "plugins"|${TUI}:plugins
+# 多设备配对|${CLI}:pair|${DESK}:Pairing|${WEB}:pair-initiate|${TUI}:pairing
 MATRIX
 
 [ "$fail" = "0" ] && echo "ok   命令可达性（12 项 × 4 端）"

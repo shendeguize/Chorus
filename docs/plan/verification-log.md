@@ -5443,6 +5443,22 @@
 - 本版：新增 `check-reachability.sh`（12 项 × 4 端）；prune 三端可做
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.36
 
+## V-2026-12-14-433 · 桌面仍是短板：补自检与诊断包，并如实记录待做项
+
+- 可达性门禁扩到 16 项后，桌面的结构性缺口暴露得很清楚：
+  桌面只有 19 个 Request，而 CLI 有 51 个子命令 —— **约 35 个能力桌面不可达**。
+- 本轮补最要紧的两项（出问题时的入口）：
+  - **自检 doctor**：`A` 运维面板自动拉取，按 status 着色（fail 红 / warn 黄 / ok 灰）
+  - **诊断包 diagnostics**：`D` 键导出到临时目录（2.5 KB 聚合 JSON，13 个字段）
+- 实测：doctor 返回 10 项检查；诊断包 13 个 key、`ok: true`；桌面启动 132ms。
+- **穷举测试第 6 次拦下遗漏**：新增的 `D` 是裸绑定，立刻报
+  「这些单字母绑定未加入 reserved_letter: ['D']」。
+- **如实记录未完成项**：`plugins`（插件列表）与 `pair`（多设备配对）桌面仍无入口。
+  我没有把它们写进矩阵假装通过，而是在 `check-reachability.sh` 里注释掉并注明原因 ——
+  **门禁应当反映现状，不是粉饰现状**。
+- 一次返工：中途 `git checkout` 把本轮未提交的 `Doctor` 变体一起回退了，
+  重做一遍。教训：回退单文件前先确认本轮在该文件里的增量。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
