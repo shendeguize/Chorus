@@ -5131,6 +5131,28 @@
 - 本版：`looks_like_login_url` 按链接特征判定，普通文档链接不再触发「需要登录」
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.25
 
+## V-2026-12-14-411 · 真实 agent 完整闭环：改代码 → 跑测试 → 测试真通过
+
+- 上一轮用 claude（PTY/REPL）跑真实任务失败，卡在 `Bash(...) Waiting…`。
+  本轮先试 codex，也失败：**它一启动就自动 `npm install -g @openai/codex` 自更新**，
+  按 enter 本意是「跳过更新」却触发了更新，卡了两分钟以上。codex 没有跳过更新检查的参数。
+- 换 **claude-acp**（ACP 协议，无交互菜单）后跑通：
+  1. 建一个 `add(a,b)` 写成 `a - b` 的仓库，`test_calc.py` 真失败
+  2. 发任务「修好让测试通过，然后跑测试」
+  3. ACP 请求审批 `Edit calc.py`，diff 已渲染：
+     ```
+     -     return a - b
+     +     return a + b
+     ```
+  4. 批准 → 文件真改；再请求审批 `python3 test_calc.py` → 批准 → 测试真通过
+  5. agent 自述：「Changed it to `a + b`. Result: `python3 test_calc.py` now passes — PASSED: 2 tests」
+  6. `git status` 确认 `M calc.py`；`export-results` 能导出
+- **重要认知修正**：前几轮「真实 agent 干不了活」的结论是错的 ——
+  真实原因是 **ACP 会请求审批，而我从未批准**，agent 一直卡在等待。
+  审批 diff 功能（v0.9.12–v0.9.13 做的）正是在这个环节发挥作用。
+- E2E：`real-agent-fix-ok`（起仓库 → 启动 claude-acp → 派活 → 逐条批准 →
+  断言文件改动且测试由失败转通过），并入 `e2e-real-agent-prompt.sh`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

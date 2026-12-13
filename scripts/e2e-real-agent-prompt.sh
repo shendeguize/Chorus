@@ -88,4 +88,50 @@ $CLI --socket "$tmp/d.sock" export-results --session "$sid" --to "$tmp/results.m
 [ -s "$tmp/results.md" ] || { echo "成果导出为空"; exit 1; }
 echo "real-prompt-results-ok: 成果导出非空"
 
+# 真实修复闭环：agent 改代码 → 跑测试 → 测试真通过
+# 关键：ACP 会请求审批（Edit / Bash），必须逐条批准，否则 agent 卡在等待
+repo="$tmp/repo"
+mkdir -p "$repo"
+/usr/bin/git -C "$repo" init -q
+/usr/bin/git -C "$repo" config user.email t@t
+/usr/bin/git -C "$repo" config user.name t
+cat > "$repo/calc.py" <<'PY'
+def add(a, b):
+    return a - b
+PY
+cat > "$repo/test_calc.py" <<'PY'
+import sys
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from calc import add
+if add(2, 3) != 5:
+    print(f"FAILED: add(2,3)={add(2,3)}")
+    raise SystemExit(1)
+print("PASSED")
+PY
+/usr/bin/git -C "$repo" add . && /usr/bin/git -C "$repo" commit -qm init
+
+./target/debug/chorus-daemon --socket "$tmp/acp.sock" --data-dir "$tmp/acp-data" >>"$tmp/acp.log" 2>&1 &
+acp_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/acp.log" 2>/dev/null && break; sleep 0.1; done
+acp_sid=$($CLI --socket "$tmp/acp.sock" create --program claude-agent-acp \
+  --agent claude-acp --workspace "$repo")
+sleep 8
+$CLI --socket "$tmp/acp.sock" send "$acp_sid" \
+  "Fix calc.py so that 'python3 test_calc.py' passes. Then run the test." >/dev/null
+$CLI --socket "$tmp/acp.sock" send "$acp_sid" $'\r' >/dev/null
+
+# 逐条批准（Edit / Bash），直到文件真的被改好
+fixed=0
+for _ in $(seq 1 30); do
+  sleep 4
+  $CLI --socket "$tmp/acp.sock" approve "$acp_sid" >/dev/null 2>&1 || true
+  if grep -q "a + b" "$repo/calc.py" 2>/dev/null; then fixed=1; fi
+  if [ "$fixed" = "1" ] && python3 "$repo/test_calc.py" >/dev/null 2>&1; then break; fi
+done
+kill "$acp_pid" 2>/dev/null || true
+[ "$fixed" = "1" ] || { echo "agent 未修改文件"; cat "$repo/calc.py"; exit 1; }
+python3 "$repo/test_calc.py" >/dev/null 2>&1 \
+  || { echo "改动后测试仍失败"; python3 "$repo/test_calc.py"; exit 1; }
+echo "real-agent-fix-ok: claude-acp 改代码 + 跑测试，测试由失败转为通过"
+
 echo "e2e-real-agent-prompt OK: 真实 claude 完整链路（信任→REPL→prompt→回复→导出）通过"
