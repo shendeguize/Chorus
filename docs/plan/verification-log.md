@@ -4515,6 +4515,12 @@
 - 设计取舍：**只跑用户指定的命令，不自动猜项目怎么测**。猜错的代价是误回滚，
   比不校验更糟。所以默认不校验，由调用方显式给出。
 
+## V-2026-12-13-366 · v0.9.2 发布（合并后校验）
+
+- tag `v0.9.2` → release workflow 6 job 全绿
+- 本版：`worktree-merge --verify` 合并后执行校验，失败自动回滚主仓库
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.2
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
