@@ -4806,6 +4806,12 @@
 - **注意**：本轮一度把测试数写成 211（多算了），`check-docs` 立刻报
   「文档=211 实际=210」—— 数字门禁也起作用了。
 
+## V-2026-12-13-386 · v0.9.12 发布（桌面审批 diff 面板）
+
+- tag `v0.9.12` → release workflow 6 job 全绿
+- 本版：补上桌面壳审批 diff 的同步与 `d` 键展开（此前只存不取、无渲染入口）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.12
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
