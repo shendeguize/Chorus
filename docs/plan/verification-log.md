@@ -5299,6 +5299,12 @@
 - **同一个坑第 3 次**：改完源码没 rebuild 就测，读到旧二进制（`chorus-daemon` 02:45 早于
   源码 02:58），一度以为修复无效。
 
+## V-2026-12-14-422 · v0.9.31 发布（重启后状态不失真）
+
+- tag `v0.9.31` → release workflow 全绿，5 个产物
+- 本版：已退出会话不再被误标 interrupted；`list --all` 可见磁盘历史会话
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.31
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
