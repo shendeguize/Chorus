@@ -5329,6 +5329,12 @@
 - 附：本轮 claude 又一次卡死（CPU 0%、0 个 TCP 连接、10 分钟无输出），
   Chorus 的静默判读是准确的 —— 问题在 claude 侧，不在 Chorus。
 
+## V-2026-12-14-424 · v0.9.32 发布（提示与屏幕一致）
+
+- tag `v0.9.32` → release workflow 全绿，5 个产物
+- 本版：信任提示按 UI 形态区分、会话退出后明确说明、中断键跟随屏幕（Esc/Ctrl+C）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.32
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
