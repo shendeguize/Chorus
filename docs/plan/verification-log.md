@@ -5533,6 +5533,12 @@
   明确写在脚本注释里：不用极端洪泛做基准，理由如上。
 - 覆盖矩阵同步（88 条）。
 
+## V-2026-12-14-440 · v0.9.40 发布（尖峰归因与真实负载门禁）
+
+- tag `v0.9.40` → release workflow 全绿，5 个产物
+- 本版：300ms 尖峰实测归因于 CPU 饱和（非代码路径）；新增真实强度性能回归
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.40
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
