@@ -4937,6 +4937,13 @@
 - E2E：`tui-share-ok` / `web-interrupt-ok`。
 - 矩阵现状：`ok 跨端能力对齐（9 项 × 3 端，其中 0 处为已声明缺口）`。
 
+## V-2026-12-13-396 · v0.9.17 发布（跨端能力全对齐）
+
+- tag `v0.9.17` → release workflow 6 job 全绿
+- 本版：TUI `S` 键分享链接、Web 中断按钮（Ctrl+C 语义 + 二次确认）
+- **跨端能力矩阵 9 项 × 3 端，0 处已声明缺口**
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.17
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
