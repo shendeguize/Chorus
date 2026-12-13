@@ -4640,6 +4640,12 @@
 - 实现细节：把编辑逻辑抽成纯函数而非直接写在方法里，才能在无 GUI 环境下测。
   桌面方法退化为「调纯函数 + 赋值」。
 
+## V-2026-12-13-374 · v0.9.6 发布（桌面输入框可用性）
+
+- tag `v0.9.6` → release workflow 6 job 全绿
+- 本版：补上桌面输入框的粘贴（Cmd+V 此前无反应）与光标编辑（左右键未绑定）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.6
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
