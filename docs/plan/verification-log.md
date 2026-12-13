@@ -4733,6 +4733,24 @@
   限制（候选窗不跟随光标、不支持鼠标点选）已明确写入 README 与 CHANGELOG
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.9
 
+## V-2026-12-13-381 · 输入法两个体验细节补齐：候选窗跟随光标 + 鼠标点选
+
+- 上轮把 IME 接通了，但留了两个「不完整」：
+  `bounds_for_range` 返回整行（候选窗不跟随光标）、`character_index_for_point`
+  返回 `None`（不支持鼠标点选）。本轮两个都补上。
+- **候选窗跟随光标**：
+  - `ImeInputElement::prepaint` 把排版结果（元素 bounds、行高、
+    **每个字节位置的 x 偏移**）写回 `Desktop.ime_geometry`
+  - `bounds_for_range` 用它把 UTF-16 区间换算成精确的屏幕矩形，
+    垂直范围取「当前行」而不是整个输入区
+  - 退化路径：首帧尚未 prepaint 时 `ime_geometry` 为 `None`，仍返回整行（不影响功能）
+- **鼠标点选定位**：
+  - `character_index_for_point` 用 x 偏移反查最近的字节位置，
+    再经 `floor_char_boundary` 退到字符起点（避免切出半个 UTF-8 字符）
+- 单测 4 个：`x_for_byte` 越界夹紧 / 空偏移表返回 0 /
+  `floor_char_boundary` 对多字节与 ASCII 的行为（含「落在字符中间退到起点」）。
+- 桌面实测启动正常（`window opened in 531ms`）。测试 198 → 202。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -88,7 +88,7 @@ impl Element for ImeInputElement {
         bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Self::PrepaintState {
         let text_style = window.text_style();
         let (display_text, color) = if self.text.is_empty() {
@@ -134,6 +134,19 @@ impl Element for ImeInputElement {
         let shaped = window
             .text_system()
             .shape_line(display_text.clone(), font_size, &runs, None);
+
+        // 把「每个字节位置的 x 偏移」写回宿主，供 IME 的 bounds_for_range 使用
+        let mut x_offsets = Vec::with_capacity(display_text.len() + 1);
+        for byte in 0..=display_text.len() {
+            x_offsets.push(f32::from(shaped.x_for_index(byte)));
+        }
+        self.view.update(cx, |desktop, _cx| {
+            desktop.ime_geometry = Some(crate::app::ImeGeometry {
+                bounds,
+                line_height: self.line_height,
+                x_offsets,
+            });
+        });
 
         let cursor_byte = self.cursor_byte.min(display_text.len());
         let cursor_x = shaped.x_for_index(cursor_byte);

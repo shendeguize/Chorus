@@ -72,6 +72,15 @@ fn cursor_line_col(text: &str, cursor: usize) -> Option<(usize, usize)> {
     (cursor >= text.chars().count()).then_some((row, col))
 }
 
+/// 把字节索引退到最近的字符边界（避免切出半个字符）。
+fn floor_char_boundary(text: &str, mut byte: usize) -> usize {
+    byte = byte.min(text.len());
+    while byte > 0 && !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    byte
+}
+
 /// 字符索引 → 字节索引（UTF-8 安全）。
 fn char_to_byte(text: &str, char_index: usize) -> usize {
     text.char_indices()
@@ -1284,6 +1293,30 @@ fn active_session_id(subscription: &Option<Subscription>) -> Option<&str> {
     subscription.as_ref().map(|sub| sub.session.as_str())
 }
 
+/// 输入框排版几何（字符位置 → 屏幕坐标）。
+pub struct ImeGeometry {
+    /// 元素在窗口中的范围。
+    pub bounds: gpui::Bounds<gpui::Pixels>,
+    /// 输入框的行高。
+    pub line_height: gpui::Pixels,
+    /// 每个**字节**位置对应的 x 偏移（相对于 bounds 左边界）。
+    ///
+    /// 用字节而非字符是因为 GPUI 的 `ShapedLine::x_for_index` 按字节索引；
+    /// 调用方负责先用 `char_to_byte` 换算。
+    pub x_offsets: Vec<f32>,
+}
+
+impl ImeGeometry {
+    /// 字节索引 → 屏幕 x 坐标（越界夹到末尾）。
+    pub fn x_for_byte(&self, byte: usize) -> f32 {
+        self.x_offsets
+            .get(byte)
+            .copied()
+            .or_else(|| self.x_offsets.last().copied())
+            .unwrap_or(0.0)
+    }
+}
+
 pub struct Desktop {
     shared: Arc<Mutex<Option<Snapshot>>>,
     requests: Sender<Request>,
@@ -1302,6 +1335,11 @@ pub struct Desktop {
     approval: Option<String>,
     daemon: Option<String>,
     input: String,
+    /// 输入框最近一次排版的几何信息（供 `bounds_for_range` 把字符位置换算成屏幕坐标）。
+    ///
+    /// 由 `ImeInputElement::prepaint` 在每次绘制时写回 —— 只有拿到真实的
+    /// `ShapedLine`，输入法候选窗才能跟着光标走，而不是贴在输入框边上。
+    pub ime_geometry: Option<ImeGeometry>,
     /// IME 组字区（字符区间）。非空表示输入法正在组合，尚未上屏。
     ///
     /// 组字期间必须**不响应** `enter`/`escape`/单字母快捷键 ——
@@ -4209,6 +4247,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         approval: initial.approval,
         daemon: initial.daemon,
         input: String::new(),
+        ime_geometry: None,
         input_marked: None,
         input_cursor: 0,
         history: Vec::new(),
@@ -5412,23 +5451,97 @@ impl gpui::EntityInputHandler for Desktop {
 
     fn bounds_for_range(
         &mut self,
-        _range_utf16: std::ops::Range<usize>,
+        range_utf16: std::ops::Range<usize>,
         bounds: gpui::Bounds<gpui::Pixels>,
         _window: &mut gpui::Window,
         _cx: &mut gpui::Context<Self>,
     ) -> Option<gpui::Bounds<gpui::Pixels>> {
-        // 精确的字符级坐标需要把 ShapedLine 布局传进来；
-        // 这里返回整行范围，候选窗会显示在输入框附近（可接受的最小实现）。
-        Some(bounds)
+        // 有排版几何就用它算出光标/区间的精确 x；没有则退回整行
+        // （例如首帧尚未 prepaint，此时退化为贴在输入框上，不影响功能）。
+        let Some(geometry) = &self.ime_geometry else {
+            return Some(bounds);
+        };
+        let char_range = crate::ime::utf16_range_to_char(&self.input, range_utf16);
+        let start_byte = char_to_byte(&self.input, char_range.start);
+        let end_byte = char_to_byte(&self.input, char_range.end);
+        let left = geometry.bounds.left() + gpui::px(geometry.x_for_byte(start_byte));
+        let right = geometry.bounds.left() + gpui::px(geometry.x_for_byte(end_byte));
+        // 垂直范围取「当前行」：候选窗贴在这一行下方，而不是整个输入区
+        let top = geometry.bounds.top();
+        Some(gpui::Bounds::from_corners(
+            gpui::point(left, top),
+            gpui::point(right.max(left + gpui::px(1.0)), top + geometry.line_height),
+        ))
     }
 
     fn character_index_for_point(
         &mut self,
-        _point: gpui::Point<gpui::Pixels>,
+        point: gpui::Point<gpui::Pixels>,
         _window: &mut gpui::Window,
         _cx: &mut gpui::Context<Self>,
     ) -> Option<usize> {
-        // 不支持鼠标点选定位（输入框暂不处理鼠标）
-        None
+        // 用排版几何反查：找 x 偏移最接近点击位置的字节，再换算成 UTF-16。
+        let geometry = self.ime_geometry.as_ref()?;
+        let local_x = f32::from(point.x - geometry.bounds.left()).max(0.0);
+        let mut best_byte = 0usize;
+        let mut best_delta = f32::MAX;
+        for (byte, offset) in geometry.x_offsets.iter().enumerate() {
+            let delta = (offset - local_x).abs();
+            if delta < best_delta {
+                best_delta = delta;
+                best_byte = byte;
+            }
+        }
+        // 字节索引可能落在多字节字符中间，退到该字符起点
+        let byte = floor_char_boundary(&self.input, best_byte);
+        let char_index = self.input[..byte].chars().count();
+        Some(crate::ime::char_to_utf16(&self.input, char_index))
+    }
+}
+
+#[cfg(test)]
+mod ime_geometry_tests {
+    use super::*;
+
+    fn geometry(offsets: Vec<f32>) -> ImeGeometry {
+        ImeGeometry {
+            bounds: gpui::Bounds::new(
+                gpui::point(gpui::px(100.), gpui::px(50.)),
+                gpui::size(gpui::px(400.), gpui::px(24.)),
+            ),
+            line_height: gpui::px(24.),
+            x_offsets: offsets,
+        }
+    }
+
+    #[test]
+    fn x_for_byte_clamps_to_last_offset() {
+        let g = geometry(vec![0.0, 7.0, 14.0]);
+        assert_eq!(g.x_for_byte(0), 0.0);
+        assert_eq!(g.x_for_byte(2), 14.0);
+        // 越界取最后一个（不是 panic）
+        assert_eq!(g.x_for_byte(99), 14.0);
+    }
+
+    #[test]
+    fn x_for_byte_on_empty_offsets_is_zero() {
+        let g = geometry(vec![]);
+        assert_eq!(g.x_for_byte(0), 0.0);
+    }
+
+    #[test]
+    fn floor_char_boundary_backs_off_multi_byte_char() {
+        let text = "中文"; // 「中」占 3 字节
+        assert_eq!(floor_char_boundary(text, 1), 0, "落在字符中间应退到起点");
+        assert_eq!(floor_char_boundary(text, 3), 3, "正好在边界则不动");
+        assert_eq!(floor_char_boundary(text, 99), text.len(), "越界夹到末尾");
+    }
+
+    #[test]
+    fn floor_char_boundary_handles_ascii() {
+        let text = "abc";
+        for i in 0..=3 {
+            assert_eq!(floor_char_boundary(text, i), i);
+        }
     }
 }

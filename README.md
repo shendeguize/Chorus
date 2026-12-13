@@ -34,17 +34,16 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**198 个测试**、**89 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**202 个测试**、**89 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
 > **已知限制**：Windows 仅 CI 编译验证（未真机跑）；Kotlin/Android 绑定未构建（缺 JDK）；
 > WASM 体积接近门禁（249KB/260KB），新能力优先走 Web 壳。
 >
-> **桌面壳中文输入法（IME）已接上，但定位不完整**：已实现自定义 Element +
-> `EntityInputHandler`，系统输入法可以工作（组合中按 Esc 取消、按 Enter 不误发送、
-> 组字区有下划线）。**限制**：输入法候选窗贴在输入框附近而非精确跟随光标
-> （`bounds_for_range` 返回整行范围），且不支持鼠标点选定位。
+> **桌面壳中文输入法（IME）已接通**：自定义 Element + `EntityInputHandler`，
+> 系统输入法可工作（组合中 Esc 取消、Enter 不误发送、组字区下划线），
+> **候选窗跟随光标**（用排版几何把字符位置换算成屏幕坐标），支持**鼠标点选定位**。
 >
 > **真实 agent 完整链路已实测**：`scripts/e2e-real-agent-prompt.sh` 走完
 > 「信任页 → REPL → 发 prompt → 模型回复 → 成果导出」全程（需 `CHORUS_REAL_PROMPT=1`，
