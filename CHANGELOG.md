@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-13
+
+### Added
+- **桌面壳真正接上系统输入法**。上一版只做了 UTF-16 换算与组字语义，输入法仍不工作。
+  本轮补齐最后一块：
+  - **关键约束**：GPUI 的 `window.handle_input()` 内部有 `debug_assert_paint()`，
+    **只能在 paint 阶段调用** —— 普通 `div` 无法挂载输入法，必须实现自己的 `Element`
+  - `crates/chorus-desktop/src/ime_input.rs`：`ImeInputElement` 的
+    `request_layout` → `prepaint`（shape 文本、算光标矩形、组字区加下划线）
+    → `paint`（注册 `ElementInputHandler`）
+  - `impl EntityInputHandler for Desktop`（8 个方法），UTF-16 与字符索引互转
+  - 输入区末尾挂 1px 的 `ImeInputElement` 作为挂载点，不改变视觉布局
+
+### Known limitation（明确写出，不假装完整）
+- `bounds_for_range` 返回**整行范围**，不做字符级定位 ——
+  输入法候选窗贴在输入框附近，**不精确跟随光标**
+- `character_index_for_point` 返回 `None` —— **不支持鼠标点选定位**
+
+### Verified
+- 桌面启动正常：`window opened in 506ms`，无 panic
+- 单测 11 个，新增 `composition_then_commit_sequence`：
+  模拟中文输入法的「z → zhong → 中」完整一轮（组合、替换组字区、上屏清标记）
+
+### Note
+- 上一版删掉的两个 UTF-16 区间转换函数，本轮**因为它们真的被用到了才加回来**。
+  这正是「不留备用 API」应有的状态：需要时再加，而不是先占位。
+
 ## [0.9.8] - 2026-12-13
 
 ### Added
