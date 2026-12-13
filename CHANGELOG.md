@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.34] - 2026-12-14
+
+### Added
+- **用户提示一致性门禁**（`scripts/check-hints.sh`，5 类 × 3 端，接入 `check-docs`）。
+  `check-parity` 只管「有没有入口」，这个管「提示对不对」——
+  上两轮发现的问题（信任页提示错、退出后只说 I/O error、中断键提示错、
+  静默提示只有 TUI 有）都属于「Chorus 知道真实情况，但告诉用户的是另一件事」。
+
+### Fixed（门禁立刻查出的两处）
+- **Web 壳完全没有信任/登录提示**。TUI 与桌面都走 `chorus_core::prompt`，
+  Web 是 JS 所以整套逻辑缺失 —— 用户在 Web 上遇到信任页完全不知所措。
+  - 用 JS 实现同一套判断：`detectPromptHint` / `looksLikeLoginUrl` / `extractHintUrl`
+  - 渲染到 `#prompt-hint`
+- **桌面 `Cmd+Shift+U` 复制「第一个 URL」**，屏幕同时有文档链接时会复制错。
+  改用共享的 `chorus_core::prompt::extract_url`（优先登录链接）。
+
+### Verified
+```
+信任页 → "agent 在询问是否信任目录：用 ↑/↓ 选中「Yes」后回车（Esc 会取消退出）"
+登录页 → "agent 需要登录：在浏览器打开 https://example.com/loginDeepControl?challenge=abc"
+```
+两处文案与 TUI/桌面完全一致（CDP 实测）。
+- 反向验证：改动任一标志立刻报错。
+- E2E：`web-prompt-hint-ok`
+
 ## [0.9.33] - 2026-12-14
 
 ### Fixed
