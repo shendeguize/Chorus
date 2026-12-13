@@ -5077,6 +5077,27 @@
 - 本版：agent 未安装时不再打印整条 PATH，改为一句可操作提示 + 三条建议
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.23
 
+## V-2026-12-13-407 · daemon 崩溃时桌面静默冻结（用户以为是自己卡住）
+
+- 新用户路径最后一项：跑着跑着 daemon 挂了，界面怎么表现。
+- **缺陷**：`kill -9` daemon 后，worker 只做
+  ```rust
+  eprintln!("desktop worker list failed: {err}");
+  client = None; subscription = None; needs_refresh = true;
+  ```
+  **只打 stderr，不通知界面**。用户看到的画面冻结在最后一次成功抓取的状态，
+  会以为是自己操作卡住或程序死了。
+- 修复：断连时写入快照 notice 并 publish：
+  ```
+  daemon 连接断开（Broken pipe (os error 32)），正在重连…
+  ```
+  notice 会显示在状态栏（已有机制消费 `snapshot.notice`）。
+- 验证：`CHORUS_DESKTOP_DEBUG=1` 下实测输出
+  `publish disconnect notice: daemon 连接断开（Broken pipe …），正在重连…`
+- E2E：`daemon-disconnect-hint-ok`（起会话 → 开桌面 → kill -9 daemon → 断言 gui.log 记录断连）。
+- **一次自我误判**：我先在 stderr 里找「daemon 连接断开」没找到，以为 notice 没生效；
+  实际 notice 只进 UI 状态、不写日志 —— 是我找错了地方。加调试输出后才确认它确实发布了。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

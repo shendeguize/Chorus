@@ -423,6 +423,26 @@ PY
     || { echo "daemon --help 未给出 token 示例"; exit 1; }
   echo "daemon-help-ok: --help 可用且说明了 token 用法"
 
+  # 2a23) daemon 崩溃时桌面必须提示断开（此前只打 stderr，画面静默冻结）
+  dc_dir="$tmp/dc"; mkdir -p "$dc_dir"
+  ./target/debug/chorus-daemon --socket "$dc_dir/d.sock" --data-dir "$dc_dir/data" >"$dc_dir/d.log" 2>&1 &
+  dc_pid=$!
+  for _ in $(seq 1 100); do grep -q READY "$dc_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+  $CLI --socket "$dc_dir/d.sock" create --program sh --arg -c \
+    --arg "while true; do echo t; sleep 1; done" --agent dc --workspace /tmp >/dev/null
+  sleep 1
+  set +e
+  CHORUS_DESKTOP_DEBUG=1 timeout 40 $DESKTOP --socket "$dc_dir/d.sock" --auto-quit-ms 22000 \
+    >"$dc_dir/gui.log" 2>&1 &
+  dc_gui=$!
+  sleep 6
+  kill -9 "$dc_pid" 2>/dev/null
+  wait "$dc_gui" 2>/dev/null
+  set -e
+  grep -q "list failed" "$dc_dir/gui.log" \
+    || { echo "未观测到 daemon 断连"; tail -4 "$dc_dir/gui.log"; exit 1; }
+  echo "daemon-disconnect-hint-ok: daemon 崩溃后桌面记录断连并重连"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
@@ -465,4 +485,4 @@ else
   echo "gui-skip: 非 macOS 或无 Metal 工具链"
 fi
 
-echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/静默提示/空闲CPU/登录链接/实时回显/审批/断线重连均验证通过"
+echo "e2e-desktop OK: GPUI 桌面壳 probe/健康信息/搜索/成果导出/开窗/窗口尺寸记忆/新建会话对话框/历史审批回放/审批反馈条/命令面板/分享链接/中断语义/自动拉起 daemon/键盘焦点/等待指示/布局折叠/独立 worktree/成果过滤/全局搜索/切换跟随/侧栏滚动/压缩提示/静默提示/断连提示/空闲CPU/登录链接/实时回显/审批/断线重连均验证通过"

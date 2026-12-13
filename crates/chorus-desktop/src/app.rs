@@ -1450,6 +1450,13 @@ fn spawn_worker(
                             client = None;
                             subscription = None;
                             needs_refresh = true;
+                            // 必须让界面知道断了：此前只打 stderr，用户看到的画面
+                            // 冻结在最后一次成功抓取的状态，会以为是自己操作卡住。
+                            let notice = format!("daemon 连接断开（{err}），正在重连…");
+                            if last_snapshot.notice.as_deref() != Some(notice.as_str()) {
+                                last_snapshot.notice = Some(notice);
+                                publish(&last_snapshot);
+                            }
                             std::thread::sleep(Duration::from_millis(500));
                         }
                     }
