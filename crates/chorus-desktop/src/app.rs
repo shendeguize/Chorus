@@ -72,6 +72,35 @@ fn cursor_line_col(text: &str, cursor: usize) -> Option<(usize, usize)> {
     (cursor >= text.chars().count()).then_some((row, col))
 }
 
+/// unix 毫秒 → `MM-DD HH:MM`（审计列表用，不引第三方时间库）。
+fn format_ts_ms(ts_ms: u64) -> String {
+    if ts_ms == 0 {
+        return "-".to_string();
+    }
+    let secs = ts_ms / 1000;
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    let (hh, mm) = (rem / 3600, (rem % 3600) / 60);
+    // 从 1970-01-01 起的粗略日期换算（只用于展示，不追求时区正确）
+    let (month, day) = civil_from_days(days as i64);
+    format!("{month:02}-{day:02} {hh:02}:{mm:02}")
+}
+
+/// 天数（自 1970-01-01）→ (月, 日)。
+fn civil_from_days(z: i64) -> (u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let _ = y;
+    (m, d)
+}
+
 /// 把字节索引退到最近的字符边界（避免切出半个字符）。
 fn floor_char_boundary(text: &str, mut byte: usize) -> usize {
     byte = byte.min(text.len());
@@ -97,7 +126,21 @@ fn char_to_byte(text: &str, char_index: usize) -> usize {
 fn reserved_letter(key: &str) -> bool {
     matches!(
         key,
-        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N" | "d" | "W"
+        "j" | "k"
+            | "f"
+            | "y"
+            | "n"
+            | "q"
+            | "x"
+            | "r"
+            | "e"
+            | "g"
+            | "G"
+            | "H"
+            | "N"
+            | "d"
+            | "W"
+            | "A"
     )
 }
 
@@ -412,6 +455,8 @@ struct Snapshot {
     approval_detail: Option<String>,
     /// worktree 改动预览结果（合并前给用户看「会带进来什么」）。
     worktree_preview: Option<String>,
+    /// 安全审计条目（每条形如「时间 · 来源 · 动作」）。
+    audit_lines: Vec<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -467,6 +512,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         prompt_hint: None,
         approval_detail: None,
         worktree_preview: None,
+        audit_lines: Vec::new(),
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -663,6 +709,10 @@ enum Request {
     Search {
         query: String,
     },
+    /// 拉取安全审计（策略/密钥/插件/凭据变更）。
+    Audit {
+        limit: usize,
+    },
     /// 预览会话 worktree 的改动（合并前检查）。
     WorktreeStatus {
         session: String,
@@ -716,6 +766,7 @@ fn spawn_worker(
             prompt_hint: None,
             approval_detail: None,
             worktree_preview: None,
+            audit_lines: Vec::new(),
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -861,6 +912,36 @@ fn spawn_worker(
                                 );
                             }
                             publish(&last_snapshot);
+                        }
+                    }
+                }
+                Ok(Request::Audit { limit }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({
+                            "cmd": "audit", "limit": limit
+                        })) {
+                            Ok(value) => {
+                                let rows = value["unified"]
+                                    .as_array()
+                                    .or_else(|| value["entries"].as_array())
+                                    .cloned()
+                                    .unwrap_or_default();
+                                let mut lines: Vec<String> = rows
+                                    .iter()
+                                    .map(|row| {
+                                        let ts = row["ts_ms"].as_u64().unwrap_or(0);
+                                        let source = row["source"].as_str().unwrap_or("-");
+                                        let action = row["action"].as_str().unwrap_or("-");
+                                        format!("{} · {} · {}", format_ts_ms(ts), source, action)
+                                    })
+                                    .collect();
+                                if lines.is_empty() {
+                                    lines.push("（暂无审计记录）".to_string());
+                                }
+                                last_snapshot.audit_lines = lines;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker audit failed: {err}"),
                         }
                     }
                 }
@@ -1470,6 +1551,10 @@ pub struct Desktop {
     approval_detail: Option<String>,
     /// worktree 改动预览结果（合并前展示）。
     worktree_preview: Option<String>,
+    /// 安全审计面板是否展开。
+    show_audit: bool,
+    /// 审计条目（每行「时间 · 来源 · 动作」）。
+    audit_lines: Vec<String>,
     /// 已预览、待确认合并的会话（再按一次 W 才真合并）。
     pending_merge: Option<String>,
     /// 是否展开「待审批改动」面板（`d` 键切换）。
@@ -2495,6 +2580,17 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            // A：安全审计面板（策略/密钥/插件/凭据变更）——
+            // TUI 与 Web 都有审计，桌面此前完全没有运维能力。
+            "A" if shortcut_ok => {
+                self.show_audit = !self.show_audit;
+                if self.show_audit {
+                    let _ = self.requests.send(Request::Audit { limit: 50 });
+                    self.status = "安全审计（a 刷新 / A 关闭）".into();
+                } else {
+                    self.status = "已关闭安全审计".into();
+                }
+            }
             // W：两段式 worktree 合并 —— 第一次预览改动，再按一次才真合并。
             // TUI 已有同样能力，桌面此前只有 CLI 入口。
             "W" if shortcut_ok => {
@@ -3226,7 +3322,57 @@ impl gpui::Render for Desktop {
                                             .child(format!("需要你确认 · {approval}")),
                                     )
                                     // 展开的 diff：按行着色，+ 绿 / - 红
-                                    .when(self.show_approval_detail, |this| {
+                                    .when(self.show_audit, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .w(px(420.))
+                        .h_full()
+                        .p_3()
+                        .bg(c(theme::PANEL))
+                        .border_l_1()
+                        .border_color(c(theme::BORDER))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(c(theme::TEXT))
+                                .child("安全审计"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .overflow_hidden()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .children(
+                                    self.audit_lines
+                                        .iter()
+                                        .take(200)
+                                        .map(|line| {
+                                            div()
+                                                .text_xs()
+                                                .text_color(c(theme::MUTED))
+                                                .child(line.clone())
+                                        })
+                                        .collect::<Vec<_>>(),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(c(theme::FAINT))
+                                .child("a 刷新 · A 关闭"),
+                        ),
+                )
+            })
+            .when(self.show_approval_detail, |this| {
                                         this.child(
                                             div()
                                                 .mt_2()
@@ -4349,6 +4495,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 prompt_hint: None,
                 approval_detail: None,
                 worktree_preview: None,
+                audit_lines: Vec::new(),
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -4422,6 +4569,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let desktop = Desktop {
         show_approval_detail: false,
         worktree_preview: None,
+        show_audit: false,
+        audit_lines: Vec::new(),
         pending_merge: None,
         shared: Arc::clone(&shared),
         requests: requests.clone(),

@@ -24,6 +24,8 @@ struct PluginEntry {
 pub struct PluginManager {
     entries: Vec<PluginEntry>,
     audit: Vec<Value>,
+    /// 审计文件路径（读取以此为准，见 `audit` 方法注释）。
+    audit_path: Option<PathBuf>,
     /// 配置的插件签名信任根数量。
     trust_roots: usize,
 }
@@ -44,6 +46,7 @@ impl PluginManager {
             return Self {
                 entries,
                 audit: Vec::new(),
+                audit_path: audit_path.clone(),
                 trust_roots,
             };
         };
@@ -84,6 +87,7 @@ impl PluginManager {
         Self {
             entries,
             audit,
+            audit_path,
             trust_roots,
         }
     }
@@ -93,8 +97,27 @@ impl PluginManager {
         self.trust_roots
     }
 
-    /// 审计条目（最近 `limit` 条，内存版本）。
+    /// 审计条目（最近 `limit` 条）。
+    ///
+    /// 以**磁盘上的 `audit.log` 为准**：内存版本只在启动时装载一次，
+    /// 之后的策略/凭据等操作只会追加到文件（实测过：内存读取导致审计永远是空的）。
     pub fn audit(&self, limit: usize) -> Vec<Value> {
+        if let Some(path) = &self.audit_path
+            && let Ok(raw) = std::fs::read_to_string(path)
+        {
+            let mut rows: Vec<Value> = raw
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect();
+            // 新的在后：取最后 limit 条。
+            // 注意不要用 split_off 的返回值当结果 —— 它返回的是被切下来的**尾部**，
+            // 但只有 start < len 时才有内容；空文件/单条记录时容易误判（实测踩到）。
+            if rows.len() <= limit {
+                return rows;
+            }
+            return rows.split_off(rows.len() - limit);
+        }
         let start = self.audit.len().saturating_sub(limit);
         self.audit[start..].to_vec()
     }
@@ -247,7 +270,8 @@ fn describe_plugin_error(err: PluginError) -> String {
 }
 
 /// 追加审计行；超过阈值（默认 1 MiB，可用 CHORUS_AUDIT_MAX_BYTES 覆盖）时轮转为 `audit.log.1`。
-fn append_audit(path: &Path, records: &[Value]) {
+/// 追加审计记录到 JSONL（超限轮转）。供插件加载之外的敏感操作复用。
+pub fn append_audit(path: &Path, records: &[Value]) {
     use std::io::Write;
     let max_bytes = chorus_core::audit::max_bytes();
     if let Ok(meta) = std::fs::metadata(path)

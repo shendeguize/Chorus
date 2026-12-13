@@ -159,6 +159,7 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `Cmd+B` / `Cmd+J` | 折叠会话栏 / 展开成果栏（对话优先布局） |
 | `Cmd+Shift+F` | 跨会话全局搜索（扫描所有会话的最近输出） |
 | `Cmd+Shift+U` | 复制状态栏里的登录链接（agent 登录 URL 常超宽折行） |
+| `A` | 打开/关闭安全审计（策略/密钥/插件变更，输入框为空时生效） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
 `d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。

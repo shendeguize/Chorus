@@ -208,4 +208,29 @@ print(next((r.get('results_count', -1) for r in rows if r['id']=='$hc'), -1))" 2
 [ "$after" -gt "$before" ] || { echo "缓存未失效（${before} → ${after}）"; exit 1; }
 echo "health-cache-ok: 新增成果后计数从 ${before} 更新到 ${after}"
 
+# 审计写入：策略变更后必须有记录（此前插件之外的动作完全不写审计）
+au_daemon_dir="$tmp/audit-data"
+mkdir -p "$au_daemon_dir"
+./target/debug/chorus-daemon --socket "$tmp/au.sock" --data-dir "$au_daemon_dir" >"$tmp/au.log" 2>&1 &
+au_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/au.log" 2>/dev/null && break; sleep 0.1; done
+python3 - "$tmp/au.sock" <<'PY'
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sys.argv[1])
+buf = b""
+def call(p):
+    global buf
+    c.sendall((json.dumps(p) + "\n").encode())
+    while b"\n" not in buf:
+        buf += c.recv(1 << 20)
+    line, rest = buf.split(b"\n", 1); buf = rest
+    return json.loads(line)
+call({"cmd": "approval-policy", "action": "allow", "workspace": "/tmp"})
+lines = call({"cmd": "audit", "limit": 20}).get("unified") or call({"cmd": "audit", "limit": 20}).get("entries") or []
+sys.exit(0 if len(lines) >= 1 else 1)
+PY
+[ $? -eq 0 ] || { echo "策略变更未写入审计"; kill "$au_pid" 2>/dev/null; exit 1; }
+kill "$au_pid" 2>/dev/null || true
+echo "audit-write-ok: 策略变更写入审计并可查询"
+
 echo "e2e-cross-shell-health OK: 成果数=2、审批提示与 agent 探测在 CLI/桌面/TUI/Web/WASM 一致"

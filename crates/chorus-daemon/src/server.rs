@@ -776,6 +776,20 @@ fn create_worktree(
     Ok(path)
 }
 
+/// 记录一条安全审计（策略/密钥/凭据等敏感操作）。
+///
+/// 插件加载的审计原本只覆盖插件；策略变更这类更需要留痕的动作此前**完全没有记录**，
+/// 导致审计面板对大多数人永远是空的。
+fn record_security_audit(data_dir: &std::path::Path, source: &str, action: &str) {
+    let ts_ms = server_now_ms();
+    let record = serde_json::json!({
+        "ts_ms": ts_ms,
+        "source": source,
+        "action": action,
+    });
+    crate::plugins::append_audit(&data_dir.join("audit.log"), &[record]);
+}
+
 /// 取某会话的 worktree 路径（从持久化的 meta 里读）。
 fn worktree_path_of(manager: &SessionManager, session: &str) -> Option<String> {
     let dir = manager.log().dir().to_path_buf();
@@ -1238,12 +1252,22 @@ pub(crate) fn execute(
             Outcome::Reply(match action {
                 "allow" => match manager.allow_approvals_for(workspace) {
                     Ok(()) => {
+                        record_security_audit(
+                            manager.log().dir(),
+                            "approval-policy",
+                            &format!("allow workspace={workspace}"),
+                        );
                         json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
                     }
                     Err(err) => error_json(&err),
                 },
                 "deny" => match manager.deny_approvals_for(workspace) {
                     Ok(_) => {
+                        record_security_audit(
+                            manager.log().dir(),
+                            "approval-policy",
+                            &format!("deny workspace={workspace}"),
+                        );
                         json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
                     }
                     Err(err) => error_json(&err),
@@ -1941,17 +1965,41 @@ pub(crate) fn execute(
             let entries = plugins.audit(limit);
             let mut unified: Vec<Value> = Vec::new();
             for record in &entries {
-                let action = record
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .or_else(|| record.get("kind").and_then(Value::as_str))
-                    .unwrap_or("plugin");
-                let plugin = record.get("id").and_then(Value::as_str).unwrap_or("?");
+                // audit.log 里既有插件加载记录（id/status），也有敏感操作记录
+                // （source/action）——后者此前被统一改写成 "plugin"，导致永远看不出来源。
+                let (source, action, detail) = match (
+                    record.get("source").and_then(Value::as_str),
+                    record.get("action").and_then(Value::as_str),
+                ) {
+                    (Some(source), Some(action)) => (
+                        source.to_string(),
+                        action.to_string(),
+                        record
+                            .get("detail")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    _ => (
+                        "plugin".to_string(),
+                        record
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .or_else(|| record.get("kind").and_then(Value::as_str))
+                            .unwrap_or("plugin")
+                            .to_string(),
+                        record
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("?")
+                            .to_string(),
+                    ),
+                };
                 unified.push(json!({
                     "ts_ms": record.get("ts_ms").and_then(Value::as_u64).unwrap_or(0),
-                    "source": "plugin",
+                    "source": source,
                     "action": action,
-                    "detail": plugin,
+                    "detail": detail,
                 }));
             }
             for line in manager.approval_policy_history() {

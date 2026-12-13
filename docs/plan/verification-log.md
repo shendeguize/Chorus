@@ -4944,6 +4944,36 @@
 - **跨端能力矩阵 9 项 × 3 端，0 处已声明缺口**
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.17
 
+## V-2026-12-13-397 · 桌面缺全部运维能力 + 审计实际是空的（两个真实缺陷）
+
+- 上轮矩阵只覆盖 9 项能力。本轮扩大探测范围，**发现桌面壳几乎没有运维能力**：
+  ```
+  policy: TUI=78  桌面=0  Web=17
+  doctor: TUI=3   桌面=0  Web=6
+  config: TUI=36  桌面=0  Web=14
+  plugins:TUI=61  桌面=0  Web=10
+  audit:  TUI=132 桌面=0  Web=26
+  storage:TUI=12  桌面=0  Web=6
+  ```
+  桌面 `Request` 枚举只有 13 个变体，没有任何运维相关项。
+- 先补**安全审计**（安全相关，优先级最高）：`A` 键打开审计面板，
+  `Request::Audit` → worker 拉 `audit` 命令 → 渲染「时间 · 来源 · 动作」。
+- **但补的过程中发现审计根本是空的** —— 两层原因：
+  1. **写入缺失**：`audit.log` 只记录插件加载。策略变更、设备配对、分享创建
+     **完全没有审计记录**。补上 `record_security_audit`，
+     `approval-policy` 的 allow/deny 现在会写盘。
+  2. **读取用错来源**：`audit()` 读的是**启动时装载的内存副本**，之后追加到文件的内容看不到。
+     改为以磁盘 `audit.log` 为准。
+  3. 顺带修了 `unified` 转换：它把每条记录都改写成 `source: "plugin"`，
+     策略记录的真实来源被覆盖。
+- 实测：策略 allow/deny 后 `audit --unified` 能查到
+  `approval-policy | allow workspace=/tmp` 与 `deny …`。
+- 单测层面：E2E `audit-write-ok`（策略变更写入审计并可查询）。
+- **中途一次误判**：我用裸 socket 调 `{"cmd":"audit"}` 得到 `unified: 0`，
+  以为是产品问题；实际是 CLI 的 `audit` 需要 `--unified`，而我的脚本没走那条分支。
+  用 CLI 一跑就对了 —— **诊断工具本身也可能误导**。
+- 磁盘第 3 次写满（`target/debug/build` 67 GB），清理后恢复 35 GB。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
