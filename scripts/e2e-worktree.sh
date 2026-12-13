@@ -120,6 +120,39 @@ grep -q '/.chorus/worktrees/' "$wa_page" \
   || { echo "Web 页面未从 worktree 路径推导主仓库"; exit 1; }
 echo "web-worktree-merge-ok: Web 页面具备两段式 worktree 合并入口"
 
+# 连续合并：两个会话改不同位置，先后合并都必须成功。
+# （修复前：合并 A 后主仓库变成已暂存，合并 B 被「有未提交改动」挡住）
+pc_dir="$tmp/par"; mkdir -p "$pc_dir/repo"
+/usr/bin/git -C "$pc_dir/repo" init -q
+/usr/bin/git -C "$pc_dir/repo" config user.email t@t
+/usr/bin/git -C "$pc_dir/repo" config user.name t
+printf 'def a():\n    return 1\n\n\ndef b():\n    return 2\n' > "$pc_dir/repo/m.py"
+/usr/bin/git -C "$pc_dir/repo" add . && /usr/bin/git -C "$pc_dir/repo" commit -qm init
+./target/debug/chorus-daemon --socket "$pc_dir/d.sock" --data-dir "$pc_dir/data" >"$pc_dir/d.log" 2>&1 &
+pc_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$pc_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+pc_a=$($CLI --socket "$pc_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent pa --workspace "$pc_dir/repo" --worktree)
+pc_b=$($CLI --socket "$pc_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent pb --workspace "$pc_dir/repo" --worktree)
+sleep 1
+wa=$(python3 -c "import json;print(json.load(open('$pc_dir/data/$pc_a.meta.json'))['worktree'])")
+wb=$(python3 -c "import json;print(json.load(open('$pc_dir/data/$pc_b.meta.json'))['worktree'])")
+# 两侧改不同函数
+printf 'def a():\n    return 100\n\n\ndef b():\n    return 2\n' > "$wa/m.py"
+printf 'def a():\n    return 1\n\n\ndef b():\n    return 200\n' > "$wb/m.py"
+set +e
+out_a=$($CLI --socket "$pc_dir/d.sock" worktree-merge "$pc_a" --workspace "$pc_dir/repo" 2>&1)
+out_b=$($CLI --socket "$pc_dir/d.sock" worktree-merge "$pc_b" --workspace "$pc_dir/repo" 2>&1)
+set -e
+kill "$pc_pid" 2>/dev/null || true
+if ! printf '%s' "$out_b" | grep -q "已合并"; then
+  echo "第二次合并没有成功：$out_b"; exit 1
+fi
+grep -q "return 100" "$pc_dir/repo/m.py" || { echo "A 的改动丢失"; cat "$pc_dir/repo/m.py"; exit 1; }
+grep -q "return 200" "$pc_dir/repo/m.py" || { echo "B 的改动丢失"; cat "$pc_dir/repo/m.py"; exit 1; }
+echo "worktree-sequential-merge-ok: 两次合并都成功，两处改动并存"
+
 # Web 壳的中断入口（此前只有 TUI/桌面/CLI 有）
 grep -q 'id="interrupt"' "$wa_page" \
   || { echo "Web 页面缺少中断按钮"; exit 1; }
@@ -425,4 +458,4 @@ grep -q "校验通过" "$tmp/verify-ok.log" \
   || { echo "校验通过后改动丢失"; exit 1; }
 echo "worktree-merge-verify-ok: 合并后校验通过则保留改动"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 合并后校验"
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 合并后校验"

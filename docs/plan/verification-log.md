@@ -5159,6 +5159,29 @@
 - 本版：新增 `real-agent-fix-ok` E2E，覆盖 agent 改代码 → 跑测试 → 测试通过
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.26
 
+## V-2026-12-14-413 · 并行工作流实测：两个 agent 同时改，先后合并被自家脏状态挡住
+
+- 真实并行场景：两个 claude-acp 会话在**各自 worktree** 里同时改同一个文件的**不同函数**。
+- **并行隔离验证通过**：
+  | worktree | greet | farewell |
+  | --- | --- | --- |
+  | A | `hello, world` ✅ | `bye`（未动） |
+  | B | `hello`（未动） | `goodbye` ✅ |
+- **发现真实阻塞**：合并 A 后主仓库变成 `M  app.py`（已暂存），再合并 B 被
+  「主仓库有未提交改动，拒绝合并」挡住。
+  这条检查的**设计意图是对的**（不把用户正在做的事卷进来），
+  但它把**工具自己刚留下的暂存改动**也当成用户改动，导致并行工作流走不通。
+- 我先独立验证了 git 本身的行为：在已暂存改动上跑
+  `git merge --no-commit --no-ff` **成功**，两处改动同时保留。
+  所以拒绝是过度保守。
+- 修复：只拒绝「工作区仍有改动（第二列非空）」或「未跟踪文件」；
+  纯暂存状态放行。
+- 修复后实测：两次合并都成功，主仓库同时包含
+  `return "hello, world"` 与 `return "goodbye"`。
+- 顺带发现 CLI 用法差异：`worktree-merge` 的会话 id 是**位置参数**，
+  不接受 `--session`（我一开始传错，误以为 daemon 有问题）。
+- E2E：`worktree-sequential-merge-ok`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

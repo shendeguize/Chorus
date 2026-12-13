@@ -982,10 +982,27 @@ fn merge_worktree(
         .filter(|line| !line.trim().is_empty() && !line.contains(".chorus/"))
         .map(str::to_string)
         .collect();
-    if !dirty.is_empty() {
+    // 只拒绝「用户自己正在做的事」；**上次合并留下的暂存改动**不该挡住下一次合并。
+    //
+    // 并行工作流实测：两个 agent 在各自 worktree 改不同函数，合并 A 后主仓库变成
+    // `M  app.py`（已暂存），合并 B 就被这条检查挡住 —— 而 git 本身完全支持
+    // 在已暂存改动上继续 merge（`merge --no-commit` 会同时保留两处改动）。
+    // porcelain 首列非空 = 已暂存；第二列非空 = 未暂存（工作区改动）。
+    let blocking: Vec<&String> = dirty
+        .iter()
+        .filter(|line| {
+            if line.starts_with("??") {
+                return true; // 未跟踪文件：可能是用户新写的
+            }
+            // porcelain: 第一列=暂存区, 第二列=工作区
+            // 只有工作区还有改动才挡（第二列非空）
+            line.chars().nth(1).map(|c| c != ' ').unwrap_or(false)
+        })
+        .collect();
+    if !blocking.is_empty() {
         return Err(format!(
             "主仓库有未提交改动，拒绝合并（请先提交或暂存）：{}",
-            dirty.first().cloned().unwrap_or_default()
+            blocking.first().map(|s| s.as_str()).unwrap_or_default()
         )
         .into());
     }
