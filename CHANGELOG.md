@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.9.24] - 2026-12-13
+
+### Fixed
+- **daemon 崩溃时桌面静默冻结**。`kill -9` daemon 后，worker 只做
+  `eprintln!("desktop worker list failed")` 然后不停重试 ——
+  **不通知界面**。用户看到的画面冻结在最后一次成功抓取的状态，
+  会以为是自己操作卡住或程序死了。
+  - 断连时写入快照 notice 并 publish，状态栏显示
+    「daemon 连接断开（Broken pipe (os error 32)），正在重连…」
+
+### Verified
+- 实测（`CHORUS_DESKTOP_DEBUG=1`）确认 notice 确实发布到 UI。
+- E2E：`daemon-disconnect-hint-ok`（起会话 → 开桌面 → `kill -9` daemon → 断言记录断连）。
+
+### Note
+- 一次自我误判：我先在 stderr 里找「daemon 连接断开」没找到，以为没生效；
+  实际 notice 只进 UI 状态、不写日志 —— 是**我找错了地方**。
+
 ## [0.9.23] - 2026-12-13
 
 ### Fixed
