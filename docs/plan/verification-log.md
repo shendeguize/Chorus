@@ -4693,6 +4693,12 @@
   与其留着备用 API，不如接入时再加（死代码检查也不该被 `allow` 绕过）。
 - 测试 187 → 197。
 
+## V-2026-12-13-378 · v0.9.8 发布（IME 地基）
+
+- tag `v0.9.8` → release workflow 6 job 全绿
+- 本版：UTF-16 换算层 + 组字区语义（组合中 Esc 取消、Enter 不误发送）；系统输入法仍未接通
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.8
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
