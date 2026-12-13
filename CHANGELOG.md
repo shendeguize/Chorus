@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.32] - 2026-12-14
+
+### Fixed
+- **三处提示与实际不符**（完整走一遍真实任务时发现）。
+- **信任提示与屏幕矛盾**：屏幕写 `Enter to confirm · Esc to cancel`，
+  状态栏却写「按 i 输入回答后回车（如 1/2 或 y）」—— 按提示操作会失败。
+  根因：`trust_hint()` 硬编码了输入式作答，而 claude 是方向键式。
+  修复：按屏幕文本区分（含 `enter to confirm` → 提示 ↑/↓ 选择）。
+- **会话退出后输入报「I/O error」**：Esc 取消信任页导致会话退出后，
+  再 `send` 返回 `Input/output error (os error 5)`，用户不知道发生了什么。
+  修复：识别 EBADF/EIO 时先查状态，回
+  「该会话已退出（exit=1），无法再输入。用 `resume …` 继续，或用 `create` 新建」。
+- **卡住时提示的按键是错的**：状态栏建议「可 Ctrl+C 中断」，
+  而 claude 屏幕写的是 `esc to interrupt`（实测 Ctrl+C 无效）。
+  修复：新增 `prompt::interrupt_key_hint()`，按屏幕判断是 Esc 还是 Ctrl+C。
+
+### Verified
+- 状态栏从「可 Ctrl+C 中断」变为「可 Esc 中断」，与屏幕一致。
+- 单测 +2（中断按键跟随屏幕、信任提示与 UI 形态匹配），测试数 214 → 216。
+
+### Note
+- 本轮 claude 又一次卡死（CPU 0%、0 个 TCP 连接、10 分钟无输出）。
+  **Chorus 的静默判读是准确的** —— 问题在 claude 侧。
+
 ## [0.9.31] - 2026-12-14
 
 ### Fixed
