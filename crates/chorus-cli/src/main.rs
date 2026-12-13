@@ -197,8 +197,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match cmd.as_str() {
         "list" => {
             let want_health = cmd_args.iter().any(|arg| arg == "--health");
+            // --all：连磁盘上的历史会话一起列（daemon 重启后已退出的会话不在内存里）
+            let want_all = cmd_args.iter().any(|arg| arg == "--all");
             if want_health {
-                let value = client.call(serde_json::json!({"cmd":"list","health":true}))?;
+                let value =
+                    client.call(serde_json::json!({"cmd":"list","health":true,"all":want_all}))?;
                 let rows = value["sessions"].as_array().cloned().unwrap_or_default();
                 if json_out {
                     outln!("{}", serde_json::to_string_pretty(&rows)?);
@@ -222,7 +225,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             } else {
-                let sessions = client.list()?;
+                let sessions = client.list_with(want_all)?;
                 if json_out {
                     let rows: Vec<_> = sessions
                         .iter()

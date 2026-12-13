@@ -261,4 +261,27 @@ if [ -z "$removed" ] || [ "$removed" -lt 1 ]; then
 fi
 echo "prune-after-compaction-ok: 压缩后仍能回收（removed=${removed}）"
 
+# 重启恢复：已正常退出的会话不能被误标为 interrupted，且 --all 能看到它
+rc_dir="$tmp/restart"; mkdir -p "$rc_dir"
+./target/debug/chorus-daemon --socket "$rc_dir/d.sock" --data-dir "$rc_dir/data" >"$rc_dir/d1.log" 2>&1 &
+rc_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$rc_dir/d1.log" 2>/dev/null && break; sleep 0.1; done
+rc_done=$(./target/debug/chorus-cli --socket "$rc_dir/d.sock" create --program sh --arg -c \
+  --arg "i=0; while [ \$i -lt 80000 ]; do echo bulk \$i; i=\$((i+1)); done" --agent rc --workspace /tmp)
+sleep 12
+rc_before=$(./target/debug/chorus-cli --socket "$rc_dir/d.sock" list | grep "$rc_done" | awk -F'\t' '{print $4}')
+kill -9 "$rc_pid" 2>/dev/null; sleep 1
+./target/debug/chorus-daemon --socket "$rc_dir/d.sock" --data-dir "$rc_dir/data" >"$rc_dir/d2.log" 2>&1 &
+rc_pid2=$!
+for _ in $(seq 1 100); do grep -q READY "$rc_dir/d2.log" 2>/dev/null && break; sleep 0.1; done
+rc_after=$(./target/debug/chorus-cli --socket "$rc_dir/d.sock" list --all | grep "$rc_done" | awk -F'\t' '{print $4}')
+kill "$rc_pid2" 2>/dev/null || true
+if [ "$rc_before" != "exit=0" ]; then
+  echo "重启前状态异常：$rc_before"; exit 1
+fi
+if [ "$rc_after" != "exit=0" ]; then
+  echo "重启后已退出会话被误标（应为 exit=0，实际 $rc_after）"; exit 1
+fi
+echo "restart-recovery-ok: 重启后已退出会话保持 exit=0 且 --all 可见"
+
 echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、配置漂移检查、磁盘空间检查、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、协议兼容、IPC 延迟 ${rtt}ms"

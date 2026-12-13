@@ -5276,6 +5276,29 @@
 - 本版：`exit_code` 持久化到 meta，压缩后的会话仍可被 prune 回收
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.30
 
+## V-2026-12-14-421 · 重启恢复：已退出的会话被误标为 interrupted，且看不到
+
+- 长跑后重启测试：三种会话（已退出 / 运行中 / 运行中带 worktree 改动），`kill -9` 后重启。
+- **缺陷 1：已退出的会话被误标成 interrupted**
+  `bulk` 崩溃前是 `exit=0`，重启后变成 `interrupted` —— 用户会以为它被异常中断了。
+  根因与上一轮 prune 完全同源：`recover_interrupted` 也**只看日志里的 `SessionExited`**，
+  而日志压缩已把它丢掉；`meta.exit_code = 0` 明明写着却没被读。
+  修复：抽出 `persisted_exit_code()`，`recover_interrupted` 与 `prune` 共用；
+  日志无事件时以 meta 为准。
+- **缺陷 2：已退出会话在 `list` 里彻底消失**
+  重启后内存为空，只有 interrupted 会被重新装载，已退出的会话**不可见但日志还在**，
+  用户会以为「会话丢了」。
+  修复：`list` 支持 `all: true`，从磁盘 `*.meta.json` 补出历史会话并标 `historical`；
+  CLI 加 `--all`（`client.list_with(all)`）。
+- 实测：
+  ```
+  重启后 list      → alive interrupted（正确）
+  重启后 list --all → alive interrupted + bulk exit=0（历史可见）
+  ```
+- E2E：`restart-recovery-ok`。
+- **同一个坑第 3 次**：改完源码没 rebuild 就测，读到旧二进制（`chorus-daemon` 02:45 早于
+  源码 02:58），一度以为修复无效。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

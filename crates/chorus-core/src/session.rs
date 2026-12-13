@@ -309,6 +309,21 @@ impl SessionManager {
         Ok(manager)
     }
 
+    /// 读 meta 里持久化的退出码。
+    ///
+    /// 这是「会话是否已正常退出」的**最可靠依据**：日志压缩会丢掉
+    /// `SessionExited` 事件（高强度输出必然触发），只看日志会把已退出的会话
+    /// 误判为「中断」（重启恢复）或「永远不会被回收」（prune）。
+    fn persisted_exit_code(&self, session: &str) -> Option<i32> {
+        let raw =
+            std::fs::read_to_string(self.log.dir().join(format!("{session}.meta.json"))).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        value
+            .get("exit_code")
+            .and_then(|v| v.as_i64())
+            .map(|v| v as i32)
+    }
+
     /// 扫描已有日志：没有 SessionExited 的会话标记为 interrupted 并补写事件。
     fn recover_interrupted(&self) -> Result<(), CoreError> {
         let now = || {
@@ -332,6 +347,11 @@ impl SessionManager {
                 .iter()
                 .any(|record| matches!(record.event, Event::SessionExited { .. }))
             {
+                continue;
+            }
+            // 日志压缩后 SessionExited 会丢失；meta 里有退出码就说明它正常结束过，
+            // 不该被误标成「中断」（实测：已 exit=0 的会话重启后变成了 interrupted）。
+            if self.persisted_exit_code(&id).is_some() {
                 continue;
             }
             let already_interrupted = records

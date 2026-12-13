@@ -648,7 +648,12 @@ impl DaemonClient {
 
     /// 列出会话。
     pub fn list(&mut self) -> std::io::Result<Vec<SessionRow>> {
-        let reply = self.call(json!({"cmd":"list"}))?;
+        self.list_with(false)
+    }
+
+    /// 列出会话；`all` 时连磁盘上的历史会话一起返回。
+    pub fn list_with(&mut self, all: bool) -> std::io::Result<Vec<SessionRow>> {
+        let reply = self.call(json!({"cmd":"list", "all": all}))?;
         ensure_ok(&reply)?;
         Ok(reply["sessions"]
             .as_array()

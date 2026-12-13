@@ -2289,63 +2289,117 @@ pub(crate) fn execute(
                 Err(err) => json!({"ok": false, "error": err}),
             })
         }
-        "list" => Outcome::Reply(match manager.list() {
-            Ok(sessions) => {
-                let health = request
-                    .get("health")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let mut describe = |s: chorus_core::SessionInfo| {
-                    let mut row = json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
+        "list" => {
+            // `all: true` 时额外列出磁盘上的历史会话（daemon 重启后，
+            // 已正常退出的会话不在内存里，普通 list 看不到它们，
+            // 但日志和成果都还在 —— 用户会以为「会话丢了」）。
+            let include_all = request.get("all").and_then(Value::as_bool).unwrap_or(false);
+            let historical: Vec<serde_json::Value> = if include_all {
+                let dir = manager.log().dir().to_path_buf();
+                let mut rows = Vec::new();
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        let Some(id) = name.strip_suffix(".meta.json") else {
+                            continue;
+                        };
+                        let Ok(raw) = std::fs::read_to_string(entry.path()) else {
+                            continue;
+                        };
+                        let Ok(meta) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                            continue;
+                        };
+                        rows.push(serde_json::json!({
+                            "id": id,
+                            "agent": meta.get("agent").and_then(|v| v.as_str()).unwrap_or("?"),
+                            "workspace": meta.get("workspace").and_then(|v| v.as_str()).unwrap_or(""),
+                            "exit_code": meta.get("exit_code"),
+                            "interrupted": false,
+                            "historical": true,
+                        }));
+                    }
+                }
+                rows.sort_by(|a, b| {
+                    b["id"]
+                        .as_str()
+                        .unwrap_or("")
+                        .cmp(a["id"].as_str().unwrap_or(""))
+                });
+                rows
+            } else {
+                Vec::new()
+            };
+            Outcome::Reply(match manager.list() {
+                Ok(sessions) => {
+                    let health = request
+                        .get("health")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let mut describe = |s: chorus_core::SessionInfo| {
+                        let mut row = json!({"id": s.id, "agent": s.agent, "workspace": s.workspace,
                                "pid": s.pid, "exit_code": s.exit_code,
                                "interrupted": s.interrupted, "created_ms": s.created_ms});
-                    if health {
-                        let pending = manager.approval_pending(&s.id).unwrap_or(false);
-                        // 成果计数需解析 tail（较贵）。按 (id, last_seq) 缓存：
-                        // 桌面每 200ms 轮询一次 list health，40 会话时全量重解析会吃掉单核近两成。
-                        static RESULTS_CACHE: std::sync::OnceLock<
-                            std::sync::Mutex<std::collections::HashMap<String, (u64, usize)>>,
-                        > = std::sync::OnceLock::new();
-                        let results_cache = RESULTS_CACHE.get_or_init(|| {
-                            std::sync::Mutex::new(std::collections::HashMap::new())
-                        });
-                        // 先用内存中的事件序号判断缓存是否新鲜；只有序号变化才读 8KB tail 解析
-                        let seq_now = manager.current_seq(&s.id).unwrap_or(0);
-                        let cached = results_cache
-                            .lock()
-                            .ok()
-                            .and_then(|cache| cache.get(&s.id).copied())
-                            .filter(|(seq, _)| *seq == seq_now);
-                        let results_count = match cached {
-                            Some((_, count)) => count,
-                            None => match manager.snapshot(&s.id, 8 * 1024) {
-                                Ok(snapshot) => {
-                                    let mut emulator = chorus_term::Emulator::new(40, 160);
-                                    let _ = emulator.feed(snapshot.tail.as_bytes());
-                                    let blocks =
-                                        chorus_core::report::parse_blocks(&emulator.screen_text());
-                                    let count = chorus_core::report::collect_results(&blocks).len();
-                                    if let Ok(mut cache) = results_cache.lock() {
-                                        cache.insert(s.id.clone(), (seq_now, count));
+                        if health {
+                            let pending = manager.approval_pending(&s.id).unwrap_or(false);
+                            // 成果计数需解析 tail（较贵）。按 (id, last_seq) 缓存：
+                            // 桌面每 200ms 轮询一次 list health，40 会话时全量重解析会吃掉单核近两成。
+                            static RESULTS_CACHE: std::sync::OnceLock<
+                                std::sync::Mutex<std::collections::HashMap<String, (u64, usize)>>,
+                            > = std::sync::OnceLock::new();
+                            let results_cache = RESULTS_CACHE.get_or_init(|| {
+                                std::sync::Mutex::new(std::collections::HashMap::new())
+                            });
+                            // 先用内存中的事件序号判断缓存是否新鲜；只有序号变化才读 8KB tail 解析
+                            let seq_now = manager.current_seq(&s.id).unwrap_or(0);
+                            let cached = results_cache
+                                .lock()
+                                .ok()
+                                .and_then(|cache| cache.get(&s.id).copied())
+                                .filter(|(seq, _)| *seq == seq_now);
+                            let results_count = match cached {
+                                Some((_, count)) => count,
+                                None => match manager.snapshot(&s.id, 8 * 1024) {
+                                    Ok(snapshot) => {
+                                        let mut emulator = chorus_term::Emulator::new(40, 160);
+                                        let _ = emulator.feed(snapshot.tail.as_bytes());
+                                        let blocks = chorus_core::report::parse_blocks(
+                                            &emulator.screen_text(),
+                                        );
+                                        let count =
+                                            chorus_core::report::collect_results(&blocks).len();
+                                        if let Ok(mut cache) = results_cache.lock() {
+                                            cache.insert(s.id.clone(), (seq_now, count));
+                                        }
+                                        count
                                     }
-                                    count
-                                }
-                                Err(_) => 0,
-                            },
-                        };
-                        row["approval_pending"] = json!(pending);
-                        row["results_count"] = json!(results_count);
+                                    Err(_) => 0,
+                                },
+                            };
+                            row["approval_pending"] = json!(pending);
+                            row["results_count"] = json!(results_count);
+                        }
+                        row
+                    };
+                    let mut list: Vec<Value> = sessions.into_iter().map(&mut describe).collect();
+                    if let Ok(interrupted) = manager.interrupted() {
+                        list.extend(interrupted.into_iter().map(&mut describe));
                     }
-                    row
-                };
-                let mut list: Vec<Value> = sessions.into_iter().map(&mut describe).collect();
-                if let Ok(interrupted) = manager.interrupted() {
-                    list.extend(interrupted.into_iter().map(&mut describe));
+                    // 已退出的历史会话补在后面（标 historical，前端可区分）
+                    let known: std::collections::HashSet<String> = list
+                        .iter()
+                        .filter_map(|row| row["id"].as_str().map(str::to_string))
+                        .collect();
+                    for row in historical {
+                        let id = row["id"].as_str().unwrap_or("").to_string();
+                        if !known.contains(&id) {
+                            list.push(row);
+                        }
+                    }
+                    json!({"ok": true, "sessions": list})
                 }
-                json!({"ok": true, "sessions": list})
-            }
-            Err(err) => error_json(&err),
-        }),
+                Err(err) => error_json(&err),
+            })
+        }
         "resume" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             Outcome::Reply(match manager.resume(session) {
