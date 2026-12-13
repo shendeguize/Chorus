@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.43] - 2026-12-14
+
+### Fixed
+- **TUI 的 8 个面板参数名存实亡**。逐个实测 `--policy` / `--audit` / `--plugins` /
+  `--pairing` / `--sync` / `--agents` / `--results` / `--prune`：
+  - 非 tty 下全部报 `Device not configured (os error 6)`
+  - tty 下全部只显示普通界面，**一个面板都没打开**
+  - 根因：面板渲染被包在 `if snapshot { … }` 里，而面板参数**不隐含 snapshot**
+  - 修复：8 个面板参数任一为真即自动 `snapshot = true`
+
+### Verified
+修复后不带 `--snapshot` 四个面板都正确渲染：
+```
+--policy  → ┌审 批 策 略 ─…┐
+--audit   → ┌安 全 审 计 ─…┐
+--plugins → ┌插 件 ─…┐（没有可用插件）
+--agents  → 选择 agent（↑/↓ 移动 · Enter 创建 · Esc 关闭）
+```
+- `check-interactive.sh` 增加第 4 项：每个面板参数必须出现在「隐含 snapshot」判定块里。
+
+### Note（一次检查写错的教训）
+反向验证时发现初版检查**有漏洞**：它只查变量是否出现在整个文件里，
+删掉 `policy_panel` 后仍报通过。改为「定位判定块 → 块内必须含该变量」后才抓到
+（`FAIL TUI 面板参数不可达`）。**第一次写对检查不代表检查是对的。**
+
 ## [0.9.42] - 2026-12-14
 
 ### Added
