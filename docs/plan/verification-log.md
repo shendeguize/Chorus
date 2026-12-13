@@ -5617,6 +5617,12 @@ rn）
   删掉 `policy_panel` 后仍报通过。改为「定位判定块 → 块内必须含该变量」后才抓到
   （`FAIL TUI 面板参数不可达`）。**第一次写对检查不代表检查是对的。**
 
+## V-2026-12-14-446 · v0.9.43 发布（TUI 面板参数真能用）
+
+- tag `v0.9.43` → release workflow 全绿，5 个产物
+- 本版：8 个 TUI 面板参数现在会自动启用 snapshot，单独传也能看到面板
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.43
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
