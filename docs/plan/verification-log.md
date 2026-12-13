@@ -4489,6 +4489,12 @@
 - E2E 修复两处脚本问题：`cmd 2>&1 | grep` 在 `set -e` 下会因 pipefail 提前退出；
   `grep -v` 无匹配时返回 1 也会中断。均改为「捕获到文件 + 显式判 rc」。
 
+## V-2026-12-13-364 · v0.9.1 发布（worktree 合并闭环）
+
+- tag `v0.9.1` → release workflow 6 job 全绿
+- 本版：worktree-status 预览 / worktree-merge 合并（冲突完全回滚、脏仓库拒绝合并）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.1
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
