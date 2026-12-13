@@ -5098,6 +5098,12 @@
 - **一次自我误判**：我先在 stderr 里找「daemon 连接断开」没找到，以为 notice 没生效；
   实际 notice 只进 UI 状态、不写日志 —— 是我找错了地方。加调试输出后才确认它确实发布了。
 
+## V-2026-12-13-408 · v0.9.24 发布（daemon 断连不再静默）
+
+- tag `v0.9.24` → release workflow 6 job 全绿
+- 本版：daemon 崩溃时状态栏显示「连接断开（原因），正在重连…」，不再静默冻结
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.24
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
