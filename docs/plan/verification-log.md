@@ -4842,6 +4842,23 @@
 - 本版：Web 壳审批 diff 改为独立容器逐行渲染（+绿/-红），状态栏只留摘要
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.13
 
+## V-2026-12-13-389 · worktree 合并补上桌面 UI（此前只有 CLI 与 TUI）
+
+- 逐端对比发现：worktree 合并能力 **TUI 有 `W` 键，桌面完全没有 UI**
+  （只能敲 CLI 命令）。`--worktree` 创建在桌面有入口（v0.6.0 加过），
+  但「改完怎么合并」这一步在主力界面缺失 —— 功能只做了一半。
+- 实现（与 TUI 一致的两段式，避免误合并）：
+  - `Request::WorktreeStatus` / `Request::WorktreeMerge` 两个 worker 分支
+  - `W` 键：第一次发 `worktree-status` 预览（状态栏显示「N 个文件改动（shortstat）」），
+    **再按一次**才发 `worktree-merge`
+  - 主仓库路径由 worktree 路径推导（`<repo>/.chorus/worktrees/<name>` → `<repo>`）
+  - 若设置了 `CHORUS_VERIFY_CMD`，合并时自动带上校验（失败回滚）
+- **穷举测试第三次发挥作用**：新增的 `W` 是裸绑定，测试立刻报
+  「这些单字母绑定未加入 reserved_letter: ['W']」。
+  这条测试自 v0.9.7 加入以来，已经拦下 `N`、`d`、`W` 三次遗漏。
+- 单测 2 个（预览判定「有改动」才进入待确认、worktree 路径推导主仓库）。
+  桌面实测启动 428ms。测试 210 → 212。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

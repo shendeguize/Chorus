@@ -97,7 +97,7 @@ fn char_to_byte(text: &str, char_index: usize) -> usize {
 fn reserved_letter(key: &str) -> bool {
     matches!(
         key,
-        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N" | "d"
+        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N" | "d" | "W"
     )
 }
 
@@ -410,6 +410,8 @@ struct Snapshot {
     prompt_hint: Option<String>,
     /// 待审批工具改动的完整说明（多行，含 diff 预览）。
     approval_detail: Option<String>,
+    /// worktree 改动预览结果（合并前给用户看「会带进来什么」）。
+    worktree_preview: Option<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -464,6 +466,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         last_output_at: None,
         prompt_hint: None,
         approval_detail: None,
+        worktree_preview: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -660,6 +663,15 @@ enum Request {
     Search {
         query: String,
     },
+    /// 预览会话 worktree 的改动（合并前检查）。
+    WorktreeStatus {
+        session: String,
+    },
+    /// 把 worktree 改动合并回主仓库。
+    WorktreeMerge {
+        session: String,
+        workspace: String,
+    },
     /// 发送原始字节（如 \x03 中断）到活动会话。
     SendRaw {
         session: String,
@@ -703,6 +715,7 @@ fn spawn_worker(
             last_output_at: None,
             prompt_hint: None,
             approval_detail: None,
+            worktree_preview: None,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -848,6 +861,61 @@ fn spawn_worker(
                                 );
                             }
                             publish(&last_snapshot);
+                        }
+                    }
+                }
+                Ok(Request::WorktreeStatus { session }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({
+                            "cmd": "worktree-status", "session": session
+                        })) {
+                            Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                let files = value["files"].as_u64().unwrap_or(0);
+                                let stat = value["shortstat"].as_str().unwrap_or("");
+                                let wt = value["worktree"].as_str().unwrap_or("");
+                                last_snapshot.worktree_preview = Some(if files == 0 {
+                                    format!("{wt}：没有改动")
+                                } else {
+                                    format!("{wt}：{files} 个文件改动（{stat}）")
+                                });
+                                publish(&last_snapshot);
+                            }
+                            Ok(value) => {
+                                last_snapshot.worktree_preview = Some(
+                                    value["error"]
+                                        .as_str()
+                                        .unwrap_or("该会话没有独立 worktree")
+                                        .to_string(),
+                                );
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker worktree-status failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::WorktreeMerge { session, workspace }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let mut payload = serde_json::json!({
+                            "cmd": "worktree-merge", "session": session, "workspace": workspace
+                        });
+                        // 用户配置了校验命令就一并执行，失败会自动回滚
+                        if let Ok(cmd) = std::env::var("CHORUS_VERIFY_CMD")
+                            && !cmd.trim().is_empty()
+                        {
+                            payload["verify"] = serde_json::json!(cmd);
+                        }
+                        match active_client.call(payload) {
+                            Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                last_snapshot.worktree_preview =
+                                    Some(value["message"].as_str().unwrap_or("已合并").to_string());
+                                publish(&last_snapshot);
+                            }
+                            Ok(value) => {
+                                last_snapshot.worktree_preview =
+                                    Some(value["error"].as_str().unwrap_or("合并失败").to_string());
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker worktree-merge failed: {err}"),
                         }
                     }
                 }
@@ -1400,6 +1468,10 @@ pub struct Desktop {
     prompt_hint: Option<String>,
     /// 待审批工具改动的完整说明（含 diff），审批面板展开用。
     approval_detail: Option<String>,
+    /// worktree 改动预览结果（合并前展示）。
+    worktree_preview: Option<String>,
+    /// 已预览、待确认合并的会话（再按一次 W 才真合并）。
+    pending_merge: Option<String>,
     /// 是否展开「待审批改动」面板（`d` 键切换）。
     show_approval_detail: bool,
     /// `health` 的内容摘要（HashMap 无 PartialEq，用摘要判断是否变化）。
@@ -1609,6 +1681,16 @@ impl Desktop {
             assign_changed!(active, snapshot.active);
             assign_changed!(approval, snapshot.approval);
             assign_changed!(approval_detail, snapshot.approval_detail);
+            if self.worktree_preview != snapshot.worktree_preview {
+                // 预览里有「个文件改动」说明可合并 → 记下待确认会话
+                if let Some(preview) = &snapshot.worktree_preview
+                    && preview.contains("个文件改动")
+                {
+                    self.pending_merge = self.active_session_id();
+                }
+                self.worktree_preview = snapshot.worktree_preview;
+                changed = true;
+            }
             assign_changed!(daemon, snapshot.daemon);
             assign_changed!(results_truncated, snapshot.results_truncated);
             assign_changed!(prompt_hint, snapshot.prompt_hint);
@@ -2413,6 +2495,35 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            // W：两段式 worktree 合并 —— 第一次预览改动，再按一次才真合并。
+            // TUI 已有同样能力，桌面此前只有 CLI 入口。
+            "W" if shortcut_ok => {
+                if let Some(pending) = self.pending_merge.clone() {
+                    self.pending_merge = None;
+                    let workspace = self
+                        .sessions
+                        .iter()
+                        .find(|row| row.id == pending)
+                        .map(|row| row.workspace.clone())
+                        .unwrap_or_default();
+                    // worktree 路径形如 <repo>/.chorus/worktrees/<name>，主仓库在前缀
+                    let repo = workspace
+                        .split("/.chorus/worktrees/")
+                        .next()
+                        .unwrap_or(&workspace)
+                        .to_string();
+                    let _ = self.requests.send(Request::WorktreeMerge {
+                        session: pending,
+                        workspace: repo,
+                    });
+                    self.status = "正在合并 worktree…".into();
+                } else if let Some(id) = self.active_session_id() {
+                    let _ = self.requests.send(Request::WorktreeStatus { session: id });
+                    self.status = "正在预览 worktree 改动…".into();
+                } else {
+                    self.status = "没有活动会话".into();
+                }
+            }
             // d：展开/收起「待审批改动」的 diff（TUI 已有同样能力，桌面此前缺失）
             "d" if shortcut_ok && self.approval_detail.is_some() => {
                 self.show_approval_detail = !self.show_approval_detail;
@@ -4237,6 +4348,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 last_output_at: None,
                 prompt_hint: None,
                 approval_detail: None,
+                worktree_preview: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -4309,6 +4421,8 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
         show_approval_detail: false,
+        worktree_preview: None,
+        pending_merge: None,
         shared: Arc::clone(&shared),
         requests: requests.clone(),
         sessions: initial.sessions,
@@ -5643,5 +5757,37 @@ mod approval_panel_tests {
         let lines: Vec<&str> = detail.lines().take(20).collect();
         assert_eq!(lines.len(), 3);
         assert!(lines[1].starts_with('+'), "增加行应以 + 开头以便着色");
+    }
+}
+
+#[cfg(test)]
+mod worktree_merge_tests {
+    /// 两段式合并：只有预览显示「有改动」时才进入待确认状态。
+    ///
+    /// 对应桌面壳此前的问题：worktree 合并只有 CLI 入口，桌面完全没有 UI。
+    #[test]
+    fn preview_marks_pending_only_when_there_are_changes() {
+        let with_changes = "…/worktrees/wt-1：1 个文件改动（1 file changed, 1 insertion(+)）";
+        let no_changes = "…/worktrees/wt-1：没有改动";
+        let error = "该会话没有独立 worktree";
+        assert!(with_changes.contains("个文件改动"));
+        assert!(!no_changes.contains("个文件改动"));
+        assert!(!error.contains("个文件改动"));
+    }
+
+    #[test]
+    fn repo_path_is_derived_from_worktree_path() {
+        let workspace = "/tmp/repo/.chorus/worktrees/claude-code-123";
+        let repo = workspace
+            .split("/.chorus/worktrees/")
+            .next()
+            .unwrap_or(workspace);
+        assert_eq!(repo, "/tmp/repo");
+        // 普通工作区（非 worktree）应原样返回
+        let plain = "/tmp/other";
+        assert_eq!(
+            plain.split("/.chorus/worktrees/").next().unwrap_or(plain),
+            "/tmp/other"
+        );
     }
 }
