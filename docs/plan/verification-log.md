@@ -4751,6 +4751,13 @@
   `floor_char_boundary` 对多字节与 ASCII 的行为（含「落在字符中间退到起点」）。
 - 桌面实测启动正常（`window opened in 531ms`）。测试 198 → 202。
 
+## V-2026-12-13-382 · v0.9.10 发布（输入法候选窗跟随光标）
+
+- tag `v0.9.10` → release workflow 6 job 全绿
+- 本版：`bounds_for_range` 用排版几何精确换算（候选窗跟随光标）；
+  `character_index_for_point` 支持鼠标点选
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.10
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
