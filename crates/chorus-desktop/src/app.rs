@@ -757,6 +757,10 @@ enum Request {
     SetHistory {
         enabled: bool,
     },
+    /// 清理已退出的会话（磁盘写满会让 daemon 静默失败，实测踩过 3 次）。
+    Prune {
+        keep: usize,
+    },
     /// 存储统计（会话数/占用/磁盘剩余）。
     StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
@@ -1164,6 +1168,23 @@ fn spawn_worker(
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
+                Ok(Request::Prune { keep }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({
+                            "cmd": "prune", "keep": keep
+                        })) {
+                            Ok(value) => {
+                                let removed = value["removed"].as_u64().unwrap_or(0);
+                                last_snapshot.notice = Some(format!(
+                                    "已清理 {removed} 个已退出会话（保留 {keep} 个）"
+                                ));
+                                needs_refresh = true;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker prune failed: {err}"),
+                        }
+                    }
+                }
                 Ok(Request::SetHistory { enabled }) => {
                     show_history = enabled;
                     needs_refresh = true;
@@ -3657,15 +3678,44 @@ impl gpui::Render for Desktop {
                                 .child("安全审计"),
                         )
                         .when_some(self.storage_summary.clone(), |this, summary| {
+                            let view = cx.entity();
                             this.child(
                                 div()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(c(theme::ELEVATED))
-                                    .text_xs()
-                                    .text_color(c(theme::MUTED))
-                                    .child(summary),
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .bg(c(theme::ELEVATED))
+                                            .text_xs()
+                                            .text_color(c(theme::MUTED))
+                                            .child(summary),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("prune-btn")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .bg(c(theme::ELEVATED))
+                                            .cursor_pointer()
+                                            .hover(|style| style.bg(c(theme::SELECTED)))
+                                            .text_xs()
+                                            .text_color(c(theme::ACCENT))
+                                            .child("清理已退出会话（保留 20 个）")
+                                            .on_click(move |_event, _window, cx| {
+                                                view.update(cx, |state, cx| {
+                                                    let _ = state
+                                                        .requests
+                                                        .send(Request::Prune { keep: 20 });
+                                                    state.status = "正在清理…".into();
+                                                    cx.notify();
+                                                });
+                                            }),
+                                    ),
                             )
                         })
                         .child(

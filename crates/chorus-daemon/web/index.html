@@ -150,6 +150,10 @@
   </div>
   <div id="worktree-status" style="font-size:11px;color:#666;margin:2px 0"></div>
   <div id="quiet-hint" style="display:none;font-size:11px;color:#b8860b;margin:2px 0"></div>
+  <div class="row" style="font-size:11px">
+    <button id="prune-btn" title="删除已退出的会话日志（保留 20 个）">清理已退出会话</button>
+    <span id="prune-status" style="color:#666"></span>
+  </div>
   <div id="prompt-hint" style="display:none;font-size:11px;color:#1a6dd4;margin:2px 0"></div>
   <!-- 待审批改动的完整 diff：多行内容不能压进一行状态文本 -->
   <div id="approval-detail" style="display:none;font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;margin:4px 0;padding:6px;background:#0f1319;border-radius:4px;max-height:200px;overflow:auto"></div>
@@ -1035,6 +1039,13 @@ $("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("session-filter").oninput = () => drawSessions(sessionsCache);
 $("session-status").onchange = () => drawSessions(sessionsCache);
 // 「含历史」：daemon 重启后已退出的会话不在内存里，需要显式请求
+// 清理已退出会话：磁盘写满会让 daemon 静默失败（实测踩过 3 次）
+if ($("prune-btn")) {
+  $("prune-btn").onclick = () => {
+    send({cmd: "prune", keep: 20});
+    $("prune-status").textContent = "正在清理…";
+  };
+}
 if ($("session-all")) {
   $("session-all").onchange = () => send({cmd: "list", health: true, all: $("session-all").checked});
 }

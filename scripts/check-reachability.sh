@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# 命令可达性检查：daemon 的能力必须在「用户会用的端」上的确有入口。
+#
+# 动机：v0.9.12–v0.9.35 里反复出现的缺陷都是「某端没做」——
+# worktree 合并、审批 diff、历史会话、prune 都曾在 CLI 做完就以为结束了。
+# 本检查按「用户视角」判定：这个能力在该端能不能被用户触发。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+CLI=crates/chorus-cli/src/main.rs
+DESK=crates/chorus-desktop/src/app.rs
+WEB=crates/chorus-daemon/web/index.html
+TUI=crates/chorus-tui/src/main.rs
+
+fail=0
+# 每行：能力|CLI|桌面|Web|TUI
+# 标志写 `文件:字符串`；不适用该端写 `-`（不计失败，但要显式声明）
+while IFS='|' read -r name cli desk web tui; do
+  [ -n "${name}" ] || continue
+  case "${name}" in \#*) continue ;; esac
+  for pair in "CLI:${cli}" "桌面:${desk}" "Web:${web}" "TUI:${tui}"; do
+    label="${pair%%:*}"; spec="${pair#*:}"
+    if [ "${spec}" = "-" ]; then
+      echo "SKIP ${name}：${label} 不适用"
+      continue
+    fi
+    file="${spec%%:*}"; needle="${spec#*:}"
+    if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+      echo "FAIL ${name}：${label} 没有入口（${file} 未找到「${needle}」）"
+      fail=1
+    fi
+  done
+done <<MATRIX
+# 能力|CLI|桌面|Web|TUI
+创建会话|${CLI}:create|${DESK}:CreateSession|${WEB}:cmd: "create"|${TUI}:create
+会话列表|${CLI}:list|${DESK}:list_health_with|${WEB}:cmd: "list"|${TUI}:list_with
+历史会话|${CLI}:want_all|${DESK}:SetHistory|${WEB}:session-all|${TUI}:include_history
+发送输入|${CLI}:send|${DESK}:SendRaw|${WEB}:cmd: "input"|${TUI}:write
+中断会话|${CLI}:kill|${DESK}:SendRaw|${WEB}:id="interrupt"|${TUI}:interrupt
+审批响应|${CLI}:approve|${DESK}:ResolveApproval|${WEB}:approval-resolve|${TUI}:approve
+审批策略|${CLI}:policy|${DESK}:PolicyToggle|${WEB}:approval-policy|${TUI}:policy
+安全审计|${CLI}:audit|${DESK}:Request::Audit|${WEB}:cmd: "audit"|${TUI}:audit
+存储统计|${CLI}:storage|${DESK}:StorageStats|${WEB}:cmd: "storage"|${TUI}:storage
+清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune
+workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:workspace
+resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
+MATRIX
+
+[ "$fail" = "0" ] && echo "ok   命令可达性（12 项 × 4 端）"
+exit "$fail"

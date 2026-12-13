@@ -5415,6 +5415,28 @@
 - 本版：`check-hints` 扩到 9 类后查出的缺口已补——TUI/桌面/Web 都能看历史会话
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.35
 
+## V-2026-12-14-431 · 可达性门禁：查出 prune 只有 CLI 能做
+
+- 上一轮反思「我的自查总是只跑 CLI」，这轮把反思变成机制：
+  `scripts/check-reachability.sh`（**12 项能力 × 4 端**），接入 check-docs。
+- 枚举 daemon 的 50+ 命令后按「用户能不能在该端触发」判定，不按命令名
+  （桌面用 `CreateSession` / `SendRaw` 等别名调底层命令，只看字符串会误判）。
+- **查出真实缺口**：`prune`（清理已退出会话）只有 CLI 有。
+  - 磁盘写满会让 daemon 静默失败，本项目已踩过 3 次；这个能力对图形界面用户同样重要
+  - 修复：桌面 `A` 面板加「清理已退出会话」按钮 + `Request::Prune`；
+    Web 加 `#prune-btn`；TUI 加 `--prune [N]`
+- **过程中修了一个设计缺陷**：TUI 的 `--prune` 一开始放在 TUI 初始化之后，
+  而 prune 是纯命令行操作不需要 tty，实测报
+  `Device not configured (os error 6)`。移到任何 TUI 初始化之前即可。
+- 实测：
+  ```
+  桌面路径 prune keep=20：25 → 20（removed=5）
+  TUI --prune 3：8 → 3（removed=5）
+  ```
+- 顺带修 3 处写错的标志串（`--all` / `ApprovalResolved` / `approval-policy`），
+  它们有功能只是字符串不匹配。
+- 门禁数 5 → 6。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

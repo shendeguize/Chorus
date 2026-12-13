@@ -82,6 +82,8 @@ fn main() {
     let mut pairing_panel = false;
     let mut plugins_panel = false;
     let mut sync_panel = false;
+    let mut prune_panel = false;
+    let mut prune_keep = 20usize;
     let mut policy_panel = false;
     let mut audit_panel = false;
     let mut filter_arg: Option<String> = None;
@@ -110,6 +112,13 @@ fn main() {
             "--sync" => sync_panel = true,
             "--policy" => policy_panel = true,
             "--audit" => audit_panel = true,
+            // --prune [N]：清理已退出的会话（保留 N 个，默认 20）
+            "--prune" => {
+                prune_panel = true;
+                if let Some(n) = args.next().and_then(|v| v.parse::<usize>().ok()) {
+                    prune_keep = n;
+                }
+            }
             "--filter" => filter_arg = args.next(),
             "--audit-filter" => audit_filter_arg = args.next(),
             "--plugin-filter" => plugin_filter_arg = args.next(),
@@ -135,6 +144,8 @@ fn main() {
         demo,
         session_arg,
         include_history,
+        prune_panel,
+        prune_keep,
         wait_ms,
         pairing_panel,
         plugins_panel,
@@ -163,6 +174,9 @@ struct RunOptions {
     session_arg: Option<String>,
     /// 列表是否包含磁盘上的历史会话。
     include_history: bool,
+    /// 是否执行 prune，以及保留多少个已退出会话。
+    prune_panel: bool,
+    prune_keep: usize,
     wait_ms: u64,
     pairing_panel: bool,
     plugins_panel: bool,
@@ -435,6 +449,8 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         demo,
         session_arg,
         include_history,
+        prune_panel,
+        prune_keep,
         wait_ms,
         pairing_panel,
         plugins_panel,
@@ -449,6 +465,31 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         search_arg,
         agents_panel,
     } = options;
+    // prune 是纯命令行操作，不需要 tty：放在任何 TUI 初始化之前。
+    if prune_panel {
+        let mut client = match &tcp {
+            Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+            None => {
+                #[cfg(unix)]
+                {
+                    DaemonClient::connect_unix(socket.as_ref().expect("socket"))?
+                }
+                #[cfg(not(unix))]
+                {
+                    return Err(std::io::Error::other("非 Unix 平台请使用 --tcp"));
+                }
+            }
+        };
+        match client.call(serde_json::json!({"cmd": "prune", "keep": prune_keep})) {
+            Ok(value) => println!(
+                "已清理 {} 个已退出会话（保留 {} 个）",
+                value["removed"].as_u64().unwrap_or(0),
+                prune_keep
+            ),
+            Err(err) => eprintln!("清理失败: {err}"),
+        }
+        return Ok(());
+    }
     let target = match (&tcp, &socket) {
         (Some(addr), _) => addr.clone(),
         (None, Some(path)) => path.display().to_string(),

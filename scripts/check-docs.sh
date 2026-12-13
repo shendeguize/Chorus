@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 命令可达性（12 项能力 × 4 端）
+if [ -x scripts/check-reachability.sh ]; then
+  if ! ./scripts/check-reachability.sh >/tmp/chorus-reach.log 2>&1; then
+    echo "FAIL 命令可达性:"; grep -v '^SKIP' /tmp/chorus-reach.log; fail=1
+  else
+    grep '^ok' /tmp/chorus-reach.log
+  fi
+fi
+
 # 用户提示一致性（信任/登录/静默/中断键/链接优先级）
 if [ -x scripts/check-hints.sh ]; then
   if ! ./scripts/check-hints.sh >/tmp/chorus-hints.log 2>&1; then
