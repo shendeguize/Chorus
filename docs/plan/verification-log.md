@@ -4836,6 +4836,12 @@
 - **这已经是同一缺陷的第三个端**：TUI（v0.8.3 有）→ 桌面（v0.9.12 补）→ Web（本版补）。
   三端 UI 技术栈不同（ratatui / GPUI / DOM），但**同一个数据被压平**的问题重复出现两次。
 
+## V-2026-12-13-388 · v0.9.13 发布（Web 审批 diff 逐行渲染）
+
+- tag `v0.9.13` → release workflow 6 job 全绿
+- 本版：Web 壳审批 diff 改为独立容器逐行渲染（+绿/-红），状态栏只留摘要
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.13
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
