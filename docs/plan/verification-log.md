@@ -5071,6 +5071,12 @@
 - 顺带确认：桌面空态（无会话）有引导文案与「新建会话（N）」按钮；
   无 daemon 时会自动拉起（首次 482ms，第二次 103ms）。
 
+## V-2026-12-13-406 · v0.9.23 发布（错误信息可操作）
+
+- tag `v0.9.23` → release workflow 6 job 全绿
+- 本版：agent 未安装时不再打印整条 PATH，改为一句可操作提示 + 三条建议
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.23
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
