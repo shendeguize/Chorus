@@ -5588,6 +5588,12 @@ rn）
   说明 TUI 的状态机设计比桌面严谨 —— 桌面是没有 guard 的裸绑定。
 - 门禁数 6 → 7。
 
+## V-2026-12-14-444 · v0.9.42 发布（交互可达性门禁）
+
+- tag `v0.9.42` → release workflow 全绿，5 个产物
+- 本版：第 7 道门禁 `check-interactive.sh`（Web 按钮处理器 / 桌面与 TUI 按键冲突）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.42
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
