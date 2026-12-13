@@ -4981,6 +4981,12 @@
   桌面 `A` 键审计面板（桌面此前无任何运维能力）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.18
 
+## V-2026-12-13-399 · v0.9.19 发布（桌面审批策略面板）
+
+- tag `v0.9.19` → release workflow 6 job 全绿
+- 本版：桌面 `P` 键审批策略面板（列出/添加/删除自动通过前缀，增删写审计）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.19
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
