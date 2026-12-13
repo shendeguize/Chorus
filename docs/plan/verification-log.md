@@ -4865,6 +4865,27 @@
 - 本版：桌面 `W` 键两段式合并（预览 → 确认），主仓库路径自动推导
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.14
 
+## V-2026-12-13-391 · Web 壳补 worktree 合并入口（三端对齐完成）
+
+- 上轮补了桌面，本轮补最后一端：**Web 壳同样只有创建、没有合并**。
+- 实现（与 TUI/桌面一致的两段式）：
+  - `#worktree-preview` / `#worktree-merge` 两个按钮 + `#worktree-status` 状态行
+  - `renderWorktreeStatus` / `renderWorktreeMerged` 处理响应
+    （daemon 不回显请求 id，按返回字段区分：`files` → 预览，`message`/`error` → 合并结果）
+  - 主仓库路径从 worktree 路径推导（去掉 `/.chorus/worktrees/<name>`）
+- 实测（CDP 点击真实按钮）：
+  ```
+  预览：1 个文件改动（1 file changed, 1 insertion(+), 1 deletion(-)）
+  确认：已合并 4569acf…（改动已暂存到主仓库，未自动提交）
+  主仓库 a.py 确实变为 v = 999，git status 显示 M a.py
+  ```
+- E2E：`web-worktree-merge-ok`。
+- **又一次踩到同一个坑（第 4 次）**：改完 HTML 后直接测，页面始终没有绑定 ——
+  因为 `web.rs` 用 `include_str!("../web/index.html")` 把页面**编译进二进制**，
+  我测的是旧 daemon。重新 `cargo build` 后立刻正常。
+  已把「改静态资源后必须重新构建」写进本轮记录。
+- 三端 worktree 合并入口至此齐全：TUI `W` / 桌面 `W` / Web 按钮。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

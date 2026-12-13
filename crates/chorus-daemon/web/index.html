@@ -140,6 +140,12 @@
     <button id="approve">批准</button>
     <button id="deny">拒绝</button>
   </div>
+  <!-- worktree 合并：创建有入口，收尾也必须有（此前只有 CLI） -->
+  <div class="row" id="worktree-row" style="display:none">
+    <button id="worktree-preview">预览 worktree 改动</button>
+    <button id="worktree-merge" style="display:none">确认合并</button>
+  </div>
+  <div id="worktree-status" style="font-size:11px;color:#666;margin:2px 0"></div>
   <!-- 待审批改动的完整 diff：多行内容不能压进一行状态文本 -->
   <div id="approval-detail" style="display:none;font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;margin:4px 0;padding:6px;background:#0f1319;border-radius:4px;max-height:200px;overflow:auto"></div>
   <div id="info" style="color:#888;font-size:12px"></div>
@@ -172,6 +178,41 @@ let auditEntries = [];
 let pluginsCache = [];
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
+
+// worktree 合并：两段式（先预览改动，再确认），避免误合并改坏主仓库。
+let pendingMerge = null;
+const worktreeStatus = (text) => {
+  const box = $("worktree-status");
+  if (box) box.textContent = text;
+};
+const showWorktreeRow = (visible) => {
+  const row = $("worktree-row");
+  if (row) row.style.display = visible ? "flex" : "none";
+};
+window.renderWorktreeStatus = (msg) => {
+  if (!msg.ok) {
+    worktreeStatus(msg.error || "该会话没有独立 worktree");
+    $("worktree-merge").style.display = "none";
+    pendingMerge = null;
+    return;
+  }
+  const files = msg.files || 0;
+  worktreeStatus(files === 0
+    ? "worktree 没有改动"
+    : `${files} 个文件改动（${msg.shortstat || ""}）`);
+  if (files > 0 && session) {
+    pendingMerge = session;
+    $("worktree-merge").style.display = "inline-block";
+  } else {
+    $("worktree-merge").style.display = "none";
+    pendingMerge = null;
+  }
+};
+window.renderWorktreeMerged = (msg) => {
+  worktreeStatus(msg.ok ? (msg.message || "已合并") : (msg.error || "合并失败"));
+  $("worktree-merge").style.display = "none";
+  pendingMerge = null;
+};
 
 // 待审批改动：逐行渲染，新增行绿色、删除行红色。
 // 之前把整个 detail 拼进一行状态文本，用户看不出哪行是改动。
@@ -309,6 +350,11 @@ function ageLabel(createdMs) {
 }
 
 function drawSessions(rows) {
+  // 会话列表刷新时同步 worktree 合并区的可见性
+  if ($("worktree-row")) {
+    showWorktreeRow(!!session);
+    if (!session) { pendingMerge = null; const b = $("worktree-merge"); if (b) b.style.display = "none"; }
+  }
   sessionsCache = rows;
   const box = $("sessions"); box.innerHTML = "";
   const filter = ($("session-filter")?.value || "").trim().toLowerCase();
@@ -504,6 +550,14 @@ function connect() {
   ctrl.onopen = () => ctrl.send(JSON.stringify({cmd: "hello", token}));
   ctrl.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    // worktree 预览 / 合并的响应（靠返回字段区分，daemon 不回显请求 id）
+    if (msg.worktree !== undefined && msg.files !== undefined) {
+      window.renderWorktreeStatus(msg);
+    } else if (msg.worktree !== undefined && msg.message !== undefined) {
+      window.renderWorktreeMerged(msg);
+    } else if (msg.worktree !== undefined && msg.error !== undefined) {
+      window.renderWorktreeMerged(msg);
+    }
     if (Array.isArray(msg.hits) && msg.query !== undefined) {
       window.renderGlobalSearch(msg);
     }
@@ -888,6 +942,22 @@ $("vault-rotate").onclick = () => {
   setTimeout(() => { send({cmd: "vault-status"}); send({cmd: "peers"}); }, 300);
 };
 $("approve").onclick = () => { if (session) send({cmd: "approval-resolve", session, approved: true}); };
+// worktree 合并：两段式（先预览改动，再确认），避免误合并改坏主仓库
+$("worktree-preview").onclick = () => {
+  if (!session) { worktreeStatus("先选择一个会话"); return; }
+  showWorktreeRow(true);
+  worktreeStatus("正在预览…");
+  send({cmd: "worktree-status", session});
+};
+$("worktree-merge").onclick = () => {
+  if (!pendingMerge) return;
+  const row = (sessionsCache || []).find((s) => s.id === pendingMerge);
+  const ws = (row && row.workspace) || "";
+  // 主仓库路径 = worktree 路径去掉 /.chorus/worktrees/<name>
+  const repo = ws.split("/.chorus/worktrees/")[0] || ws;
+  worktreeStatus("正在合并…");
+  send({cmd: "worktree-merge", session: pendingMerge, workspace: repo});
+};
 $("deny").onclick = () => { if (session) send({cmd: "approval-resolve", session, approved: false}); };
 $("pair-init").onclick = () => send({cmd: "pair-initiate", peer: $("peer-pubkey").value.trim()});
 $("pair-confirm").onclick = () => { if (pairing.id) send({cmd: "pair-confirm", id: pairing.id}); else log("先发起配对"); };

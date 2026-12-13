@@ -111,6 +111,15 @@ grep -q 'startsWith("+")' "$wa_page" \
   || { echo "Web 页面未对 + 行着色"; exit 1; }
 echo "web-approval-detail-ok: Web 页面逐行渲染 diff（+ 绿 / - 红）"
 
+# Web 壳的 worktree 合并入口（此前只有 CLI 与 TUI）
+grep -q 'id="worktree-preview"' "$wa_page" \
+  || { echo "Web 页面缺少 worktree 预览按钮"; exit 1; }
+grep -q 'worktree-merge' "$wa_page" \
+  || { echo "Web 页面缺少 worktree 合并入口"; exit 1; }
+grep -q '/.chorus/worktrees/' "$wa_page" \
+  || { echo "Web 页面未从 worktree 路径推导主仓库"; exit 1; }
+echo "web-worktree-merge-ok: Web 页面具备两段式 worktree 合并入口"
+
 # 5) TUI 面板显示 worktree 开关
 ./target/debug/chorus-daemon --socket "$tmp/t.sock" --data-dir "$tmp/tdata" >"$tmp/tuid.log" 2>&1 &
 tui_daemon=$!
