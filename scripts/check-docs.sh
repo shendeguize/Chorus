@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 死代码（pub fn 零调用）
+if [ -x scripts/check-dead-code.sh ]; then
+  if ! ./scripts/check-dead-code.sh >/tmp/chorus-dead.log 2>&1; then
+    echo "FAIL 存在死代码:"; cat /tmp/chorus-dead.log; fail=1
+  else
+    echo "ok   无未调用的 public 函数"
+  fi
+fi
+
 # 文档-实现一致性（按键/子命令/平台状态）
 if [ -x scripts/check-claims.sh ]; then
   if ! ./scripts/check-claims.sh >/tmp/chorus-claims.log 2>&1; then

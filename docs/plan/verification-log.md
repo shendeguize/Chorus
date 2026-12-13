@@ -4521,6 +4521,34 @@
 - 本版：`worktree-merge --verify` 合并后执行校验，失败自动回滚主仓库
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.2
 
+## V-2026-12-13-367 · 40 轮后的覆盖审计 + 死代码门禁
+
+- 做完 worktree 三连（v0.9.0/0.9.1/0.9.2）后，本轮做一次**覆盖审计**，而不是继续加功能。
+- **审计 1：daemon 命令是否都有 E2E 覆盖**
+  初查报告 13 个命令「无 E2E 引用」——核实后**全是误报**：
+  CLI 子命令名与 daemon 命令名不同（`share-create` 在 CLI 是 `share`，
+  `pairing-code` 在 CLI 是 `pair-init`），而配对有 4 个专门脚本。
+  结论：功能覆盖是完整的，只是命令名不同层级不同名。
+- **审计 2：有没有「加了 public API 但没人用」**
+  查出 5 个，逐个核实：
+  | 位置 | 结论 |
+  | --- | --- |
+  | `AcpSession::try_permission` | 真死代码（实际走 trait 的 `take_permission`）→ 删 |
+  | `AcpSession::reader_finished` | 上轮为消 clippy 警告加的，无人调用 → 删（连字段一起） |
+  | `SessionManager::session_exists_in_log` | 真死代码 → 删 |
+  | `LogStats::appends` | getter 无人用（字段仍被 record 递增）→ 只删 getter |
+  | `Client::audit_unified` / `audit_unified_filtered` | 真死代码（CLI 用 `_window`）→ 删 |
+  | `Emulator::screen_text_reflowed` | 无人用（`prompt.rs` 直接用 `reflow_urls`）→ 删 |
+  | mobile-core 的 `approve`/`session_output` | **误报**：由 Swift/Kotlin 经 uniffi 调用 → 排除 |
+- **新增 `scripts/check-dead-code.sh`**（接入 check-docs）：
+  扫描所有 `pub fn`，仓内零调用即报错（排除 mobile-core）。
+  clippy 的 `dead_code` 只查 private，查不到 `pub`，这个盲区由该脚本补上。
+- **反向验证发现脚本本身有缺陷**：最初只匹配 4 空格缩进的 `pub fn`，
+  顶层自由函数（0 缩进）漏检 —— 注入一个无调用函数时**没拦住**。
+  修正正则后重测：`FAIL 发现未被调用的 public 函数: reverse_verify_temp_fn` ✔
+- 清理副作用：删 `reader_done` 字段时一度误删 `LogStats.appends` 字段
+  （导致编译失败），已恢复字段、只删 getter。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

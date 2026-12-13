@@ -966,10 +966,6 @@ impl SessionManager {
     }
 
     /// 订阅不存在的会话时是否应返回空回放（由日志决定）。
-    pub fn session_exists_in_log(&self, id: &str) -> Result<bool, CoreError> {
-        Ok(!self.log.replay(id, 0)?.is_empty())
-    }
-
     /// 向会话写入输入。
     pub fn write(&self, id: &str, data: &[u8]) -> Result<(), CoreError> {
         let session = self.get(id)?;

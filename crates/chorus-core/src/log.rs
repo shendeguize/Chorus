@@ -69,10 +69,6 @@ pub struct LogStats {
 }
 
 impl LogStats {
-    /// 追加次数。
-    pub fn appends(&self) -> u64 {
-        self.appends.load(Ordering::Relaxed)
-    }
     /// flush 次数。
     pub fn flushes(&self) -> u64 {
         self.flushes.load(Ordering::Relaxed)

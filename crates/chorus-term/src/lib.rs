@@ -53,15 +53,6 @@ impl Emulator {
         self.parser.screen().contents()
     }
 
-    /// 屏幕文本，但把**因终端折行而断开的长 URL**重新拼接成一行。
-    ///
-    /// 背景：登录链接常常超过终端宽度被硬折行，UI 里既不能点也无法完整复制。
-    /// 这里在纯文本层做重排：若某行末尾是未闭合的 URL（行尾无空白且以 `://` 片段开头，
-    /// 或续行紧接 URL 字符），则与下一行合并，直到 URL 结束。
-    pub fn screen_text_reflowed(&self) -> String {
-        reflow_urls(&self.screen_text())
-    }
-
     /// 屏幕是否包含某段文本（大小写敏感）。
     pub fn contains(&self, needle: &str) -> bool {
         self.screen_text().contains(needle)

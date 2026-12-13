@@ -28,8 +28,6 @@ pub struct AcpSession {
     /// 已创建的 ACP 会话 id。
     acp_session_id: String,
     next_id: u64,
-    /// 读线程是否已结束（诊断用）。
-    reader_done: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// ACP 工具权限请求（`session/request_permission`）。
     ///
     /// 会话内核需要把它转成统一的 `ApprovalRequested` 事件；
@@ -112,11 +110,6 @@ pub struct AcpPermissionOption {
 }
 
 impl AcpSession {
-    /// 取出一条待处理的权限请求（非阻塞）。
-    pub fn try_permission(&self) -> Option<AcpPermissionRequest> {
-        self.permissions.try_recv().ok()
-    }
-
     /// 回复权限请求：`allow=true` 选第一个 allow 选项，否则选 reject 选项。
     pub fn respond_permission(
         &mut self,
@@ -144,11 +137,6 @@ impl AcpSession {
     /// 当前 ACP 会话 id（用于持久化，`resume` 时传给 `session/load`）。
     pub fn acp_session_id(&self) -> &str {
         &self.acp_session_id
-    }
-
-    /// 读线程是否已结束（agent 是否已停止产出）。
-    pub fn reader_finished(&self) -> bool {
-        self.reader_done.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -187,7 +175,6 @@ impl AcpSession {
 
         let (tx, rx) = channel::<Vec<u8>>();
         let (perm_tx, perm_rx) = channel::<AcpPermissionRequest>();
-        let reader_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         let mut session = Self {
             child,
@@ -196,7 +183,6 @@ impl AcpSession {
             permissions: perm_rx,
             acp_session_id: String::new(),
             next_id: 0,
-            reader_done: reader_done.clone(),
         };
         // 握手必须在启动读线程之前完成：否则响应会被读线程消费掉，握手永远拿不到结果。
         let mut reader = BufReader::new(stdout);
@@ -243,7 +229,6 @@ impl AcpSession {
         session.acp_session_id = id;
 
         // 握手完成后移交读线程：把后续通知转成文本字节推给会话内核。
-        let done_flag = reader_done;
         std::thread::spawn(move || {
             for line in reader.lines().map_while(Result::ok) {
                 // 权限请求必须单独上报：它是 JSON-RPC 请求，需要「回复」而不是显示
@@ -259,7 +244,6 @@ impl AcpSession {
                     break;
                 }
             }
-            done_flag.store(true, std::sync::atomic::Ordering::SeqCst);
         });
         Ok(session)
     }

@@ -306,20 +306,6 @@ impl DaemonClient {
         Ok(reply["entries"].as_array().cloned().unwrap_or_default())
     }
 
-    /// 统一安全审计（策略/密钥轮换/插件/凭据，按时间倒序），可按来源过滤。
-    pub fn audit_unified(&mut self, limit: usize) -> std::io::Result<Vec<Value>> {
-        self.audit_unified_filtered(limit, None)
-    }
-
-    /// 按来源过滤的统一审计。
-    pub fn audit_unified_filtered(
-        &mut self,
-        limit: usize,
-        source: Option<&str>,
-    ) -> std::io::Result<Vec<Value>> {
-        self.audit_unified_window(limit, source, None, None)
-    }
-
     /// 按来源与时间窗口过滤统一审计。
     pub fn audit_unified_window(
         &mut self,
