@@ -180,6 +180,7 @@ fn reserved_letter(key: &str) -> bool {
             | "A"
             | "P"
             | "D"
+            | "L"
     )
 }
 
@@ -2929,9 +2930,10 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
-            // H：会话列表是否包含历史（daemon 重启后已退出的会话不在内存里，
-            // 只加 CLI --all 的话图形界面用户永远看不到它们）
-            "H" if shortcut_ok => {
+            // L：会话列表是否包含历史（daemon 重启后已退出的会话不在内存里）。
+            // 注意：**不能复用 H** —— H 已绑定「导出 HTML」，后写的分支永远不可达，
+            // 实测历史会话功能因此完全失效。
+            "L" if shortcut_ok => {
                 self.show_history = !self.show_history;
                 let _ = self.requests.send(Request::SetHistory {
                     enabled: self.show_history,
@@ -2952,11 +2954,6 @@ impl Desktop {
                 } else {
                     self.status = "已关闭审批策略".into();
                 }
-            }
-            // D：导出诊断包（排障用；桌面此前只有 CLI 能出）
-            "D" if shortcut_ok => {
-                let _ = self.requests.send(Request::Diagnostics);
-                self.status = "正在收集诊断包…".into();
             }
             // D：导出诊断包（排障用；桌面此前只有 CLI 能出）
             "D" if shortcut_ok => {
@@ -6471,6 +6468,39 @@ mod approval_panel_tests {
         let lines: Vec<&str> = detail.lines().take(20).collect();
         assert_eq!(lines.len(), 3);
         assert!(lines[1].starts_with('+'), "增加行应以 + 开头以便着色");
+    }
+}
+
+#[cfg(test)]
+mod key_conflict_tests {
+    /// 同一个小写/大写字母键不能被绑定两次。
+    ///
+    /// 实测踩到：`H` 既绑了「导出 HTML」又绑了「切换历史会话」，
+    /// 后写的分支永远不可达，历史会话功能在桌面**完全用不了**，
+    /// 而编译器和 clippy 都不报警（两条是独立的 if-guard 分支，不是 match arm）。
+    #[test]
+    fn no_duplicate_single_letter_bindings() {
+        let source = include_str!("app.rs");
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for line in source.lines() {
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix('"')
+                && let Some(key) = rest.chars().next()
+                && key.is_ascii_alphabetic()
+                && rest[key.len_utf8()..].starts_with("\" if shortcut_ok")
+            {
+                *counts.entry(key.to_string()).or_insert(0) += 1;
+            }
+        }
+        let dupes: Vec<String> = counts
+            .iter()
+            .filter(|(_, count)| **count > 1)
+            .map(|(key, count)| format!("{key} x{count}"))
+            .collect();
+        assert!(
+            dupes.is_empty(),
+            "这些单字母键被绑定了多次（后写的分支不可达）: {dupes:?}"
+        );
     }
 }
 

@@ -34,7 +34,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
-> 验证规模：**218 个测试**、**89 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
+> 验证规模：**219 个测试**、**89 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
@@ -162,6 +162,7 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `A` | 打开/关闭运维面板（安全审计 + 存储占用与磁盘剩余） |
 | `P` | 打开/关闭审批策略（哪些工作区前缀可自动通过审批） |
 | `D` | 导出诊断包到临时目录（排障时一次性收集） |
+| `L` | 切换会话列表是否包含历史会话（重启后已退出的） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
 `d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。
