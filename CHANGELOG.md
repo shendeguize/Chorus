@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.19] - 2026-12-13
+
+### Added
+- **桌面壳审批策略面板**（`P` 键）。上一版补齐了审计，这轮补安全相关的第二项：
+  哪些工作区前缀可以**自动通过**工具审批。
+  - 面板列出当前前缀；输入框输入后 `Enter` 添加，点击行删除
+  - `Request::PolicyList` / `Request::PolicyToggle` 两个 worker 分支
+  - 增删都会写审计（上一版补的 `record_security_audit`）
+
+### Verified
+- E2E：`policy-toggle-ok` —— allow 后出现在 list，deny 后消失。
+- **穷举测试第 5 次拦下遗漏**：新增的 `P` 是裸绑定，测试立刻报
+  「这些单字母绑定未加入 reserved_letter: ['P']」。
+
+### Note
+- 一次自我误判：我最初用脚本连续对**同一前缀**先 allow 再 deny，
+  结果 `policy` 变成 `[]`，一度以为策略没生效。实际是 deny 把它删掉了 ——
+  用 CLI 单独验证才看清。**测试写法错误会伪装成产品缺陷。**
+- 一次脚本编辑事故：把 `kill` 与 `echo` 移进 Python heredoc 内部，
+  导致 E2E 超时；修正 heredoc 边界后恢复。
+
 ## [0.9.18] - 2026-12-13
 
 ### Fixed
