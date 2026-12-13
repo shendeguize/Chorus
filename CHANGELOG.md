@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.23] - 2026-12-13
+
+### Fixed
+- **「agent 没安装」的错误信息把整条 PATH 灌给用户**。
+  `portable-pty` 会把完整 PATH 与每个失败候选拼进错误，一串几十个目录：
+  ```
+  spawn failed: Unable to spawn x because:
+  No viable candidates found in PATH "/Users/…/.cargo/bin:/opt/homebrew/bin:…"
+  ```
+  真正的信息只有「找不到这个程序」。现在收敛为可操作提示：
+  ```
+  无法启动 `nonexistent-agent`：可执行文件不在 PATH 中。
+  请先安装它，或用 `chorus-cli agents` 检查是否被识别；也可以直接传绝对路径作为 --program。
+  ```
+  只在错误来自 portable-pty 的解析失败时改写，其它 spawn 错误原样透传。
+
+### Verified
+- E2E：`spawn-error-ok`（含「不在 PATH 中」、不含 `viable candidates`、总长 < 400 字符）。
+- 顺带确认桌面空态：无会话时有引导文案与「新建会话（N）」按钮；
+  无 daemon 时自动拉起（首次 482ms / 再次 103ms）。
+
 ## [0.9.22] - 2026-12-13
 
 ### Fixed
