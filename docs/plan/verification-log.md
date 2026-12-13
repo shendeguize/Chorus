@@ -5104,6 +5104,27 @@
 - 本版：daemon 崩溃时状态栏显示「连接断开（原因），正在重连…」，不再静默冻结
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.24
 
+## V-2026-12-14-409 · 真实 agent 干活时发现「需要登录」是误报
+
+- 本轮做真实任务：准备一个测试失败的 Python 仓库（`add(2,3)` 返回 `-1` 而非 `5`），
+  让 claude 修好并跑测试。
+- claude 卡在 `Bash(...) Waiting…`（它自身的状态问题），但过程中暴露了 **Chorus 的误报**：
+  状态栏显示「agent 需要登录：按 u 复制链接…」，而屏幕上**没有任何登录提示**。
+- 根因：`status_line()` 只要缓冲区里找到 URL 就无条件显示「需要登录」。
+  而 claude 的账单说明里带了一个**普通文档链接**：
+  ```
+  https://code.claude.com/docs/en/auto-mode-classifier-billing
+  ```
+  见到 URL 就喊登录，是误报。
+- 修复：新增 `prompt::looks_like_login_url`，只有链接含
+  `login` / `signin` / `authorize` / `oauth` / `/auth` / `sso` / `device-code` /
+  `challenge=` / `redirect_uri` 之一时才认定为登录链接。
+- 验证：
+  - 修复后同一会话状态栏变为「已就绪（已静默 9m27s · agent 可能已卡住）」——
+    既准确又给出了更有用的信息
+  - 单测 2 个：文档链接不误报（3 例）、真实登录链接能识别（4 例）
+  - 测试数 212 → 214
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

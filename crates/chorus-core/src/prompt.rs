@@ -16,6 +16,30 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
+/// 判断一个 URL 是否像「登录链接」。
+///
+/// 不能见到 URL 就当成登录链接：agent 的输出里经常夹带文档链接
+/// （实测 claude 的账单说明里有 `code.claude.com/docs/...`，
+/// 导致状态栏误报「需要登录」）。
+pub fn looks_like_login_url(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    const LOGIN_HINTS: &[&str] = &[
+        "login",
+        "log-in",
+        "signin",
+        "sign-in",
+        "authorize",
+        "oauth",
+        "auth/",
+        "/auth",
+        "sso",
+        "device-code",
+        "challenge=",
+        "redirect_uri",
+    ];
+    LOGIN_HINTS.iter().any(|hint| lower.contains(hint))
+}
+
 /// 从屏幕文本中提取最长的 http(s) 链接（会先把折行拼接回去）。
 pub fn extract_url(text: &str) -> Option<String> {
     let reflowed = reflow_urls(text);
@@ -78,6 +102,30 @@ fn login_hint(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn docs_url_is_not_a_login_hint() {
+        // 实测 claude 的账单说明会带这个链接；见到 URL 就喊「需要登录」是误报
+        assert!(!looks_like_login_url(
+            "https://code.claude.com/docs/en/auto-mode-classifier-billing"
+        ));
+        assert!(!looks_like_login_url(
+            "https://github.com/shendeguize/Chorus"
+        ));
+        assert!(!looks_like_login_url("https://example.com/blog/post"));
+    }
+
+    #[test]
+    fn real_login_urls_are_recognised() {
+        for url in [
+            "https://cursor.com/loginDeepControl?challenge=abc&uuid=1",
+            "https://accounts.example.com/oauth/authorize?client_id=x",
+            "https://console.aws.amazon.com/device-code",
+            "https://sso.company.com/signin",
+        ] {
+            assert!(looks_like_login_url(url), "应识别为登录链接: {url}");
+        }
+    }
 
     #[test]
     fn detects_trust_prompt() {

@@ -447,7 +447,11 @@ impl App {
 
     /// 状态栏文案：登录链接太长放不下，折叠成「按 u 复制」提示。
     pub fn status_line(&self) -> String {
-        if let Some(url) = self.login_url() {
+        // 只在链接确实像登录链接时才提示：agent 输出里常夹带文档链接，
+        // 见到 URL 就喊「需要登录」会误报（实测 claude 的账单说明里就有文档链接）。
+        if let Some(url) = self.login_url()
+            && chorus_core::prompt::looks_like_login_url(&url)
+        {
             return format!(
                 "agent 需要登录：按 u 复制链接（{} 字符）到剪贴板，或用浏览器打开",
                 url.chars().count()
