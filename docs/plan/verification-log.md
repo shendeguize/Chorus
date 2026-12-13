@@ -4400,6 +4400,12 @@
   （3 次采样中位数 ≤3%，实测 0.0%）。
 - 结论：这类「无条件重绘」缺陷在桌面与 TUI 各出现一次，已各自加门禁。
 
+## V-2026-12-13-358 · v0.8.6 发布（TUI 空闲 CPU + 两处节流回归）
+
+- tag `v0.8.6` → release workflow 6 job 全绿
+- 本版：TUI 空载 CPU 7% → 0%；修复节流引入的「按键不重绘」「重连状态不显示」两处回归
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.6
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
