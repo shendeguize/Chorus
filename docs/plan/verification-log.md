@@ -5506,6 +5506,12 @@
   但我没有把它说成「修好了尖峰」。
 - 顺手把 ResultsCache 的复杂类型抽成 `ResultsEntry` 别名（clippy 告警）。
 
+## V-2026-12-14-438 · v0.9.39 发布（性能基线复测）
+
+- tag `v0.9.39` → release workflow 全绿，5 个产物
+- 本版：性能基线复测（四项仍成立）+ 成果计数重解析 2s 下限
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.39
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
