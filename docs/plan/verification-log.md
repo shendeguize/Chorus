@@ -4974,6 +4974,13 @@
   用 CLI 一跑就对了 —— **诊断工具本身也可能误导**。
 - 磁盘第 3 次写满（`target/debug/build` 67 GB），清理后恢复 35 GB。
 
+## V-2026-12-13-398 · v0.9.18 发布（安全审计真正可用 + 桌面 A 键面板）
+
+- tag `v0.9.18` → release workflow 6 job 全绿
+- 本版：审计补写入（策略变更留痕）、改读磁盘、修 unified 来源覆盖；
+  桌面 `A` 键审计面板（桌面此前无任何运维能力）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.18
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
