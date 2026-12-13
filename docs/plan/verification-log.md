@@ -5459,6 +5459,12 @@
 - 一次返工：中途 `git checkout` 把本轮未提交的 `Doctor` 变体一起回退了，
   重做一遍。教训：回退单文件前先确认本轮在该文件里的增量。
 
+## V-2026-12-14-434 · v0.9.37 发布（桌面也能排障）
+
+- tag `v0.9.37` → release workflow 全绿，5 个产物
+- 本版：桌面 `A` 面板自检（按状态着色）、`D` 键导出诊断包
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.37
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
