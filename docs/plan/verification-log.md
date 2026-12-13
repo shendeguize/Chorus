@@ -4455,6 +4455,12 @@
 - **教训**：「最近一次活动时间」这类状态必须用**事件自己的时间戳**，
   不能用「本地处理时间」—— 一旦有回放/补发，后者会系统性失真。
 
+## V-2026-12-13-362 · v0.9.0 发布（卡住的 agent 可见）
+
+- tag `v0.9.0` → release workflow 6 job 全绿
+- 本版：静默判定改用事件时间戳；超过 3 分钟明确提示「可能已卡住，可 Ctrl+C 中断」
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.0
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
