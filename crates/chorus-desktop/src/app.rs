@@ -2373,11 +2373,9 @@ impl Desktop {
                 .prompt_hint
                 .clone()
                 .unwrap_or_else(|| self.status.clone());
-            match chorus_term::reflow_urls(&source)
-                .split_whitespace()
-                .find(|token| token.starts_with("https://") || token.starts_with("http://"))
-                .map(str::to_string)
-            {
+            // 用共享的 extract_url：它会优先挑「像登录链接」的 URL。
+            // 只取第一个 URL 会在屏幕上同时有文档链接时复制错（与 TUI 同类问题）。
+            match chorus_core::prompt::extract_url(&source) {
                 Some(url) => {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
                     self.status = format!("登录链接已复制: {url}");

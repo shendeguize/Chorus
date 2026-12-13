@@ -147,6 +147,7 @@
   </div>
   <div id="worktree-status" style="font-size:11px;color:#666;margin:2px 0"></div>
   <div id="quiet-hint" style="display:none;font-size:11px;color:#b8860b;margin:2px 0"></div>
+  <div id="prompt-hint" style="display:none;font-size:11px;color:#1a6dd4;margin:2px 0"></div>
   <!-- 待审批改动的完整 diff：多行内容不能压进一行状态文本 -->
   <div id="approval-detail" style="display:none;font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;margin:4px 0;padding:6px;background:#0f1319;border-radius:4px;max-height:200px;overflow:auto"></div>
   <div id="info" style="color:#888;font-size:12px"></div>
@@ -245,7 +246,72 @@ let lastOutputLen = -1;
 function render() {
   renderOutput();
   renderQuiet();
+  renderPromptHint();
 }
+// 交互式 CLI 的前置提示（信任目录 / 登录）。
+// TUI 与桌面都走 chorus_core::prompt；Web 是 JS，必须实现同一套判断，
+// 否则同一屏幕在两端给出不同提示（此前 Web 完全没有这类提示）。
+const TRUST_PATTERNS = ["trustthisfolder", "doyoutrust", "quicksafetycheck"];
+const LOGIN_PATTERNS = ["selectloginmethod", "logini", "signin", "authenticate", "pressanykeytologin"];
+const LOGIN_URL_HINTS = ["login", "log-in", "signin", "sign-in", "authorize", "oauth", "auth/", "/auth", "sso", "device-code", "challenge=", "redirect_uri"];
+
+function normalizeForHint(text) {
+  return (text || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function looksLikeLoginUrl(url) {
+  const lower = (url || "").toLowerCase();
+  return LOGIN_URL_HINTS.some((hint) => lower.includes(hint));
+}
+function extractHintUrl(text) {
+  // 优先「像登录链接」的 URL，同类才比长度（与 Rust 侧一致）
+  let best = null;
+  for (const token of (text || "").split(/\s+/)) {
+    if (!/^https?:\/\//.test(token) || token.length <= 16) continue;
+    const cleaned = token.replace(/[│)\],.;"']+$/, "");
+    if (!best) { best = cleaned; continue; }
+    const bestIsLogin = looksLikeLoginUrl(best);
+    const candIsLogin = looksLikeLoginUrl(cleaned);
+    if (!bestIsLogin && candIsLogin) best = cleaned;
+    else if (bestIsLogin === candIsLogin && cleaned.length > best.length) best = cleaned;
+  }
+  return best;
+}
+function detectPromptHint(text) {
+  const plain = normalizeForHint(text);
+  const lastPos = (patterns) => {
+    let best = -1;
+    for (const p of patterns) best = Math.max(best, plain.lastIndexOf(p));
+    return best;
+  };
+  const trust = lastPos(TRUST_PATTERNS);
+  const login = lastPos(LOGIN_PATTERNS);
+  if (trust < 0 && login < 0) return null;
+  if (trust >= 0 && login >= 0) {
+    return login > trust ? loginHint(text, true) : trustHint(text, true);
+  }
+  if (trust >= 0) return trustHint(text, false);
+  return loginHint(text, true);
+}
+function trustHint(text, withLogin) {
+  const plain = normalizeForHint(text);
+  const body = plain.includes("entertoconfirm") || plain.includes("esctocancel")
+    ? "用 ↑/↓ 选中「Yes」后回车（Esc 会取消退出）"
+    : "按 i 输入回答后回车（如 1/2 或 y）";
+  return "agent 在询问是否信任目录：" + body;
+}
+function loginHint(text, hasUrl) {
+  const url = extractHintUrl(text);
+  if (url && looksLikeLoginUrl(url)) return "agent 需要登录：在浏览器打开 " + url;
+  return "agent 需要登录：按 i 输入后回车，或先在该终端完成登录";
+}
+function renderPromptHint() {
+  const box = $("prompt-hint");
+  if (!box) return;
+  const hint = detectPromptHint(strip(output).slice(-8000));
+  if (hint) { box.textContent = hint; box.style.display = "block"; }
+  else box.style.display = "none";
+}
+
 function renderQuiet() {
   const box = $("quiet-hint");
   if (!box) return;

@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 用户提示一致性（信任/登录/静默/中断键/链接优先级）
+if [ -x scripts/check-hints.sh ]; then
+  if ! ./scripts/check-hints.sh >/tmp/chorus-hints.log 2>&1; then
+    echo "FAIL 用户提示不一致:"; cat /tmp/chorus-hints.log; fail=1
+  else
+    tail -1 /tmp/chorus-hints.log
+  fi
+fi
+
 # 跨端能力对齐（TUI / 桌面 / Web）
 if [ -x scripts/check-parity.sh ]; then
   if ! ./scripts/check-parity.sh >/tmp/chorus-parity.log 2>&1; then

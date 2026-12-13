@@ -230,6 +230,15 @@ grep -q '可能已卡住' "$wa_page" \
   || { echo "Web 静默提示未说明 agent 可能卡住"; exit 1; }
 echo "web-quiet-hint-ok: Web 具备静默/卡住提示"
 
+# Web 壳的前置提示（信任/登录）：此前 Web 完全没有，TUI/桌面都有
+grep -q 'id="prompt-hint"' "$wa_page" \
+  || { echo "Web 页面缺少前置提示容器"; exit 1; }
+grep -q 'detectPromptHint' "$wa_page" \
+  || { echo "Web 未实现前置提示识别"; exit 1; }
+grep -q 'looksLikeLoginUrl' "$wa_page" \
+  || { echo "Web 未实现登录链接优先级"; exit 1; }
+echo "web-prompt-hint-ok: Web 具备信任/登录提示且优先登录链接"
+
 # 5) TUI 面板显示 worktree 开关
 ./target/debug/chorus-daemon --socket "$tmp/t.sock" --data-dir "$tmp/tdata" >"$tmp/tuid.log" 2>&1 &
 tui_daemon=$!

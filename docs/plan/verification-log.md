@@ -5364,6 +5364,29 @@
 - 本版：多 URL 时优先登录链接；桌面/Web 补齐静默与卡住提示
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.33
 
+## V-2026-12-14-427 · 把「提示与实际一致」做成门禁，立刻查出 Web 整端缺失
+
+- 上两轮靠人工扫描，这轮做成 `scripts/check-hints.sh`（5 类 × 3 端），接入 check-docs。
+- **门禁立刻查出两处真实缺陷**：
+  1. **Web 壳完全没有信任/登录提示**（`grep -c "信任"` = 0，`prompt_hint` 引用 = 0）。
+     TUI 与桌面都有，Web 用户遇到信任页完全不知所措 —— 整端功能缺失。
+  2. **桌面的登录链接复制取「第一个 URL」**（`Cmd+Shift+U`），
+     屏幕同时有文档链接时会复制错，与上一轮修的 `extract_url` 同类问题。
+- 修复：
+  - Web 用 JS 实现同一套判断（`detectPromptHint` / `looksLikeLoginUrl` /
+    `extractHintUrl`），并在 `render()` 里渲染到 `#prompt-hint`
+  - 桌面改用共享的 `chorus_core::prompt::extract_url`
+- 实测（CDP）：
+  ```
+  信任页 → "agent 在询问是否信任目录：用 ↑/↓ 选中「Yes」后回车（Esc 会取消退出）"
+  登录页 → "agent 需要登录：在浏览器打开 https://example.com/loginDeepControl?challenge=abc"
+  ```
+  两处文案与 TUI/桌面完全一致。
+- 反向验证：把 Web 的信任标志改成不存在的串 → 立刻报
+  `FAIL 信任目录提示：Web 缺少该提示`；桌面静默标志同样报错。
+- E2E：`web-prompt-hint-ok`。
+- 门禁数 4 → 5（check-parity 管「有没有入口」，check-hints 管「提示对不对」）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
