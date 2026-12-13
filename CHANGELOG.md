@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.26] - 2026-12-14
+
+### Added
+- **真实 agent 完整闭环的 E2E**（`real-agent-fix-ok`）：agent 改代码 → 跑测试 → 测试真通过。
+  流程：建一个 `add(a,b)` 写成 `a - b` 的仓库 → 启动 claude-acp → 派活 →
+  逐条批准（Edit 含 diff / Bash）→ 断言文件真改且测试由失败转通过。
+
+### Changed（认知修正）
+- **前几轮「真实 agent 干不了活」的判断是错的**。真实原因是：
+  **ACP 会请求审批，而我从未批准**，agent 一直卡在等待。
+  审批 diff 功能（v0.9.12–v0.9.13 做的）正是在这个环节发挥作用：
+  ```
+  -     return a - b
+  +     return a + b
+  ```
+- **codex 不适合作为端到端测试载体**：它一启动就自动 `npm install -g @openai/codex`
+  自更新，按 enter 本意是「跳过更新」却触发了更新，卡两分钟以上；也没有跳过检查的参数。
+
+### Verified
+- 闭环实测：`git status` 显示 `M calc.py`，`test_calc.py` 输出 `PASSED: 2 tests`，
+  `export-results` 可正常导出。
+
 ## [0.9.25] - 2026-12-14
 
 ### Fixed
