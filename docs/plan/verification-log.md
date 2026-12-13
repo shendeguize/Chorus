@@ -4585,6 +4585,12 @@
 - 教训固化：**检查脚本必须用「提取全部再逐个核对」，不能用白名单** ——
   白名单只能证明已知项存在，证明不了没有多余项。
 
+## V-2026-12-13-370 · v0.9.4 发布（五分钟上手）
+
+- tag `v0.9.4` → release workflow 6 job 全绿
+- 本版：`docs/getting-started.md` 上手路径 + CLI 连接失败的可操作错误信息
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.4
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
