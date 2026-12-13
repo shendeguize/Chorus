@@ -5559,6 +5559,12 @@ rn）
 > 但门禁只看**字符串是否存在**，看不出这个分支被前面的同名键挡住了。
 > 端到端能用 ≠ 代码里存在。
 
+## V-2026-12-14-442 · v0.9.41 发布（修按键冲突）
+
+- tag `v0.9.41` → release workflow 全绿，5 个产物
+- 本版：`H` 键冲突修复（历史会话改用 `L`）；新增同名键冲突门禁
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.41
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
