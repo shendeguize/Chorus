@@ -5241,6 +5241,12 @@
   ```
 - E2E：`worktree-take-theirs-ok`。
 
+## V-2026-12-14-418 · v0.9.29 发布（冲突后有路可走）
+
+- tag `v0.9.29` → release workflow 全绿，5 个产物
+- 本版：冲突报错给出主仓库状态 + worktree 路径 + 三条出路；新增 `--take-theirs`
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.29
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
