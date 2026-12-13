@@ -4662,6 +4662,12 @@
   证明了「让机器穷举」比「让人列举」可靠。
 - 测试 186 → 187。
 
+## V-2026-12-13-376 · v0.9.7 发布（补齐单字母键 + 穷举测试）
+
+- tag `v0.9.7` → release workflow 6 job 全绿
+- 本版：补齐上版遗漏的 5 个单字母键 + 测试抓到的第 6 个；新增源码扫描式穷举测试
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.7
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
