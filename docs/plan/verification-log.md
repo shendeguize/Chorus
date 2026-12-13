@@ -4555,6 +4555,36 @@
 - 本版：删除 7 个仓内零调用的 `pub fn`；新增 `check-dead-code.sh` 补 clippy 盲区
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.3
 
+## V-2026-12-13-369 · 上手文档 + 首次使用障碍修复
+
+- 40 轮后 README 是 265 行功能罗列，**没有「第一次怎么用」的路径**。
+  写文档前我先自己从零走了一遍，结果撞到真实障碍。
+- **发现并修复的真实缺陷**：不指定 socket 时 CLI 只报
+  `Connection refused (os error 61)`，新用户完全不知道该先启动 daemon。
+  更糟的是 `~/.chorus` / `/tmp/chorus.sock` 常有**残留 socket 文件**
+  （daemon 被杀但文件还在），此时报错是 `Connection refused` 而非「文件不存在」，
+  更难判断。现在错误信息会区分两种情况并给出确切命令：
+  ```
+  连接 daemon 失败（/tmp/chorus.sock）：Connection refused (os error 61)
+  socket 文件存在但没有 daemon 在监听（可能是残留文件）。
+  先删除它再启动：rm -f /tmp/chorus.sock
+  启动方式：chorus-daemon --socket /tmp/chorus.sock --data-dir ~/.chorus/data
+  ```
+- 新增 `docs/getting-started.md`（143 行）：daemon 启动 → 建会话 → 看输出 →
+  让 agent 干活 → 取成果 → 多 agent worktree → 图形界面 → **卡住了怎么办（故障对照表）**。
+  每一段命令都实跑验证过（doctor / create / snapshot / export-results /
+  worktree-status / worktree-merge 全流程）。
+- README 顶部加「第一次用」入口指向该文档。
+- **新增门禁**（`check-claims.sh` 第 5 项）：上手文档里 `chorus-cli` 的子命令必须真实存在，
+  防止写出跑不通的教程。
+- **反向验证连挂两次**（这是第 4 次同类问题）：
+  1. 第一版用**白名单**只查已知命令 → 注入 `magic-command` 时**没拦住**
+  2. 第二版改为提取，但正则把参数（`diag.zip`）当命令 → 误报
+  3. 第三版限定「只在 bash 代码块里、行首为 chorus-cli 的行」提取 → 注入后正确报
+     `FAIL 上手文档引用了不存在的 CLI 命令:magic-command`
+- 教训固化：**检查脚本必须用「提取全部再逐个核对」，不能用白名单** ——
+  白名单只能证明已知项存在，证明不了没有多余项。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -156,11 +156,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = socket.take();
 
     let mut client = match &tcp {
-        Some(addr) => DaemonClient::connect_tcp(addr.clone())?,
+        Some(addr) => DaemonClient::connect_tcp(addr.clone()).map_err(|err| {
+            format!(
+                "连接 daemon 失败（{addr}）：{err}\n\
+                 请确认 daemon 正在运行：chorus-daemon --tcp {addr} --token <token>"
+            )
+        })?,
         None => {
             #[cfg(unix)]
             {
-                DaemonClient::connect_unix(socket.unwrap_or_default())?
+                let path = socket.unwrap_or_default();
+                DaemonClient::connect_unix(&path).map_err(|err| {
+                    // 新用户最容易卡在这里：不知道要先启动 daemon。
+                    // 区分「socket 不存在」与「socket 在但没人监听」（后者常由残留文件造成）。
+                    let hint = if std::path::Path::new(&path).exists() {
+                        format!(
+                            "socket 文件存在但没有 daemon 在监听（可能是残留文件）。\n\
+                             先删除它再启动：rm -f {path}"
+                        )
+                    } else {
+                        "daemon 尚未启动。".to_string()
+                    };
+                    format!(
+                        "连接 daemon 失败（{path}）：{err}\n{hint}\n\
+                         启动方式：chorus-daemon --socket {path} --data-dir ~/.chorus/data"
+                    )
+                })?
             }
             #[cfg(not(unix))]
             {

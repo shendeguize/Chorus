@@ -159,6 +159,11 @@ xcrun stapler validate ~/Applications/Chorus.app
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
 `d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。
 
+## 第一次用
+
+**五分钟上手：[docs/getting-started.md](docs/getting-started.md)**
+（daemon 启动 → 建会话 → 看输出 → 让 agent 干活 → 取成果，每步都实测过）
+
 ## 下载与安装
 
 从 [Releases](https://github.com/shendeguize/Chorus/releases) 获取：

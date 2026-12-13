@@ -70,4 +70,39 @@ for dir in platforms/ios platforms/android; do
 done
 [ "$fail" = "0" ] && echo "ok   平台目录状态与 README 一致"
 
+# 5) 上手文档里的 CLI 命令必须真实存在（避免写出跑不通的教程）
+#
+# 注意：不能用白名单（只查已知命令），那会漏掉「文档瞎写了一个命令」的情况。
+# 这里提取文档里 chorus-cli 后面紧跟的第一个非选项词，逐个核对是否实现。
+guide="docs/getting-started.md"
+if [ -f "$guide" ]; then
+  # 只在 bash 代码块里、行首（可含缩进）为 chorus-cli 的行上提取第一个子命令
+  miss=$(python3 - "$guide" crates/chorus-cli/src/main.rs <<'PY'
+import pathlib, re, sys
+guide, src = pathlib.Path(sys.argv[1]).read_text(), pathlib.Path(sys.argv[2]).read_text()
+cmds = set()
+for block in re.findall(r"```bash\n(.*?)```", guide, re.S):
+    for line in block.split("\n"):
+        line = line.strip()
+        if not line.startswith("chorus-cli"):
+            continue
+        tokens = line.split()[1:]
+        # 跳过全局选项及其取值
+        i = 0
+        while i < len(tokens) and tokens[i].startswith("--"):
+            i += 2 if i + 1 < len(tokens) and not tokens[i + 1].startswith("--") else 1
+        if i < len(tokens) and re.fullmatch(r"[a-z][a-z-]+", tokens[i]):
+            cmds.add(tokens[i])
+missing = sorted(c for c in cmds if f'"{c}" =>' not in src)
+if missing:
+    print(" ".join(missing))
+PY
+)
+  if [ -n "$miss" ]; then
+    echo "FAIL 上手文档引用了不存在的 CLI 命令:$miss"; fail=1
+  else
+    echo "ok   上手文档中的 CLI 命令均已实现"
+  fi
+fi
+
 exit "$fail"
