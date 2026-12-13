@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-13
+
+### Added
+- **worktree 合并闭环**：上一版验证了「两个 agent 各自 worktree 并行改同一仓库」，
+  但改完之后**没有合并路径** —— 隔离解决了冲突，用户却还得手工 merge。
+  - `worktree-status <id>`：预览改动（文件数 / `git diff --shortstat` / 逐文件状态）
+  - `worktree-merge <id> --workspace <repo>`：合并回主仓库
+  - TUI：`W` 键**两段式** —— 第一次显示改动摘要并记下待合并会话，再按一次才真正合并
+- **安全策略（宁可不合并，也不破坏主仓库）**：
+  1. 主仓库有未提交改动 → 直接拒绝
+  2. worktree 先 `git add -A -- . :(exclude).chorus` 并 commit 成临时提交
+  3. 主仓库 `cherry-pick --no-commit`；冲突则 `--abort` + `reset --hard` **完全回滚**
+  4. 合并成功也**不自动提交**，改动停在暂存区由用户确认
+
+### Fixed
+- `git add -A` 会把 `.chorus/`（内含 worktree 自身）加进索引，触发「嵌套 git 仓库」告警。
+  改为 `:(exclude).chorus`，并在创建 worktree 时写 `.chorus/.gitignore`。
+
+### Verified
+```
+worktree-merge-preview-ok:  改动文件: 1 / 1 file changed, 1 insertion(+), 1 deletion(-)
+worktree-merge-ok:          已合并 <sha>
+worktree-merge-conflict-ok: 两个 worktree 改同一行 → 冲突被识别并拒绝
+worktree-merge-rollback-ok: 冲突后主仓库内容与 git status 均干净
+worktree-merge-dirty-ok:    主仓库有未提交文件 → 拒绝合并
+```
+
 ## [0.9.0] - 2026-12-13
 
 ### Fixed
