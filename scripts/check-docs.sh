@@ -34,7 +34,16 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
-# 命令可达性（12 项能力 × 4 端）
+# 交互元素可达性（Web 按钮处理器 / 桌面与 TUI 按键冲突）
+if [ -x scripts/check-interactive.sh ]; then
+  if ! ./scripts/check-interactive.sh >/tmp/chorus-interactive.log 2>&1; then
+    echo "FAIL 交互元素可达性:"; cat /tmp/chorus-interactive.log; fail=1
+  else
+    tail -1 /tmp/chorus-interactive.log
+  fi
+fi
+
+# 命令可达性（16 项能力 × 4 端）
 if [ -x scripts/check-reachability.sh ]; then
   if ! ./scripts/check-reachability.sh >/tmp/chorus-reach.log 2>&1; then
     echo "FAIL 命令可达性:"; grep -v '^SKIP' /tmp/chorus-reach.log; fail=1

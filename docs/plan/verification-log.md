@@ -5565,6 +5565,29 @@ rn）
 - 本版：`H` 键冲突修复（历史会话改用 `L`）；新增同名键冲突门禁
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.41
 
+## V-2026-12-14-443 · 把「行为级可达性」做成门禁（第 7 道）
+
+- 上一轮的教训是「存在 ≠ 可达」，这轮把它做成 `scripts/check-interactive.sh`：
+  1. **Web**：每个 `<button id="x">` 必须有 `onclick` 处理器（认两种写法）
+  2. **桌面**：同名单字母键不能绑定两次（后写分支不可达）
+  3. **TUI**：同一 guard 条件下的同键不能重复（不同 guard 属状态机，允许）
+- 实测三端都干净：
+  ```
+  ok   Web 按钮全部有处理器（29 个）
+  ok   桌面单字母键无冲突（15 个）
+  ok   TUI 按键无同 guard 冲突（40 个绑定）
+  ```
+- **过程中一次自查纠错**：初版正则只认 `$("x").onclick`，漏掉
+  `getElementById("x").onclick`，误报 5 个按钮「未绑定」。
+  核对后确认它们都绑了 —— **是我的检查写窄了，不是产品缺陷**。
+- 反向验证两项都有效：
+  - 去掉 `prune-btn` 的绑定 → `FAIL Web 按钮没有处理器: ['prune-btn']`
+  - 插入重复的 `H` → `FAIL 桌面同名单字母键被绑定多次: {'H': 2}`
+- TUI 检索到 10 个「同字母多次」但**都有 guard 区分**（如 `d` 分别是
+  `policy_panel.is_some()` 与 `pending_approval.is_some()`），
+  说明 TUI 的状态机设计比桌面严谨 —— 桌面是没有 guard 的裸绑定。
+- 门禁数 6 → 7。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
