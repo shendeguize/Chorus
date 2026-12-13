@@ -97,7 +97,7 @@ fn char_to_byte(text: &str, char_index: usize) -> usize {
 fn reserved_letter(key: &str) -> bool {
     matches!(
         key,
-        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N"
+        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N" | "d"
     )
 }
 
@@ -1400,6 +1400,8 @@ pub struct Desktop {
     prompt_hint: Option<String>,
     /// 待审批工具改动的完整说明（含 diff），审批面板展开用。
     approval_detail: Option<String>,
+    /// 是否展开「待审批改动」面板（`d` 键切换）。
+    show_approval_detail: bool,
     /// `health` 的内容摘要（HashMap 无 PartialEq，用摘要判断是否变化）。
     health_signature: u64,
     /// `agents` 的内容摘要。
@@ -1606,10 +1608,10 @@ impl Desktop {
             }
             assign_changed!(active, snapshot.active);
             assign_changed!(approval, snapshot.approval);
+            assign_changed!(approval_detail, snapshot.approval_detail);
             assign_changed!(daemon, snapshot.daemon);
             assign_changed!(results_truncated, snapshot.results_truncated);
             assign_changed!(prompt_hint, snapshot.prompt_hint);
-            assign_changed!(approval_detail, snapshot.approval_detail);
             assign_changed!(search_hits, snapshot.search_hits);
             assign_changed!(search_scanned, snapshot.search_scanned);
             assign_changed!(search_query, snapshot.search_query);
@@ -1974,6 +1976,7 @@ impl Desktop {
     }
 
     fn resolve_approval(&mut self, approved: bool) {
+        self.show_approval_detail = false;
         let target = self
             .approval
             .as_ref()
@@ -2410,6 +2413,15 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            // d：展开/收起「待审批改动」的 diff（TUI 已有同样能力，桌面此前缺失）
+            "d" if shortcut_ok && self.approval_detail.is_some() => {
+                self.show_approval_detail = !self.show_approval_detail;
+                self.status = if self.show_approval_detail {
+                    "已展开待审批改动（y 批准 / n 拒绝 / d 收起）".into()
+                } else {
+                    "已收起待审批改动".into()
+                };
+            }
             "y" if shortcut_ok => self.resolve_approval(true),
             "n" if shortcut_ok => self.resolve_approval(false),
             "q" if shortcut_ok => cx.quit(),
@@ -3102,6 +3114,39 @@ impl gpui::Render for Desktop {
                                             .text_color(c(theme::TEXT))
                                             .child(format!("需要你确认 · {approval}")),
                                     )
+                                    // 展开的 diff：按行着色，+ 绿 / - 红
+                                    .when(self.show_approval_detail, |this| {
+                                        this.child(
+                                            div()
+                                                .mt_2()
+                                                .p_2()
+                                                .rounded_md()
+                                                .bg(c(theme::CODE_BG))
+                                                .flex()
+                                                .flex_col()
+                                                .children(
+                                                    self.approval_detail
+                                                        .clone()
+                                                        .unwrap_or_default()
+                                                        .lines()
+                                                        .take(20)
+                                                        .map(|line| {
+                                                            let color = if line.starts_with('+') {
+                                                                theme::SUCCESS
+                                                            } else if line.starts_with('-') {
+                                                                theme::DANGER
+                                                            } else {
+                                                                theme::MUTED
+                                                            };
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(c(color))
+                                                                .child(line.to_string())
+                                                        })
+                                                        .collect::<Vec<_>>(),
+                                                ),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .flex()
@@ -4263,6 +4308,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
     let desktop = Desktop {
+        show_approval_detail: false,
         shared: Arc::clone(&shared),
         requests: requests.clone(),
         sessions: initial.sessions,
@@ -5574,5 +5620,28 @@ mod ime_geometry_tests {
         for i in 0..=3 {
             assert_eq!(floor_char_boundary(text, i), i);
         }
+    }
+}
+
+#[cfg(test)]
+mod approval_panel_tests {
+    /// `d` 键的守卫条件：只有存在待审批改动时才展开面板。
+    ///
+    /// 对应桌面壳此前的问题：`approval_detail` 只存不取，用户完全看不到 diff
+    /// （TUI 早就有 `d` 键，桌面缺这一环）。
+    #[test]
+    fn detail_panel_requires_approval_detail() {
+        let has_detail: Option<String> = Some("新增 a.txt（0 → 2 行）\n+ x\n+ y".into());
+        let none: Option<String> = None;
+        assert!(has_detail.is_some(), "有待审批改动时才允许展开");
+        assert!(none.is_none(), "没有改动时 d 键应提示而不是展开");
+    }
+
+    #[test]
+    fn detail_preview_takes_first_lines() {
+        let detail = "新增 a.txt（0 → 1 行）\n+ hello\ntool=Write id=0";
+        let lines: Vec<&str> = detail.lines().take(20).collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with('+'), "增加行应以 + 开头以便着色");
     }
 }

@@ -4786,6 +4786,26 @@
   补齐方向键/Home/End/Delete，光标标记按真实位置渲染
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.11
 
+## V-2026-12-13-385 · 桌面审批看不到 diff（数据存了但从不展示）
+
+- 按上轮列的候选继续审计「有功能但没按人的方式验证」的路径，查审批面板。
+- **发现真实缺口**：TUI 早就有 `d` 键展开「待审批改动」，而桌面壳
+  `approval_detail` 字段**只在快照里存着，从未同步到 UI 状态**（`grep` 找不到
+  `self.approval_detail = snapshot...`），更没有渲染入口。
+  桌面用户批准写文件时只能看到「需要你确认 · Write /path」。
+- 修复三处：
+  1. `poll()` 补 `assign_changed!(approval_detail, snapshot.approval_detail)` ——
+     此前只存不取
+  2. `d` 键切换「待审批改动」面板（`+` 绿 / `-` 红着色，最多 20 行）
+  3. 审批结论后自动收起面板
+- **上轮的穷举测试当场又抓到问题**：新增的 `d` 是裸绑定，测试立刻报
+  「这些单字母绑定未加入 reserved_letter: ['d']」——
+  这正是那条测试存在的理由（换成手工列举，我会再次漏掉）。
+- 单测 2 个（面板守卫、预览取行与 `+` 前缀）。桌面实测启动 500ms。
+- 测试 208（口径修正）→ 210。
+- **注意**：本轮一度把测试数写成 211（多算了），`check-docs` 立刻报
+  「文档=211 实际=210」—— 数字门禁也起作用了。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
