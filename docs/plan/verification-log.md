@@ -4432,6 +4432,29 @@
 - 本版：新增 `docs/plan/performance-baseline.md`，汇总四端 + daemon 实测数字与门禁阈值
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.8.7
 
+## V-2026-12-13-361 · 真实多 agent 并行场景：暴露「静默判定失效」缺陷
+
+- 本轮做产品**核心价值主张**的端到端验证：2 个真实 claude agent 各自独立 worktree，
+  并行改同一仓库的不同文件。
+- **场景本身是通的**：两个会话各自拿到不同 worktree 路径
+  （`claude-code-1797122987493` / `...553`），主仓库未被污染，两个 agent 都在自己目录里干活。
+- **但暴露了一个真实缺陷**：任务进行到一半，两个 agent 都**停住**了
+  （一个停在 `Gitifying…`，一个停在 `Effecting…`），进程仍 `running`、
+  `last_seq` 不再增长，而 **TUI 状态栏显示「已就绪」** —— 用户完全看不出卡住了。
+  实测卡住时长 **14 分 49 秒**才被我察觉。
+- **根因**：静默时长用的是「本地收到输出的时刻」（`Instant::now()`），
+  而订阅回放历史时每条旧事件都会刷新它 —— 于是**永远显示「刚刚有输出」**。
+  正确做法是用事件自带的 `ts_ms`（真实发生时间）推算。
+- 修复：
+  - `last_event_ts_ms` 记录最后一条事件的真实时间；`silent_secs()` 用
+    `now - ts_ms` 计算
+  - 提示分级：≥20s「已静默 Ns」；≥180s「已静默 Nm Ns · agent 可能已卡住，可 Ctrl+C 中断」
+  - 实测修复后该卡死会话显示：`已就绪（已静默 14m49s · agent 可能已卡住，可 Ctrl+C 中断）`
+- 单测 2 个（`silence_uses_event_timestamp_not_local_receive_time` /
+  `fresh_output_clears_silence`），并修正旧测试到新模型（175 → 177）。
+- **教训**：「最近一次活动时间」这类状态必须用**事件自己的时间戳**，
+  不能用「本地处理时间」—— 一旦有回放/补发，后者会系统性失真。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

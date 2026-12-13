@@ -240,8 +240,13 @@ pub struct App {
     pub approval_detail: Option<String>,
     /// 是否正在展示改动面板。
     pub show_approval_detail: bool,
-    /// 最后一次收到 PTY 输出的时间（用于「长时间无输出」提示）。
+    /// 最后一次收到 PTY 输出的本地时间（用于 UI 节流判断）。
     pub last_output_at: Option<std::time::Instant>,
+    /// 最后一条事件的**真实发生时间**（unix ms）。
+    ///
+    /// 静默时长必须由它推算：用本地接收时间会在「订阅回放历史」时误判成
+    /// 「刚刚有输出」，从而永远不提示静默（实测踩到：agent 卡住不回，界面显示「已就绪」）。
+    pub last_event_ts_ms: u64,
     /// 上次重绘时展示的静默秒数（只在秒数推进时重绘，避免空转）。
     pub last_quiet_shown: u64,
     /// 会话过滤串（空表示不过滤）。
@@ -310,6 +315,7 @@ impl App {
             approval_detail: None,
             show_approval_detail: false,
             last_output_at: None,
+            last_event_ts_ms: 0,
             last_quiet_shown: 0,
             pending_approval: None,
             input: String::new(),
@@ -337,6 +343,7 @@ impl App {
                 }
                 replies = self.emulator.feed(data);
                 self.last_output_at = Some(std::time::Instant::now());
+                self.last_event_ts_ms = record.ts_ms;
                 // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
                 // CLI 输出常被 PTY 分片、夹带光标控制序列，因此扫描「尾部全文」而非单分片。
                 // 只看「当前可见屏幕」：信任页只出现一次，用尾部历史判断会导致
@@ -359,6 +366,7 @@ impl App {
                 }
             }
             Event::ToolCall { tool, .. } => {
+                self.last_event_ts_ms = record.ts_ms;
                 self.status = format!("工具调用: {tool}");
             }
             Event::ApprovalRequested {
@@ -446,11 +454,34 @@ impl App {
     }
 
     /// 长时间无输出时的状态栏后缀（20s 起提示，帮用户区分「卡住」与「在等」）。
+    ///
+    /// 超过 3 分钟时明确提示「可能卡住」——实测 claude 在复杂任务里会停在
+    /// `Effecting…` 且长时间不推进，只说「已静默」力度不够。
     pub fn quiet_suffix(&self) -> Option<String> {
-        self.last_output_at
-            .map(|at| at.elapsed().as_secs())
-            .filter(|secs| *secs >= 20)
-            .map(|secs| format!("（已静默 {secs}s）"))
+        let secs = self.silent_secs()?;
+        if secs >= 180 {
+            Some(format!(
+                "（已静默 {}m{}s · agent 可能已卡住，可 Ctrl+C 中断）",
+                secs / 60,
+                secs % 60
+            ))
+        } else if secs >= 20 {
+            Some(format!("（已静默 {secs}s）"))
+        } else {
+            None
+        }
+    }
+
+    /// 距最后一条事件已过去多少秒（按事件真实时间戳算，回放历史不会误判）。
+    pub fn silent_secs(&self) -> Option<u64> {
+        if self.last_event_ts_ms == 0 {
+            return None;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis() as u64;
+        Some(now.saturating_sub(self.last_event_ts_ms) / 1000)
     }
 
     pub fn clear_attention(&mut self) {
@@ -2164,13 +2195,56 @@ mod tests {
     }
 
     #[test]
+    fn silence_uses_event_timestamp_not_local_receive_time() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        // 模拟「订阅回放」：事件本身发生在 10 分钟前，但此刻才收到
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut old = chunk(1, "old output");
+        old.ts_ms = now_ms - 600_000;
+        app.apply(&old);
+        // 关键：不能因为「刚刚收到」就认为 agent 刚有输出
+        let secs = app.silent_secs().expect("应有静默时长");
+        assert!(
+            secs >= 590,
+            "静默时长应按事件时间戳算（约 600s），实际 {secs}s"
+        );
+        let suffix = app.quiet_suffix().expect("应提示卡住");
+        assert!(suffix.contains("可能已卡住"), "suffix={suffix}");
+    }
+
+    #[test]
+    fn fresh_output_clears_silence() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut fresh = chunk(1, "fresh");
+        fresh.ts_ms = now_ms;
+        app.apply(&fresh);
+        assert!(app.silent_secs().unwrap_or(999) < 5, "刚有输出不应报静默");
+        assert!(app.quiet_suffix().is_none());
+    }
+
+    #[test]
     fn quiet_indicator_appears_after_long_silence() {
         let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
-        app.apply(&chunk(1, "start\n"));
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut fresh = chunk(1, "start\n");
+        fresh.ts_ms = now_ms;
+        app.apply(&fresh);
         // 刚有输出：不应提示
-        assert!(!app.quiet_suffix().unwrap_or_default().contains("静默"));
+        assert!(app.quiet_suffix().is_none(), "刚有输出不应提示静默");
         // 伪造 30s 前的最后一次输出
-        app.last_output_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(30));
+        let mut stale = chunk(2, "old\n");
+        stale.ts_ms = now_ms - 30_000;
+        app.apply(&stale);
         let suffix = app.quiet_suffix().expect("应有静默提示");
         assert!(suffix.contains("静默"), "suffix={suffix}");
     }
