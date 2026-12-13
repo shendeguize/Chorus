@@ -4619,6 +4619,27 @@
 - 本版：桌面壳 `j/k/f/y/n/q/x` 不再抢占输入框字符；Ctrl+Y/Ctrl+N 审批始终可用
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.5
 
+## V-2026-12-13-373 · 桌面输入框：没有粘贴、没有光标（两个真实缺陷）
+
+- 顺着上轮「单字母吞输入」的思路继续查输入通道，又发现两个。
+- **缺陷 1：Cmd+V 粘贴完全没处理**。GPUI 不会自动把剪贴板送进输入框，
+  必须显式 `cx.read_from_clipboard()`。此前按 Cmd+V 毫无反应 ——
+  粘贴一段报错日志去问 agent 是极常见操作。
+  修复后：`v` + 修饰键 → 读剪贴板并按**光标位置**插入，换行保留（多行任务描述）。
+- **缺陷 2：输入框没有光标概念**。只有 `input.push_str()` 和尾部 `pop()`：
+  - 左/右方向键**完全没有绑定**
+  - 无法在文本中间插入或删除
+  - 编辑超过一行的指令基本不可用
+  修复：引入 `input_cursor`（字符索引），实现
+  `edit_insert` / `edit_backspace` / `edit_delete` 三个纯函数 + 左右/Home/End 键；
+  渲染时在光标处插入 `▌` 标记，让用户看得见插入点。
+- **UTF-8 安全**：编辑按**字符**而非字节索引（`char_to_byte`），
+  单测覆盖「在中文中间插入 `X` → `中X文`」。
+- 单测 5 个（`char_to_byte` UTF-8 / `cursor_line_col` 跨行 / 中间插入删除 /
+  边界 no-op / CJK 中间编辑），测试 181 → 186。
+- 实现细节：把编辑逻辑抽成纯函数而非直接写在方法里，才能在无 GUI 环境下测。
+  桌面方法退化为「调纯函数 + 赋值」。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

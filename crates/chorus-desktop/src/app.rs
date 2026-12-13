@@ -29,6 +29,65 @@ const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 /// 对话区最多渲染的块数（更早的内容折叠，避免长会话全量布局造成卡顿）。
 const MAX_RENDERED_BLOCKS: usize = 200;
 
+/// 在光标处插入文本，返回新 (文本, 光标)。
+fn edit_insert(text: &str, cursor: usize, insert: &str) -> (String, usize) {
+    let byte = char_to_byte(text, cursor);
+    let mut out = text.to_string();
+    out.insert_str(byte, insert);
+    (out, cursor + insert.chars().count())
+}
+
+/// 删除光标前一个字符。
+fn edit_backspace(text: &str, cursor: usize) -> (String, usize) {
+    if cursor == 0 {
+        return (text.to_string(), 0);
+    }
+    let end = char_to_byte(text, cursor);
+    let start = char_to_byte(text, cursor - 1);
+    let mut out = text.to_string();
+    out.replace_range(start..end, "");
+    (out, cursor - 1)
+}
+
+/// 删除光标处字符。
+fn edit_delete(text: &str, cursor: usize) -> (String, usize) {
+    let total = text.chars().count();
+    if cursor >= total {
+        return (text.to_string(), cursor);
+    }
+    let start = char_to_byte(text, cursor);
+    let end = char_to_byte(text, cursor + 1);
+    let mut out = text.to_string();
+    out.replace_range(start..end, "");
+    (out, cursor)
+}
+
+/// 光标（字符索引）→ (行号, 行内字符偏移)，用于渲染可见光标。
+fn cursor_line_col(text: &str, cursor: usize) -> Option<(usize, usize)> {
+    let mut row = 0usize;
+    let mut col = 0usize;
+    for (index, ch) in text.chars().enumerate() {
+        if index == cursor {
+            return Some((row, col));
+        }
+        if ch == '\n' {
+            row += 1;
+            col = 0;
+        } else {
+            col += 1;
+        }
+    }
+    (cursor >= text.chars().count()).then_some((row, col))
+}
+
+/// 字符索引 → 字节索引（UTF-8 安全）。
+fn char_to_byte(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map(|(byte, _)| byte)
+        .unwrap_or(text.len())
+}
+
 /// 单字母快捷键集合：这些键在**输入框为空**时才作为快捷键处理。
 ///
 /// 背景（实测缺陷）：`j/k` 切会话、`f` 切成果过滤、`y/n` 审批、`q` 退出、`x` 中断，
@@ -1248,6 +1307,10 @@ struct Desktop {
     approval: Option<String>,
     daemon: Option<String>,
     input: String,
+    /// 输入光标（按字符计的插入位置，0..=input.chars().count()）。
+    ///
+    /// 此前输入框只能尾部追加/退格，无法在中间编辑，长文本基本不可用。
+    input_cursor: usize,
     history: Vec<String>,
     history_index: Option<usize>,
     awaiting_since: Option<std::time::Instant>,
@@ -1576,6 +1639,27 @@ impl Desktop {
         changed
     }
 
+    /// 在光标处插入文本。
+    fn insert_text(&mut self, text: &str) {
+        let (next, cursor) = edit_insert(&self.input, self.input_cursor, text);
+        self.input = next;
+        self.input_cursor = cursor;
+    }
+
+    /// 删除光标前一个字符（Backspace）。
+    fn delete_backward(&mut self) {
+        let (next, cursor) = edit_backspace(&self.input, self.input_cursor);
+        self.input = next;
+        self.input_cursor = cursor;
+    }
+
+    /// 删除光标处字符（Delete）。
+    fn delete_forward(&mut self) {
+        let (next, cursor) = edit_delete(&self.input, self.input_cursor);
+        self.input = next;
+        self.input_cursor = cursor;
+    }
+
     /// 这些单字母键被全局快捷键占用，导致无法在输入框里输入。
     ///
     /// 实测缺陷：`j/k` 切会话、`f` 切成果过滤、`y/n` 审批、`q` 退出、`x` 中断，
@@ -1855,6 +1939,7 @@ impl Desktop {
             return;
         };
         let mut text = std::mem::take(&mut self.input);
+        self.input_cursor = 0;
         if !text.ends_with('\n') {
             text.push('\n');
         }
@@ -2111,17 +2196,40 @@ impl Desktop {
                 let (index, value) = history_step(&self.history, self.history_index, 1);
                 self.history_index = index;
                 self.input = value.unwrap_or_default();
+                self.input_cursor = self.input.chars().count();
             }
             "backspace" => {
-                self.input.pop();
+                self.delete_backward();
                 self.history_index = None;
             }
+            "delete" => self.delete_forward(),
+            // 左右键移动光标（此前完全没绑定，长文本无法编辑）
+            "left" => self.input_cursor = self.input_cursor.saturating_sub(1),
+            "right" => self.input_cursor = (self.input_cursor + 1).min(self.input.chars().count()),
+            "home" => self.input_cursor = 0,
+            "end" => self.input_cursor = self.input.chars().count(),
             "escape" => {
                 self.input.clear();
+                self.input_cursor = 0;
                 self.history_index = None;
                 self.status = "已清空输入".into();
             }
-            "enter" if event.keystroke.modifiers.shift => self.input.push('\n'),
+            // Cmd+V / Ctrl+V：粘贴。GPUI 不自动把剪贴板内容送进输入框，
+            // 必须显式读取（此前完全没处理，按 Cmd+V 毫无反应）。
+            "v" if event.keystroke.modifiers.modified() => {
+                if let Some(item) = cx.read_from_clipboard() {
+                    if let Some(text) = item.text() {
+                        // 粘贴内容里的换行保留（多行任务描述是常见用法）
+                        self.insert_text(&text);
+                        self.status = format!("已粘贴 {} 字符", text.chars().count());
+                    } else {
+                        self.status = "剪贴板里没有文本".into();
+                    }
+                } else {
+                    self.status = "剪贴板为空".into();
+                }
+            }
+            "enter" if event.keystroke.modifiers.shift => self.insert_text("\n"),
             "r" => self.refresh(),
             "e" => self.export(),
             "H" => self.export_html(),
@@ -2198,7 +2306,7 @@ impl Desktop {
             _ => {
                 if let Some(text) = ch {
                     if !text.is_empty() && !event.keystroke.modifiers.modified() {
-                        self.input.push_str(&text);
+                        self.insert_text(&text);
                     }
                 }
             }
@@ -2562,6 +2670,8 @@ impl gpui::Render for Desktop {
             .collect::<Vec<_>>();
 
         let input_lines = input_preview_lines(&self.input, 6);
+        // 光标所在的 (行, 列)，用于在渲染时插入可见的光标标记
+        let cursor_pos = cursor_line_col(&self.input, self.input_cursor);
         let awaiting_secs = self
             .awaiting_since
             .map(|since| since.elapsed().as_secs_f32());
@@ -3102,14 +3212,31 @@ impl gpui::Render for Desktop {
                                                         } else {
                                                             input_lines
                                                                 .iter()
-                                                                .map(|line| {
+                                                                .enumerate()
+                                                                .map(|(row, line)| {
+                                                                    // 光标所在行插入 ‸ 标记，让用户知道会插在哪里
+                                                                    let text = match cursor_pos {
+                                                                        Some((crow, ccol)) if crow == row => {
+                                                                            let chars: Vec<char> =
+                                                                                line.chars().collect();
+                                                                            let at =
+                                                                                ccol.min(chars.len());
+                                                                            let mut out: String = chars[..at]
+                                                                                .iter()
+                                                                                .collect();
+                                                                            out.push('▌');
+                                                                            out.extend(chars[at..].iter());
+                                                                            out
+                                                                        }
+                                                                        _ => line.clone(),
+                                                                    };
                                                                     div()
                                                                         .text_sm()
                                                                         .line_height(px(24.))
-                                                                        .child(if line.is_empty() {
+                                                                        .child(if text.is_empty() {
                                                                             " ".to_string()
                                                                         } else {
-                                                                            line.clone()
+                                                                            text
                                                                         })
                                                                         .into_any_element()
                                                                 })
@@ -4005,6 +4132,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         approval: initial.approval,
         daemon: initial.daemon,
         input: String::new(),
+        input_cursor: 0,
         history: Vec::new(),
         history_index: None,
         awaiting_since: None,
@@ -5020,5 +5148,56 @@ mod key_shortcut_tests {
         for key in ["enter", "tab", "escape", "backspace", "up", "down"] {
             assert!(should_handle_as_shortcut(key, false, false));
         }
+    }
+}
+
+#[cfg(test)]
+mod input_editing_tests {
+    use super::*;
+
+    #[test]
+    fn char_to_byte_is_utf8_safe() {
+        let text = "中文abc";
+        assert_eq!(char_to_byte(text, 0), 0);
+        assert_eq!(char_to_byte(text, 1), 3); // 「中」占 3 字节
+        assert_eq!(char_to_byte(text, 2), 6);
+        assert_eq!(char_to_byte(text, 99), text.len()); // 越界取末尾
+    }
+
+    #[test]
+    fn cursor_line_col_tracks_newlines() {
+        let text = "ab\ncd";
+        assert_eq!(cursor_line_col(text, 0), Some((0, 0)));
+        assert_eq!(cursor_line_col(text, 2), Some((0, 2)));
+        assert_eq!(cursor_line_col(text, 3), Some((1, 0))); // 换行后
+        assert_eq!(cursor_line_col(text, 5), Some((1, 2))); // 末尾
+    }
+
+    #[test]
+    fn insert_and_delete_in_middle() {
+        let (text, cursor) = edit_insert("helo", 3, "l");
+        assert_eq!(text, "hello");
+        assert_eq!(cursor, 4);
+        let (text, cursor) = edit_backspace(&text, cursor);
+        assert_eq!(text, "helo");
+        assert_eq!(cursor, 3);
+        let (text, _) = edit_delete(&text, 3);
+        assert_eq!(text, "hel");
+    }
+
+    #[test]
+    fn delete_at_boundaries_is_noop() {
+        assert_eq!(edit_backspace("x", 0), ("x".to_string(), 0));
+        assert_eq!(edit_delete("x", 1), ("x".to_string(), 1));
+    }
+
+    #[test]
+    fn editing_is_utf8_safe_in_middle_of_cjk() {
+        let (text, cursor) = edit_insert("中文", 1, "X");
+        assert_eq!(text, "中X文");
+        assert_eq!(cursor, 2);
+        let (text, cursor) = edit_backspace(&text, cursor);
+        assert_eq!(text, "中文");
+        assert_eq!(cursor, 1);
     }
 }
