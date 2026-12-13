@@ -200,4 +200,19 @@ else
   echo "（跳过 TUI 空闲 CPU 验证：进程未找到）"
 fi
 
-echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示 / 空闲 CPU 均验证通过"
+# 12) 分享链接（TUI 此前完全缺失，S 键生成 24h 只读链接）
+sh_sid=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'share-me\n'; sleep 60" --agent tui-share --workspace /tmp)
+sleep 1
+( sleep 1.5; printf 'S'; sleep 2.5; printf 'q' ) | \
+  script -q /dev/null sh -c "stty rows 34 cols 120; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock --session $sh_sid" \
+  >"$tmp/tui-share.log" 2>&1 || true
+python3 - "$tmp/tui-share.log" <<'PY' || exit 1
+import pathlib, re, sys
+plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", pathlib.Path(sys.argv[1]).read_text(errors="replace"))
+if "分享链接" not in plain or "/share/" not in plain:
+    print("TUI 未生成分享链接"); print(plain[-300:]); sys.exit(1)
+print("tui-share-ok: S 键生成 24h 只读分享链接")
+PY
+
+echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示 / 空闲 CPU / 分享链接均验证通过"

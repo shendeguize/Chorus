@@ -1106,6 +1106,28 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    // S：生成当前会话的只读分享链接（Web/桌面/CLI 都有，TUI 此前缺失）
+                    KeyCode::Char('S') => {
+                        if let Some(id) = app.active.clone() {
+                            match client.call(serde_json::json!({
+                                "cmd": "share-create", "session": id, "ttl_seconds": 86400
+                            })) {
+                                Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                    let url = value["url"].as_str().unwrap_or("");
+                                    app.status = format!("分享链接（24h）: {url}");
+                                }
+                                Ok(value) => {
+                                    app.status = value["error"]
+                                        .as_str()
+                                        .unwrap_or("生成分享链接失败")
+                                        .to_string();
+                                }
+                                Err(err) => app.status = format!("生成分享失败: {err}"),
+                            }
+                        } else {
+                            app.status = "没有活动会话".into();
+                        }
+                    }
                     // W：预览并合并当前会话的 worktree 改动（worktree 功能的闭环）
                     KeyCode::Char('W') => {
                         // 已预览过同一会话 → 这次是确认合并

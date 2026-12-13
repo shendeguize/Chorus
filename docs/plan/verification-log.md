@@ -4918,6 +4918,25 @@
   据此查出 TUI 无分享、Web 无中断两处真实缺口
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.16
 
+## V-2026-12-13-395 · 补齐矩阵指出的两处缺口：TUI 分享 / Web 中断
+
+- 上轮 `check-parity` 报了两处「已声明缺口」，本轮补掉，**矩阵现在 0 处缺口**。
+- **TUI 分享**（`S` 键）：此前 TUI 完全没有分享功能（`grep -c share` = 0），
+  而 Web/桌面/CLI 都有。实测生成真实链接：
+  ```
+  分享链接（24h）: http://127.0.0.1:53381/share/95df26e5f50088b2aa28e1d9376d9d1b
+  ```
+- **Web 中断**（`#interrupt` 按钮）：此前 Web 只有 interrupted 状态显示，没有中断入口。
+- **破坏性操作加了二次确认**：`kill` 会终止会话，误点代价大。
+  首次点击按钮文案变「再点确认中断」，3 秒内再点才执行，超时自动复位。实测：
+  ```
+  首次点击 → 再点确认中断
+  二次点击 → 会话已退出 code=1
+  ```
+  按 Ctrl+C 语义发送 ``（与终端一致），而不是直接 kill 进程。
+- E2E：`tui-share-ok` / `web-interrupt-ok`。
+- 矩阵现状：`ok 跨端能力对齐（9 项 × 3 端，其中 0 处为已声明缺口）`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

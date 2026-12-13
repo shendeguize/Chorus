@@ -161,7 +161,7 @@
     <span id="output-hits" style="font-size:11px;color:#666"></span>
   </div>
   <div id="output">（输出）</div>
-  <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button></div>
+  <div class="row"><input id="input" placeholder="输入内容，回车发送" style="flex:1"><button id="send">发送</button><button id="interrupt" title="向会话发送 Ctrl+C（首次点击需再点一次确认）">中断</button></div>
 </main>
 <script>
 const pageStartMs = performance.now();
@@ -942,6 +942,25 @@ $("vault-rotate").onclick = () => {
   setTimeout(() => { send({cmd: "vault-status"}); send({cmd: "peers"}); }, 300);
 };
 $("approve").onclick = () => { if (session) send({cmd: "approval-resolve", session, approved: true}); };
+// 中断：破坏性操作，首次点击只提示，再点一次才真正发送 Ctrl+C。
+// （kill 会终止会话，误点的代价很大）
+let interruptArmed = 0;
+$("interrupt").onclick = () => {
+  if (!session) { log("先选择一个会话"); return; }
+  const btn = $("interrupt");
+  const now = Date.now();
+  if (now - interruptArmed > 3000) {
+    interruptArmed = now;
+    btn.textContent = "再点确认中断";
+    setTimeout(() => { interruptArmed = 0; btn.textContent = "中断"; }, 3000);
+    return;
+  }
+  interruptArmed = 0;
+  btn.textContent = "中断";
+  // Ctrl+C 等价于 ETX，与终端语义一致
+  send({cmd: "input", session, data: "\u0003"});
+  log("已发送中断（Ctrl+C）");
+};
 // worktree 合并：两段式（先预览改动，再确认），避免误合并改坏主仓库
 $("worktree-preview").onclick = () => {
   if (!session) { worktreeStatus("先选择一个会话"); return; }

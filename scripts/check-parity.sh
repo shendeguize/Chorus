@@ -42,8 +42,8 @@ worktree 预览|${TUI_M}:worktree-status|${DESK}:WorktreeStatus|${WEB}:worktree-
 worktree 合并|${TUI_M}:worktree-merge|${DESK}:WorktreeMerge|${WEB}:worktree-merge
 成果导出 Markdown|${TUI_A}:E 导出 Markdown|${DESK}:ExportResults|${WEB}:results-export
 成果导出 HTML|${TUI_A}:H 导出 HTML|${DESK}:export_html|${WEB}:results-export-html
-分享链接|-|${DESK}:Request::Share|${WEB}:share-create
-会话中断|${TUI_M}:interrupt|${DESK}:SendRaw|-
+分享链接|${TUI_M}:share-create|${DESK}:Request::Share|${WEB}:share-create
+会话中断|${TUI_M}:interrupt|${DESK}:SendRaw|${WEB}:id="interrupt"
 agent 面板|${TUI_A}:open_agents|${DESK}:LoadAgents|${WEB}:agents-refresh
 MATRIX
 
