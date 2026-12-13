@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.30] - 2026-12-14
+
+### Fixed
+- **磁盘泄漏：压缩后的会话永远回收不掉**。压测（6 个会话各输出数十万行）发现
+  `prune --keep 1` 返回 `removed=0`，一个都删不掉，磁盘只增不减。
+  - 三层根因：`prune` 靠日志里的 `SessionExited` 判定退出 →
+    日志压缩（4 MiB 触发、只留尾部 1 MiB）把它一起丢了 →
+    `meta.json` 里**根本没存 `exit_code`**，无从旁证
+  - 高强度输出的会话因此永远"看起来在运行"，永久滞留
+  - 修复：`SessionMeta` 增加 `exit_code`（退出时写入），
+    `prune` 的退出判定改为「内存状态 / meta.exit_code / 日志事件」三者任一
+- 实测修复后：`meta exit_code=0`、`prune --keep 1 → removed=2`、日志目录 6 → 1。
+
+### Verified（压测结果）
+| 指标 | 结果 |
+| --- | --- |
+| daemon 内存（60 万行输出） | 72 → 84 MB，**无线性增长** |
+| 单会话日志 | ~16 MB → **1.0 MB**（压缩生效） |
+| `results` 压缩标记 | `log_truncated: true`、`tail_bytes: 65536` |
+| 空闲 CPU | 0.0% |
+
+- E2E：`prune-after-compaction-ok`
+
+### Note
+- 同一个 shell 坑**第 4 次**：`echo "…（removed=$removed）"` 里中文括号紧邻变量名，
+  被解析成变量 `removed：` → `unbound variable`。必须写 `${removed}`。
+
 ## [0.9.29] - 2026-12-14
 
 ### Added
