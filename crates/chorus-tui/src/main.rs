@@ -1122,9 +1122,17 @@ fn run_interactive(
                                 .next()
                                 .unwrap_or(&workspace)
                                 .to_string();
-                            match client.call(serde_json::json!({
+                            let mut payload = serde_json::json!({
                                 "cmd": "worktree-merge", "session": pending, "workspace": repo
-                            })) {
+                            });
+                            // 若用户配置了校验命令（CHORUS_VERIFY_CMD），合并后自动运行
+                            if let Ok(cmd) = std::env::var("CHORUS_VERIFY_CMD")
+                                && !cmd.trim().is_empty()
+                            {
+                                payload["verify"] = serde_json::json!(cmd);
+                                app.status = format!("合并中并校验：{cmd}");
+                            }
+                            match client.call(payload) {
                                 Ok(value) if value["ok"].as_bool() == Some(true) => {
                                     app.status =
                                         value["message"].as_str().unwrap_or("已合并").to_string();

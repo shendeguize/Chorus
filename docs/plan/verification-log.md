@@ -4495,6 +4495,26 @@
 - 本版：worktree-status 预览 / worktree-merge 合并（冲突完全回滚、脏仓库拒绝合并）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.1
 
+## V-2026-12-13-365 · 合并后校验：git 抓不到的语义冲突，用测试兜住
+
+- 上轮补上了 worktree 合并，但留了一个缺口：**两个 agent 改同一文件的不同部分时，
+  git 会说「无冲突」，逻辑上却可能矛盾**。这类问题 git 无法发现。
+- 实现：`worktree-merge` 新增可选 `verify` 参数
+  - 合并成功后在该仓库执行校验命令（`cargo test` / `npm test` / 项目自己的脚本）
+  - **失败则 `git reset --hard HEAD` 把主仓库恢复到合并前**，
+    而 worktree 里的改动**保留**（那是 agent 的产出，不该被连带清掉）
+  - 成功则把结论写进返回消息
+- CLI：`worktree-merge <id> --workspace <repo> --verify "cmd"`
+- TUI：设置 `CHORUS_VERIFY_CMD` 后，`W` 确认合并会自动带上校验
+- 实测两条路径（真实 git 仓库 + 自定义 check.sh）：
+  ```
+  worktree-merge-verify-rollback-ok: 改动破坏校验 → 「合并后校验失败，已回滚主仓库」，
+                                     主仓库 calc.py 仍是 value = 1
+  worktree-merge-verify-ok:          新增文件不破坏校验 → 「校验通过」，extra.py 保留
+  ```
+- 设计取舍：**只跑用户指定的命令，不自动猜项目怎么测**。猜错的代价是误回滚，
+  比不校验更糟。所以默认不校验，由调用方显式给出。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

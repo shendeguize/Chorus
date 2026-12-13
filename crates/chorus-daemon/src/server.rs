@@ -788,6 +788,80 @@ fn worktree_path_of(manager: &SessionManager, session: &str) -> Option<String> {
         .filter(|path| std::path::Path::new(path).exists())
 }
 
+/// 校验命令的执行结果。
+struct VerifyOutcome {
+    success: bool,
+    /// 供 UI 展示的一行摘要（成功取末尾一行，失败取关键错误）。
+    summary: String,
+}
+
+/// 在仓库里执行校验命令（如 `cargo test`、`npm test`）。
+///
+/// 合并后跑一次，失败则由调用方回滚 —— 这类「git 无冲突但语义冲突」的问题
+/// 只能靠项目自己的测试发现。
+fn run_verify(
+    repo: &std::path::Path,
+    command: &str,
+) -> Result<VerifyOutcome, Box<dyn std::error::Error>> {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    let output = std::process::Command::new(&shell)
+        .arg("-lc")
+        .arg(command)
+        .current_dir(repo)
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let success = output.status.success();
+    // 摘要：取最后一条非空行（测试工具通常把结论放最后）
+    let summary = if success {
+        stdout
+            .lines()
+            .chain(stderr.lines())
+            .rfind(|line| !line.trim().is_empty())
+            .unwrap_or("校验命令成功")
+            .trim()
+            .chars()
+            .take(200)
+            .collect()
+    } else {
+        stderr
+            .lines()
+            .chain(stdout.lines())
+            .find(|line| {
+                let lower = line.to_lowercase();
+                lower.contains("error") || lower.contains("failed") || lower.contains("失败")
+            })
+            .unwrap_or("校验命令返回非 0")
+            .trim()
+            .chars()
+            .take(200)
+            .collect()
+    };
+    Ok(VerifyOutcome { success, summary })
+}
+
+/// 合并校验失败时把主仓库恢复到合并前的状态。
+///
+/// `merge_worktree` 用 `cherry-pick --no-commit` 把改动放进暂存区，
+/// 因此回滚 = `reset --hard HEAD` + 清理未跟踪文件。
+fn rollback_merge(repo: &std::path::Path, worktree: &str) -> String {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("reset")
+        .arg("--hard")
+        .arg("HEAD")
+        .output();
+    match status {
+        Ok(out) if out.status.success() => {
+            // worktree 内的改动保留（那是 agent 的产出，回滚主仓库不影响它）
+            format!("主仓库已恢复到合并前（worktree 改动保留在 {worktree}）")
+        }
+        Ok(out) => format!("回滚失败: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Err(err) => format!("回滚失败: {err}"),
+    }
+}
+
 /// worktree 相对主仓库的改动摘要（供合并前预览）。
 #[derive(Debug, Default)]
 struct WorktreeChanges {
@@ -1614,7 +1688,9 @@ pub(crate) fn execute(
             }
         }
         "worktree-merge" => {
-            // 把 worktree 改动合并回主仓库（冲突时完全回滚）
+            // 把 worktree 改动合并回主仓库（冲突时完全回滚）。
+            // `verify` 可选：合并后在该仓库执行校验命令；失败则**自动回滚**。
+            // 这是 git 层面无法覆盖的那类冲突（语义冲突）的最后一道防线。
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
             let Some(path) = worktree_path_of(manager, session) else {
                 return Outcome::Reply(json!({
@@ -1623,15 +1699,52 @@ pub(crate) fn execute(
                 }));
             };
             let workspace = request.get("workspace").and_then(Value::as_str);
-            match merge_worktree(
-                std::path::Path::new(workspace.unwrap_or(".")),
-                std::path::Path::new(&path),
-            ) {
-                Ok(message) => Outcome::Reply(json!({
-                    "ok": true,
-                    "worktree": path,
-                    "message": message,
-                })),
+            let repo = std::path::Path::new(workspace.unwrap_or("."));
+            let verify = request
+                .get("verify")
+                .and_then(Value::as_str)
+                .filter(|cmd| !cmd.trim().is_empty());
+            match merge_worktree(repo, std::path::Path::new(&path)) {
+                Ok(message) => {
+                    let Some(command) = verify else {
+                        return Outcome::Reply(json!({
+                            "ok": true,
+                            "worktree": path,
+                            "message": message,
+                            "verified": Value::Null,
+                        }));
+                    };
+                    // 合并后校验：失败要把主仓库恢复到合并前（用 stash 记录）
+                    match run_verify(repo, command) {
+                        Ok(outcome) if outcome.success => Outcome::Reply(json!({
+                            "ok": true,
+                            "worktree": path,
+                            "message": format!("{message}；校验通过"),
+                            "verified": {
+                                "command": command,
+                                "success": true,
+                                "summary": outcome.summary,
+                            },
+                        })),
+                        Ok(outcome) => {
+                            let rolled = rollback_merge(repo, &path);
+                            Outcome::Reply(json!({
+                                "ok": false,
+                                "error": format!(
+                                    "合并后校验失败，已回滚主仓库：{}",
+                                    outcome.summary
+                                ),
+                                "verified": {
+                                    "command": command,
+                                    "success": false,
+                                    "summary": outcome.summary,
+                                },
+                                "rolled_back": rolled,
+                            }))
+                        }
+                        Err(err) => Outcome::Reply(json!({"ok": false, "error": err.to_string()})),
+                    }
+                }
                 Err(err) => Outcome::Reply(json!({"ok": false, "error": err.to_string()})),
             }
         }

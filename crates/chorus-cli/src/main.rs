@@ -830,11 +830,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "worktree-merge" => {
             let session = cmd_args.first().ok_or("worktree-merge 需要 <会话 id>")?;
             let workspace = flag(cmd_args, "--workspace");
+            let verify = flag(cmd_args, "--verify");
             let mut payload = serde_json::json!({
                 "cmd": "worktree-merge", "session": session
             });
             if let Some(workspace) = workspace {
                 payload["workspace"] = serde_json::json!(workspace);
+            }
+            if let Some(verify) = verify {
+                payload["verify"] = serde_json::json!(verify);
             }
             let value = client.call(payload)?;
             if json_out {
@@ -1148,7 +1152,8 @@ fn print_help() {
          kill <session>\n  \
          agents [--refresh]           探测本机 agent（8 适配器）
   worktree-status <id>         预览会话 worktree 的改动（合并前检查）
-  worktree-merge <id> --workspace <repo>  把 worktree 改动合并回主仓库
+  worktree-merge <id> --workspace <repo> [--verify CMD]
+                               合并回主仓库；--verify 失败则自动回滚
   search <q> [--session ID] [--max N] 跨会话搜索输出（默认扫全部会话）\n  \
   info                         守护进程信息\n  \
          snapshot <session>           会话快照（元信息+最近输出）\n  \

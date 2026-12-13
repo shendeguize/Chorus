@@ -354,4 +354,47 @@ grep -q "未提交改动" "$tmp/merge-dirty.log" \
 echo "worktree-merge-dirty-ok: 主仓库不干净时拒绝合并"
 rm -f "$mg_repo/dirty.py"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并"
+# 9) 合并后校验：通过则保留；失败则自动回滚（git 无冲突但语义冲突的最后防线）
+vf_repo="$tmp/verify-repo"; mkdir -p "$vf_repo"
+git -C "$vf_repo" init -q
+git -C "$vf_repo" config user.email t@t
+git -C "$vf_repo" config user.name t
+printf 'value = 1\n' >"$vf_repo/calc.py"
+cat >"$vf_repo/check.sh" <<'SH'
+#!/bin/sh
+grep -q "value = 1" calc.py
+SH
+chmod +x "$vf_repo/check.sh"
+git -C "$vf_repo" add . && git -C "$vf_repo" commit -qm init
+
+# 失败路径：改动破坏校验 → 自动回滚
+v1=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 120" \
+  --agent verify1 --workspace "$vf_repo" --worktree)
+vw1=$(python3 -c "import json;print(json.load(open('$tmp/data/$v1.meta.json'))['worktree'])")
+printf 'value = 999\n' >"$vw1/calc.py"
+set +e
+$CLI --socket "$tmp/d.sock" worktree-merge "$v1" --workspace "$vf_repo" --verify ./check.sh \
+  >"$tmp/verify-fail.log" 2>&1
+vf_rc=$?
+set -e
+[ "$vf_rc" -ne 0 ] || { echo "校验失败时未拒绝合并"; cat "$tmp/verify-fail.log"; exit 1; }
+grep -q "校验失败" "$tmp/verify-fail.log" \
+  || { echo "校验失败提示不明确"; cat "$tmp/verify-fail.log"; exit 1; }
+grep -q "value = 1" "$vf_repo/calc.py" \
+  || { echo "校验失败后主仓库被污染: $(cat "$vf_repo/calc.py")"; exit 1; }
+echo "worktree-merge-verify-rollback-ok: 合并后校验失败自动回滚"
+
+# 通过路径：新增文件不破坏校验 → 保留
+v2=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 120" \
+  --agent verify2 --workspace "$vf_repo" --worktree)
+vw2=$(python3 -c "import json;print(json.load(open('$tmp/data/$v2.meta.json'))['worktree'])")
+printf 'extra = 2\n' >"$vw2/extra.py"
+$CLI --socket "$tmp/d.sock" worktree-merge "$v2" --workspace "$vf_repo" --verify ./check.sh \
+  >"$tmp/verify-ok.log" 2>&1
+grep -q "校验通过" "$tmp/verify-ok.log" \
+  || { echo "校验通过提示缺失"; cat "$tmp/verify-ok.log"; exit 1; }
+[ -f "$vf_repo/extra.py" ] \
+  || { echo "校验通过后改动丢失"; exit 1; }
+echo "worktree-merge-verify-ok: 合并后校验通过则保留改动"
+
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 合并后校验"
