@@ -5182,6 +5182,12 @@
   不接受 `--session`（我一开始传错，误以为 daemon 有问题）。
 - E2E：`worktree-sequential-merge-ok`。
 
+## V-2026-12-14-414 · v0.9.27 发布（并行工作流可用）
+
+- tag `v0.9.27` → release workflow 全绿，5 个产物
+- 本版：连续 worktree 合并只拦真正的用户改动，两个 agent 的成果可先后并入主仓库
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.27
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
