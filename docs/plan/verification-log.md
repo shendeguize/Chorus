@@ -4859,6 +4859,12 @@
 - 单测 2 个（预览判定「有改动」才进入待确认、worktree 路径推导主仓库）。
   桌面实测启动 428ms。测试 210 → 212。
 
+## V-2026-12-13-390 · v0.9.14 发布（桌面 worktree 合并 UI）
+
+- tag `v0.9.14` → release workflow 6 job 全绿
+- 本版：桌面 `W` 键两段式合并（预览 → 确认），主仓库路径自动推导
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.14
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
