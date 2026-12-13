@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.31] - 2026-12-14
+
+### Fixed
+- **重启后已退出的会话被误标为 interrupted**。长跑后 `kill -9` daemon 再重启，
+  `exit=0` 的会话变成了 `interrupted`，用户会以为它被异常中断。
+  - 根因与上一版 prune 完全同源：`recover_interrupted` 也**只看日志里的 `SessionExited`**，
+    而日志压缩已把它丢掉；`meta.exit_code = 0` 明明写着却没被读
+  - 修复：抽出 `persisted_exit_code()`，`recover_interrupted` 与 `prune` 共用
+- **重启后已退出会话在 `list` 里彻底消失**。内存为空，只有 interrupted 会被重新装载，
+  已退出的会话不可见但日志还在 —— 用户会以为"会话丢了"。
+  - 修复：`list` 支持 `all: true`，从磁盘 `*.meta.json` 补出历史会话并标 `historical`；
+    CLI 加 `--all`
+
+### Verified
+```
+重启后 list      → alive interrupted（正确）
+重启后 list --all → alive interrupted + bulk exit=0（历史可见）
+```
+- E2E：`restart-recovery-ok`
+
+### Note
+- 同一个坑**第 3 次**：改完源码没 rebuild 就测，读到旧二进制
+  （`chorus-daemon` 02:45 早于源码 02:58），一度以为修复无效。
+
 ## [0.9.30] - 2026-12-14
 
 ### Fixed
