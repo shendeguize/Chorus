@@ -128,4 +128,23 @@ else
   echo "（跳过 cursor 默认参数验证：未安装 Cursor）"
 fi
 
+# 未安装 agent 的错误必须可读（portable-pty 原本会打印整条 PATH）
+rm -rf "$tmp/na"; mkdir -p "$tmp/na"
+./target/debug/chorus-daemon --socket "$tmp/na.sock" --data-dir "$tmp/na" >"$tmp/na.log" 2>&1 &
+na_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$tmp/na.log" 2>/dev/null && break; sleep 0.1; done
+set +e
+na_err=$($CLI --socket "$tmp/na.sock" create --program definitely-not-installed-xyz \
+  --agent ghost --workspace /tmp 2>&1)
+set -e
+kill "$na_pid" 2>/dev/null || true
+printf '%s' "$na_err" | grep -q "不在 PATH 中" \
+  || { echo "未安装 agent 的错误信息不可读: $na_err"; exit 1; }
+printf '%s' "$na_err" | grep -q "viable candidates" \
+  && { echo "错误信息仍含库的原始 PATH 堆叠"; exit 1; }
+err_len=$(printf '%s' "$na_err" | wc -c | tr -d ' ')
+[ "$err_len" -lt 400 ] \
+  || { echo "错误信息过长（${err_len} 字符）"; exit 1; }
+echo "spawn-error-ok: 未安装 agent 的错误简洁可操作"
+
 echo "e2e-agents OK: 8 适配器目录 / 本机识别 / refresh / 未安装拒建"

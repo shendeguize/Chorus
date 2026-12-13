@@ -613,7 +613,21 @@ impl SessionManager {
         agent: &str,
         workspace: &str,
     ) -> Result<String, CoreError> {
-        let pty = PtySession::spawn(&spec)?;
+        let pty = PtySession::spawn(&spec).map_err(|err| {
+            // portable-pty 会把整条 PATH 与每个失败候选拼进错误信息（几十个目录），
+            // 用户根本读不出重点。这里收敛成一句可操作的提示。
+            let raw = err.to_string();
+            if raw.contains("Unable to spawn") || raw.contains("viable candidates") {
+                CoreError::Host(chorus_host::HostError::Io(format!(
+                    "无法启动 `{}`：可执行文件不在 PATH 中。\n\
+                     请先安装它，或用 `chorus-cli agents` 检查是否被识别；\
+                     也可以直接传绝对路径作为 --program。",
+                    spec.program
+                )))
+            } else {
+                CoreError::Host(err)
+            }
+        })?;
         self.create_with_backend(Box::new(pty), &spec, agent, workspace)
     }
 

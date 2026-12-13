@@ -5051,6 +5051,26 @@
 - 本版：`chorus-daemon --help` 可用并说明 token 用法；Web 页面 unauthorized 给可操作提示
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.22
 
+## V-2026-12-13-405 · 新用户实操第三轮：错误信息把整条 PATH 灌给用户
+
+- 继续走新用户路径，测「agent 没安装」这种必然遇到的错误。
+- **缺陷**：`portable-pty` 会把**整条 PATH 与每个失败候选**拼进错误信息：
+  ```
+  chorus-cli: spawn failed: Unable to spawn nonexistent-agent because:
+  No viable candidates found in PATH "/Users/…/.cargo/bin:/opt/homebrew/bin:/Users/…/.bunker_cli/bin:
+  /Users/…/.moonlight/bin:/Users/…/.nvm/versions/node/v24.22.0/bin:/opt/homebrew/bin:…"
+  ```
+  一串几十个目录，用户读不出重点（真正的信息只有「找不到这个程序」）。
+- 修复：在 `chorus-core` 的 spawn 处收敛成可操作提示：
+  ```
+  无法启动 `nonexistent-agent`：可执行文件不在 PATH 中。
+  请先安装它，或用 `chorus-cli agents` 检查是否被识别；也可以直接传绝对路径作为 --program。
+  ```
+  只在错误来自 portable-pty 的解析失败时改写，其它 spawn 错误原样透传。
+- E2E：`spawn-error-ok`（断言含「不在 PATH 中」、不含 `viable candidates`、总长 < 400 字符）。
+- 顺带确认：桌面空态（无会话）有引导文案与「新建会话（N）」按钮；
+  无 daemon 时会自动拉起（首次 482ms，第二次 103ms）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
