@@ -230,6 +230,28 @@ lines = call({"cmd": "audit", "limit": 20}).get("unified") or call({"cmd": "audi
 sys.exit(0 if len(lines) >= 1 else 1)
 PY
 [ $? -eq 0 ] || { echo "策略变更未写入审计"; kill "$au_pid" 2>/dev/null; exit 1; }
+
+# 审批策略：allow 后必须出现在 list 中，deny 后消失（桌面 P 面板依赖这条链路）
+python3 - "$tmp/au.sock" <<'PY'
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sys.argv[1])
+buf = b""
+def call(p):
+    global buf
+    c.sendall((json.dumps(p) + "\n").encode())
+    while b"\n" not in buf:
+        buf += c.recv(1 << 20)
+    line, rest = buf.split(b"\n", 1); buf = rest
+    return json.loads(line)
+ws = "/tmp/policy-e2e"
+after_allow = call({"cmd": "approval-policy", "action": "allow", "workspace": ws})["policy"]
+if ws not in after_allow:
+    print("allow 后策略未生效:", after_allow); sys.exit(1)
+after_deny = call({"cmd": "approval-policy", "action": "deny", "workspace": ws})["policy"]
+if ws in after_deny:
+    print("deny 后策略仍存在:", after_deny); sys.exit(1)
+print("policy-toggle-ok: allow/deny 生效且可查询")
+PY
 kill "$au_pid" 2>/dev/null || true
 echo "audit-write-ok: 策略变更写入审计并可查询"
 

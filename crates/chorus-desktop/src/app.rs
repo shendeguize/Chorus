@@ -141,6 +141,7 @@ fn reserved_letter(key: &str) -> bool {
             | "d"
             | "W"
             | "A"
+            | "P"
     )
 }
 
@@ -457,6 +458,8 @@ struct Snapshot {
     worktree_preview: Option<String>,
     /// 安全审计条目（每条形如「时间 · 来源 · 动作」）。
     audit_lines: Vec<String>,
+    /// 自动通过审批的工作区前缀列表。
+    policy_rules: Vec<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -513,6 +516,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         approval_detail: None,
         worktree_preview: None,
         audit_lines: Vec::new(),
+        policy_rules: Vec::new(),
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -709,6 +713,13 @@ enum Request {
     Search {
         query: String,
     },
+    /// 审批策略：查询当前「自动通过」的工作区前缀列表。
+    PolicyList,
+    /// 审批策略：允许/取消某工作区前缀自动通过。
+    PolicyToggle {
+        workspace: String,
+        allow: bool,
+    },
     /// 拉取安全审计（策略/密钥/插件/凭据变更）。
     Audit {
         limit: usize,
@@ -767,6 +778,7 @@ fn spawn_worker(
             approval_detail: None,
             worktree_preview: None,
             audit_lines: Vec::new(),
+            policy_rules: Vec::new(),
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -912,6 +924,41 @@ fn spawn_worker(
                                 );
                             }
                             publish(&last_snapshot);
+                        }
+                    }
+                }
+                Ok(Request::PolicyList) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({
+                            "cmd": "approval-policy", "action": "list"
+                        })) {
+                            Ok(value) => {
+                                last_snapshot.policy_rules = value["policy"]
+                                    .as_array()
+                                    .cloned()
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .filter_map(|row| row.as_str().map(str::to_string))
+                                    .collect();
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker policy list failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::PolicyToggle { workspace, allow }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let result = if allow {
+                            active_client.approval_policy_allow(&workspace)
+                        } else {
+                            active_client.approval_policy_deny(&workspace)
+                        };
+                        match result {
+                            Ok(rules) => {
+                                last_snapshot.policy_rules = rules;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker policy toggle failed: {err}"),
                         }
                     }
                 }
@@ -1553,6 +1600,12 @@ pub struct Desktop {
     worktree_preview: Option<String>,
     /// 安全审计面板是否展开。
     show_audit: bool,
+    /// 审批策略面板是否展开。
+    show_policy: bool,
+    /// 自动通过审批的工作区前缀。
+    policy_rules: Vec<String>,
+    /// 策略面板的输入框（新增规则用，带光标）。
+    policy_edit: crate::line_edit::LineEditor,
     /// 审计条目（每行「时间 · 来源 · 动作」）。
     audit_lines: Vec<String>,
     /// 已预览、待确认合并的会话（再按一次 W 才真合并）。
@@ -2312,10 +2365,78 @@ impl Desktop {
         // Cmd+K 命令面板
         if event.keystroke.modifiers.platform && key == "k" {
             self.palette_open = !self.palette_open;
+            if self.show_policy {
+                match key.as_str() {
+                    "escape" => {
+                        self.show_policy = false;
+                        self.status = "已关闭审批策略".into();
+                        cx.notify();
+                        return;
+                    }
+                    "enter" => {
+                        let ws = self.policy_edit.text().trim().to_string();
+                        if !ws.is_empty() {
+                            let _ = self.requests.send(Request::PolicyToggle {
+                                workspace: ws.clone(),
+                                allow: true,
+                            });
+                            self.policy_edit.clear();
+                            self.status = format!("已添加自动通过前缀: {ws}");
+                        }
+                    }
+                    "backspace" => self.policy_edit.backspace(),
+                    "left" => self.policy_edit.left(),
+                    "right" => self.policy_edit.right(),
+                    _ => {
+                        if let Some(text) = ch
+                            && !text.is_empty()
+                            && !event.keystroke.modifiers.modified()
+                        {
+                            self.policy_edit.insert(&text);
+                        }
+                    }
+                }
+                cx.notify();
+                return;
+            }
             if self.palette_open {
                 self.palette_query.clear();
                 self.palette_selected = 0;
                 self.status = "命令面板：输入筛选 · ↑↓ 选择 · Enter 执行 · Esc 关闭".into();
+            }
+            cx.notify();
+            return;
+        }
+        if self.show_policy {
+            match key.as_str() {
+                "escape" => {
+                    self.show_policy = false;
+                    self.status = "已关闭审批策略".into();
+                    cx.notify();
+                    return;
+                }
+                "enter" => {
+                    let ws = self.policy_edit.text().trim().to_string();
+                    if !ws.is_empty() {
+                        let _ = self.requests.send(Request::PolicyToggle {
+                            workspace: ws.clone(),
+                            allow: true,
+                        });
+                        self.policy_edit.clear();
+                        self.status = format!("已添加自动通过前缀: {ws}");
+                    }
+                }
+                "backspace" => self.policy_edit.backspace(),
+                "left" => self.policy_edit.left(),
+                "right" => self.policy_edit.right(),
+                _ => {
+                    if let Some(text) = ch
+                        && !text.is_empty()
+                        && !event.keystroke.modifiers.modified()
+                    {
+                        self.policy_edit.insert(&text);
+                    }
+                }
             }
             cx.notify();
             return;
@@ -2580,6 +2701,17 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            // P：审批策略面板（哪些工作区前缀可自动通过审批）——
+            // 桌面此前没有任何运维能力，这是安全相关的一项。
+            "P" if shortcut_ok => {
+                self.show_policy = !self.show_policy;
+                if self.show_policy {
+                    let _ = self.requests.send(Request::PolicyList);
+                    self.status = "审批策略（Enter 添加前缀 · 点击行删除 · P 关闭）".into();
+                } else {
+                    self.status = "已关闭审批策略".into();
+                }
+            }
             // A：安全审计面板（策略/密钥/插件/凭据变更）——
             // TUI 与 Web 都有审计，桌面此前完全没有运维能力。
             "A" if shortcut_ok => {
@@ -3322,7 +3454,92 @@ impl gpui::Render for Desktop {
                                             .child(format!("需要你确认 · {approval}")),
                                     )
                                     // 展开的 diff：按行着色，+ 绿 / - 红
-                                    .when(self.show_audit, |this| {
+                                    .when(self.show_policy, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .w(px(420.))
+                        .h_full()
+                        .p_3()
+                        .bg(c(theme::PANEL))
+                        .border_l_1()
+                        .border_color(c(theme::BORDER))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(c(theme::TEXT))
+                                .child("审批策略 · 自动通过前缀"),
+                        )
+                        .child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(c(theme::CODE_BG))
+                                .text_xs()
+                                .text_color(c(theme::TEXT))
+                                .child(crate::line_edit::render_with_cursor(
+                                    self.policy_edit.text(),
+                                    self.policy_edit.cursor(),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .overflow_hidden()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .children(
+                                    self.policy_rules
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(index, rule)| {
+                                            let rule = rule.clone();
+                                            let view = cx.entity();
+                                            div()
+                                                .id(("policy-rule", index))
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_md()
+                                                .bg(c(theme::ELEVATED))
+                                                .cursor_pointer()
+                                                .hover(|style| style.bg(c(theme::SELECTED)))
+                                                .text_xs()
+                                                .text_color(c(theme::MUTED))
+                                                .child(format!("{rule}  · 点击删除"))
+                                                .on_click(move |_event, _window, cx| {
+                                                    view.update(cx, |state, cx| {
+                                                        let _ = state.requests.send(
+                                                            Request::PolicyToggle {
+                                                                workspace: rule.clone(),
+                                                                allow: false,
+                                                            },
+                                                        );
+                                                        state.status =
+                                                            format!("已移除前缀: {rule}");
+                                                        cx.notify();
+                                                    });
+                                                })
+                                        })
+                                        .collect::<Vec<_>>(),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(c(theme::FAINT))
+                                .child("输入前缀后 Enter 添加 · Esc 关闭"),
+                        ),
+                )
+            })
+            .when(self.show_audit, |this| {
                 this.child(
                     div()
                         .absolute()
@@ -4496,6 +4713,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 approval_detail: None,
                 worktree_preview: None,
                 audit_lines: Vec::new(),
+                policy_rules: Vec::new(),
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -4570,6 +4788,9 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         show_approval_detail: false,
         worktree_preview: None,
         show_audit: false,
+        show_policy: false,
+        policy_rules: Vec::new(),
+        policy_edit: crate::line_edit::LineEditor::new(),
         audit_lines: Vec::new(),
         pending_merge: None,
         shared: Arc::clone(&shared),
