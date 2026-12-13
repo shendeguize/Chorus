@@ -5045,6 +5045,12 @@
 - 小插曲：clippy 报「literal with an empty format string」，把
   `println!("{}", "...")` 改成 `print!("...")`。
 
+## V-2026-12-13-404 · v0.9.22 发布（首次使用不再卡在 daemon 与 token）
+
+- tag `v0.9.22` → release workflow 6 job 全绿，5 个产物
+- 本版：`chorus-daemon --help` 可用并说明 token 用法；Web 页面 unauthorized 给可操作提示
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.22
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
