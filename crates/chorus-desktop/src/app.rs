@@ -29,6 +29,23 @@ const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 /// 对话区最多渲染的块数（更早的内容折叠，避免长会话全量布局造成卡顿）。
 const MAX_RENDERED_BLOCKS: usize = 200;
 
+/// 单字母快捷键集合：这些键在**输入框为空**时才作为快捷键处理。
+///
+/// 背景（实测缺陷）：`j/k` 切会话、`f` 切成果过滤、`y/n` 审批、`q` 退出、`x` 中断，
+/// 都是无修饰单字母，与文本输入冲突 —— 用户想输入 `json`、`query`、`function`
+/// 这类内容时会被吞掉，甚至直接退出程序。
+fn reserved_letter(key: &str) -> bool {
+    matches!(key, "j" | "k" | "f" | "y" | "n" | "q" | "x")
+}
+
+/// 该按键此刻是否应被当作全局快捷键（输入框非空时不抢字符）。
+fn should_handle_as_shortcut(key: &str, input_is_empty: bool, modifiers_modified: bool) -> bool {
+    if modifiers_modified || !reserved_letter(key) {
+        return true;
+    }
+    input_is_empty
+}
+
 /// `health` 的内容摘要：用于判断快照里健康信息是否真的变化
 /// （`HashMap` 未实现 `PartialEq`，且直接比较开销大）。
 fn health_signature(health: &std::collections::HashMap<String, SessionHealth>) -> u64 {
@@ -133,6 +150,7 @@ struct Options {
     quiet_demo: bool,
     copy_url_demo: bool,
     launch_cursor_login: bool,
+    key_contention_demo: bool,
     focus_session: Option<String>,
     share_demo: bool,
     export_results: Option<PathBuf>,
@@ -167,6 +185,7 @@ fn parse_args() -> Options {
         quiet_demo: false,
         copy_url_demo: false,
         launch_cursor_login: false,
+        key_contention_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -204,6 +223,7 @@ fn parse_args() -> Options {
             "--quiet-demo" => options.quiet_demo = true,
             "--copy-url-demo" => options.copy_url_demo = true,
             "--launch-cursor-login" => options.launch_cursor_login = true,
+            "--key-contention-demo" => options.key_contention_demo = true,
             "--focus-session" => {
                 options.focus_session = args.next();
             }
@@ -1556,6 +1576,15 @@ impl Desktop {
         changed
     }
 
+    /// 这些单字母键被全局快捷键占用，导致无法在输入框里输入。
+    ///
+    /// 实测缺陷：`j/k` 切会话、`f` 切成果过滤、`y/n` 审批、`q` 退出、`x` 中断，
+    /// 都是**无修饰单字母**，与文本输入冲突 —— 用户想输入 `jq`、`fn`、`query`
+    /// 这类内容时会被吞掉。
+    fn is_reserved_letter(&self, key: &str) -> bool {
+        reserved_letter(key)
+    }
+
     fn refresh(&mut self) {
         let _ = self.requests.send(Request::Refresh);
         self.status = "刷新中…".into();
@@ -2055,6 +2084,12 @@ impl Desktop {
             cx.notify();
             return;
         }
+        // 单字母快捷键与文本输入冲突：输入框有内容时不抢字符（Ctrl 组合除外）。
+        let shortcut_ok = should_handle_as_shortcut(
+            &key,
+            self.input.is_empty(),
+            event.keystroke.modifiers.modified(),
+        );
         match key.as_str() {
             "n" if !self.filter_query.is_empty() => self.jump_hit(1),
             "N" if !self.filter_query.is_empty() => self.jump_hit(-1),
@@ -2063,8 +2098,8 @@ impl Desktop {
                 self.filter_edit = self.filter_query.clone();
                 self.status = "搜索会话内容（Enter 确认 / Esc 取消）".into();
             }
-            "j" if !event.keystroke.modifiers.platform => self.select(1),
-            "k" if !event.keystroke.modifiers.platform => self.select(-1),
+            "j" if !event.keystroke.modifiers.platform && shortcut_ok => self.select(1),
+            "k" if !event.keystroke.modifiers.platform && shortcut_ok => self.select(-1),
             "up" if !self.history.is_empty() => {
                 let (index, value) = history_step(&self.history, self.history_index, -1);
                 self.history_index = index;
@@ -2115,7 +2150,7 @@ impl Desktop {
                 }
             }
             // x：结束（kill）当前会话
-            "x" => {
+            "x" if shortcut_ok => {
                 if let Some(session) = self.active_session_id() {
                     let _ = self.requests.send(Request::SendRaw {
                         session,
@@ -2142,7 +2177,7 @@ impl Desktop {
                 };
             }
             // f：成果栏过滤循环（全部 → 仅成功 → 仅失败）
-            "f" if !event.keystroke.modifiers.platform => {
+            "f" if !event.keystroke.modifiers.platform && shortcut_ok => {
                 self.results_filter = (self.results_filter + 1) % 3;
                 if self.right_collapsed {
                     self.right_collapsed = false;
@@ -2153,9 +2188,13 @@ impl Desktop {
                     _ => "成果过滤：显示全部".into(),
                 };
             }
-            "y" => self.resolve_approval(true),
-            "n" => self.resolve_approval(false),
-            "q" => cx.quit(),
+            // 审批键：Ctrl 组合键总可用（输入中也能审批）；
+            // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
+            "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
+            "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            "y" if shortcut_ok => self.resolve_approval(true),
+            "n" if shortcut_ok => self.resolve_approval(false),
+            "q" if shortcut_ok => cx.quit(),
             _ => {
                 if let Some(text) = ch {
                     if !text.is_empty() && !event.keystroke.modifiers.modified() {
@@ -3916,6 +3955,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         quiet_demo: false,
         copy_url_demo: false,
         launch_cursor_login: false,
+        key_contention_demo: false,
         focus_session: None,
         share_demo: false,
         export_results: None,
@@ -3945,6 +3985,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
     let options_quiet_demo = options.quiet_demo;
     let options_copy_url_demo = options.copy_url_demo;
     let options_launch_cursor_login = options.launch_cursor_login;
+    let options_key_contention_demo = options.key_contention_demo;
     let options_focus_session = options.focus_session.clone();
     let options_share_demo = options.share_demo;
     let requests = spawn_worker(options, Arc::clone(&shared), initial.active.clone());
@@ -4061,6 +4102,32 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                     .await;
                 let _ = share_requests.send(Request::Share);
                 println!("desktop: share demo requested");
+            })
+            .detach();
+        }
+        if options_key_contention_demo {
+            let kc_view = desktop_entity.clone();
+            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                kc_view
+                    .update(cx, |state, _cx| {
+                        let before = state.selected;
+                        // 模拟「用户想在输入框里打 jq」：这两个键当前会抢占
+                        let char_keys: Vec<&str> = vec!["j", "k", "f", "y", "n", "q", "x"];
+                        let mut stolen = Vec::new();
+                        for key in &char_keys {
+                            if state.is_reserved_letter(key) {
+                                stolen.push(*key);
+                            }
+                        }
+                        eprintln!(
+                            "desktop: key-contention before_selected={before} reserved_letters={:?}",
+                            stolen
+                        );
+                    })
+                    .ok();
             })
             .detach();
         }
@@ -4914,5 +4981,44 @@ mod ui_tests {
         let (index, value) = history_step(&history, index, 1);
         assert_eq!((index, value), (None, None));
         assert_eq!(history_step(&[], None, -1), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod key_shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn typed_letters_are_not_stolen_when_input_has_content() {
+        for key in ["j", "k", "f", "y", "n", "q", "x"] {
+            assert!(
+                !should_handle_as_shortcut(key, false, false),
+                "输入框有内容时，{key} 应作为普通字符输入而不是快捷键"
+            );
+        }
+    }
+
+    #[test]
+    fn letters_act_as_shortcuts_when_input_is_empty() {
+        for key in ["j", "k", "f", "y", "n", "q", "x"] {
+            assert!(
+                should_handle_as_shortcut(key, true, false),
+                "输入框为空时，{key} 应作为快捷键"
+            );
+        }
+    }
+
+    #[test]
+    fn ctrl_combinations_always_work() {
+        // Ctrl+Y / Ctrl+N 审批必须在输入中也可用
+        assert!(should_handle_as_shortcut("y", false, true));
+        assert!(should_handle_as_shortcut("n", false, true));
+    }
+
+    #[test]
+    fn non_reserved_keys_pass_through() {
+        for key in ["enter", "tab", "escape", "backspace", "up", "down"] {
+            assert!(should_handle_as_shortcut(key, false, false));
+        }
     }
 }

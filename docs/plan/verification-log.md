@@ -4591,6 +4591,28 @@
 - 本版：`docs/getting-started.md` 上手路径 + CLI 连接失败的可操作错误信息
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.4
 
+## V-2026-12-13-371 · 桌面壳单字母快捷键吞掉文本输入（严重可用性缺陷）
+
+- 排查桌面壳按键覆盖时发现：`j/k`（切会话）、`f`（成果过滤）、`y/n`（审批）、
+  `q`（退出）、`x`（中断）都是**无修饰单字母**，与输入框的文本输入直接冲突。
+- **后果**：用户在输入框里打 `json`、`query`、`function`、`cargo` 这类内容时，
+  字母会被当作快捷键吞掉 —— `j` 切走会话、`q` 直接退出程序。
+  对一个「面向对话的 ADE」来说，这几乎等于输入框不可用。
+- 实测确认（`--key-contention-demo`）：
+  ```
+  desktop: key-contention before_selected=0 reserved_letters=["j","k","f","y","n","q","x"]
+  ```
+- 修复：
+  - 抽出纯函数 `should_handle_as_shortcut(key, input_is_empty, modifiers_modified)`：
+    输入框非空时，保留字母**不做快捷键**，交给文本输入
+  - 真实按键处理改用该函数（不是只在测试里用）
+  - **Ctrl+Y / Ctrl+N** 作为审批键始终可用 —— 输入到一半也能立刻批准/拒绝
+  - 非保留键（`enter`/`tab`/`escape`/方向键）不受影响
+- 单测 4 个：输入有内容时字母不被抢、输入为空时仍是快捷键、
+  Ctrl 组合始终可用、非保留键直接放行（177 → 181）。
+- 实现过程中两次手误：把辅助函数误插进 `struct Desktop` 定义内部导致编译失败，
+  用精确文本匹配删除后恢复。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
