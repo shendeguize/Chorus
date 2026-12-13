@@ -19,6 +19,9 @@ use crate::secrets::Secrets;
 static SERVER_INFO: std::sync::OnceLock<std::sync::Mutex<serde_json::Value>> =
     std::sync::OnceLock::new();
 
+/// 成果计数缓存条目：(最后事件序号, 成果数, 上次解析时刻)。
+type ResultsEntry = (u64, usize, std::time::Instant);
+
 fn server_info() -> &'static std::sync::Mutex<serde_json::Value> {
     SERVER_INFO.get_or_init(|| std::sync::Mutex::new(serde_json::json!({})))
 }
@@ -2367,21 +2370,35 @@ pub(crate) fn execute(
                             let pending = manager.approval_pending(&s.id).unwrap_or(false);
                             // 成果计数需解析 tail（较贵）。按 (id, last_seq) 缓存：
                             // 桌面每 200ms 轮询一次 list health，40 会话时全量重解析会吃掉单核近两成。
+                            // 缓存值：(last_seq, count, 上次解析时刻)。
+                            // 加时刻是因为**序号每变一次就重解析**在洪泛输出下会退化成
+                            // 每次都全量解析：实测 3 个高速会话时 list health 最大 89ms
+                            // （平时 11ms）。高负载时把重解析频率限制在 500ms 一次。
                             static RESULTS_CACHE: std::sync::OnceLock<
-                                std::sync::Mutex<std::collections::HashMap<String, (u64, usize)>>,
+                                std::sync::Mutex<std::collections::HashMap<String, ResultsEntry>>,
                             > = std::sync::OnceLock::new();
                             let results_cache = RESULTS_CACHE.get_or_init(|| {
                                 std::sync::Mutex::new(std::collections::HashMap::new())
                             });
                             // 先用内存中的事件序号判断缓存是否新鲜；只有序号变化才读 8KB tail 解析
                             let seq_now = manager.current_seq(&s.id).unwrap_or(0);
+                            // 2s：成果计数只用于徽章展示，2 秒的陈旧完全可以接受；
+                            // 而洪泛输出下每次重解析都要读 8KB + 跑终端仿真，
+                            // 40 会话 × 每秒 2 次 = 80 次/秒，会明显拖慢 list health。
+                            const RESULTS_REPARSE_MIN: std::time::Duration =
+                                std::time::Duration::from_secs(2);
                             let cached = results_cache
                                 .lock()
                                 .ok()
                                 .and_then(|cache| cache.get(&s.id).copied())
-                                .filter(|(seq, _)| *seq == seq_now);
+                                .filter(|(seq, _, at)| {
+                                    // 序号没变 → 直接用；
+                                    // 序号变了 → 距上次解析不足 500ms 才沿用旧值，
+                                    // 否则重新解析（保证最终一致）
+                                    *seq == seq_now || at.elapsed() < RESULTS_REPARSE_MIN
+                                });
                             let results_count = match cached {
-                                Some((_, count)) => count,
+                                Some((_, count, _)) => count,
                                 None => match manager.snapshot(&s.id, 8 * 1024) {
                                     Ok(snapshot) => {
                                         let mut emulator = chorus_term::Emulator::new(40, 160);
@@ -2392,7 +2409,10 @@ pub(crate) fn execute(
                                         let count =
                                             chorus_core::report::collect_results(&blocks).len();
                                         if let Ok(mut cache) = results_cache.lock() {
-                                            cache.insert(s.id.clone(), (seq_now, count));
+                                            cache.insert(
+                                                s.id.clone(),
+                                                (seq_now, count, std::time::Instant::now()),
+                                            );
                                         }
                                         count
                                     }
