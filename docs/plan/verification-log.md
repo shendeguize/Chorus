@@ -4726,6 +4726,13 @@
   需要时再加，而不是先留着。
 - 测试 197 → 198。
 
+## V-2026-12-13-380 · v0.9.9 发布（桌面接入系统输入法）
+
+- tag `v0.9.9` → release workflow 6 job 全绿
+- 本版：自定义 Element + `EntityInputHandler`，系统输入法可工作；
+  限制（候选窗不跟随光标、不支持鼠标点选）已明确写入 README 与 CHANGELOG
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.9
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
