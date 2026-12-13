@@ -4461,6 +4461,34 @@
 - 本版：静默判定改用事件时间戳；超过 3 分钟明确提示「可能已卡住，可 Ctrl+C 中断」
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.0
 
+## V-2026-12-13-363 · worktree 合并闭环：预览 → 合并 → 冲突回滚
+
+- 上轮验证了「两个 agent 各自 worktree 并行改同一仓库」，但**改完之后没有合并路径** ——
+  worktree 隔离解决了冲突，用户却还得手工 merge。本轮补上这个闭环。
+- 新增 daemon 命令：
+  - `worktree-status`：预览改动（文件数 / `git diff --shortstat` / 逐文件状态）
+  - `worktree-merge`：把改动合并回主仓库
+- **安全策略（宁可不合并，也不破坏主仓库）**：
+  1. 主仓库有未提交改动 → **直接拒绝**（避免把用户正在做的事卷进来）
+  2. worktree 内先 `git add -A -- . :(exclude).chorus`，commit 成临时提交
+  3. 主仓库 `cherry-pick --no-commit`；冲突则 `cherry-pick --abort` + `reset --hard` 完全回滚
+  4. 合并成功也**不自动提交**，改动停留在暂存区由用户确认
+- 实测（真实 git 仓库）：
+  ```
+  worktree-merge-preview-ok:  改动文件: 1 / 1 file changed, 1 insertion(+), 1 deletion(-)
+  worktree-merge-ok:          已合并 <sha>，主仓库 calc.py 变为新内容
+  worktree-merge-conflict-ok: 两个 worktree 改同一行 → 冲突被识别并拒绝
+  worktree-merge-rollback-ok: 冲突后主仓库内容与 git status 均干净
+  worktree-merge-dirty-ok:    主仓库有未提交文件 → 拒绝合并
+  ```
+- 实现中**修掉一个真实缺陷**：`git add -A` 会把 `.chorus/`（内含 worktree 自身）
+  加进索引，导致「嵌套 git 仓库」告警。改为 `:(exclude).chorus`，
+  并在创建 worktree 时写 `.chorus/.gitignore`（`worktrees/`）。
+- CLI：`worktree-status <id>` / `worktree-merge <id> --workspace <repo>`。
+- TUI：`W` 键两段式 —— 第一次显示改动摘要并记下待合并会话，**再按一次才真正合并**。
+- E2E 修复两处脚本问题：`cmd 2>&1 | grep` 在 `set -e` 下会因 pipefail 提前退出；
+  `grep -v` 无匹配时返回 1 也会中断。均改为「捕获到文件 + 显式判 rc」。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

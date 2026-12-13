@@ -802,6 +802,53 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "worktree-status" => {
+            let session = cmd_args.first().ok_or("worktree-status 需要 <会话 id>")?;
+            let value = client.call(serde_json::json!({
+                "cmd": "worktree-status", "session": session
+            }))?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value)?);
+            } else if value["ok"].as_bool() == Some(true) {
+                outln!("worktree: {}", value["worktree"].as_str().unwrap_or("?"));
+                outln!("改动文件: {}", value["files"].as_u64().unwrap_or(0));
+                let stat = value["shortstat"].as_str().unwrap_or("");
+                if !stat.is_empty() {
+                    outln!("统计: {stat}");
+                }
+                for entry in value["entries"].as_array().cloned().unwrap_or_default() {
+                    outln!("  {}", entry.as_str().unwrap_or(""));
+                }
+            } else {
+                return Err(value["error"]
+                    .as_str()
+                    .unwrap_or("查询失败")
+                    .to_string()
+                    .into());
+            }
+        }
+        "worktree-merge" => {
+            let session = cmd_args.first().ok_or("worktree-merge 需要 <会话 id>")?;
+            let workspace = flag(cmd_args, "--workspace");
+            let mut payload = serde_json::json!({
+                "cmd": "worktree-merge", "session": session
+            });
+            if let Some(workspace) = workspace {
+                payload["workspace"] = serde_json::json!(workspace);
+            }
+            let value = client.call(payload)?;
+            if json_out {
+                outln!("{}", serde_json::to_string_pretty(&value)?);
+            } else if value["ok"].as_bool() == Some(true) {
+                outln!("{}", value["message"].as_str().unwrap_or("已合并"));
+            } else {
+                return Err(value["error"]
+                    .as_str()
+                    .unwrap_or("合并失败")
+                    .to_string()
+                    .into());
+            }
+        }
         "info" => {
             let reply = client.call(serde_json::json!({"cmd":"info"}))?;
             if client.protocol_mismatch() {
@@ -1100,6 +1147,8 @@ fn print_help() {
          tail <session> [--timeout s] [--timeout-ms ms] 输出事件流\n  \
          kill <session>\n  \
          agents [--refresh]           探测本机 agent（8 适配器）
+  worktree-status <id>         预览会话 worktree 的改动（合并前检查）
+  worktree-merge <id> --workspace <repo>  把 worktree 改动合并回主仓库
   search <q> [--session ID] [--max N] 跨会话搜索输出（默认扫全部会话）\n  \
   info                         守护进程信息\n  \
          snapshot <session>           会话快照（元信息+最近输出）\n  \

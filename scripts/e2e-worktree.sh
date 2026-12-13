@@ -289,4 +289,69 @@ else
   echo "（跳过 ACP resume 验证：未安装 claude-agent-acp）"
 fi
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批"
+# 8) worktree 合并闭环：预览 → 合并 → 冲突回滚
+mg_repo="$tmp/merge-repo"; mkdir -p "$mg_repo"
+git -C "$mg_repo" init -q
+git -C "$mg_repo" config user.email t@t
+git -C "$mg_repo" config user.name t
+printf 'value = 1\n' >"$mg_repo/calc.py"
+git -C "$mg_repo" add calc.py && git -C "$mg_repo" commit -qm init
+
+m1=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 120" \
+  --agent merge1 --workspace "$mg_repo" --worktree)
+m2=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 120" \
+  --agent merge2 --workspace "$mg_repo" --worktree)
+mw1=$(python3 -c "import json;print(json.load(open('$tmp/data/$m1.meta.json'))['worktree'])")
+mw2=$(python3 -c "import json;print(json.load(open('$tmp/data/$m2.meta.json'))['worktree'])")
+printf 'value = 11\n' >"$mw1/calc.py"
+printf 'value = 22\n' >"$mw2/calc.py"
+
+# 预览：必须报出 1 个文件改动
+prev=$($CLI --socket "$tmp/d.sock" worktree-status "$m1")
+printf '%s' "$prev" | grep -q "改动文件: 1" \
+  || { echo "worktree 预览未报出改动: $prev"; exit 1; }
+echo "worktree-merge-preview-ok: 合并前可见改动文件数"
+
+# 合并 m1 → 主仓库应变成 11
+$CLI --socket "$tmp/d.sock" worktree-merge "$m1" --workspace "$mg_repo" >/dev/null
+grep -q "value = 11" "$mg_repo/calc.py" \
+  || { echo "合并后主仓库内容不对: $(cat "$mg_repo/calc.py")"; exit 1; }
+echo "worktree-merge-ok: 改动已合并回主仓库"
+git -C "$mg_repo" -c user.email=t@t -c user.name=t commit -qm "apply m1"
+
+# 合并 m2（改同一行）→ 必须冲突并完全回滚
+set +e
+$CLI --socket "$tmp/d.sock" worktree-merge "$m2" --workspace "$mg_repo" \
+  >"$tmp/merge-conflict.log" 2>&1
+merge_rc=$?
+set -e
+[ "$merge_rc" -ne 0 ] || { echo "冲突未被拒绝（命令意外成功）"; cat "$tmp/merge-conflict.log"; exit 1; }
+grep -q "合并冲突" "$tmp/merge-conflict.log" \
+  || { echo "冲突未被识别"; cat "$tmp/merge-conflict.log"; exit 1; }
+echo "worktree-merge-conflict-ok: 冲突被识别并拒绝合并"
+grep -q "value = 11" "$mg_repo/calc.py" \
+  || { echo "冲突后主仓库被污染: $(cat "$mg_repo/calc.py")"; exit 1; }
+# grep -v 无匹配时返回 1，在 set -e 下会中断脚本，故用 || true
+status_after=$(git -C "$mg_repo" status --porcelain | grep -v ".chorus/" | head -1 || true)
+[ -z "$status_after" ] \
+  || { echo "冲突回滚后主仓库仍有残留改动: $status_after"; exit 1; }
+echo "worktree-merge-rollback-ok: 冲突后主仓库完全回滚"
+
+# 主仓库有未提交改动时应拒绝合并
+printf 'dirty = 1\n' >"$mg_repo/dirty.py"
+m3=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c --arg "sleep 120" \
+  --agent merge3 --workspace "$mg_repo" --worktree)
+mw3=$(python3 -c "import json;print(json.load(open('$tmp/data/$m3.meta.json'))['worktree'])")
+printf 'value = 33\n' >"$mw3/calc.py"
+set +e
+$CLI --socket "$tmp/d.sock" worktree-merge "$m3" --workspace "$mg_repo" \
+  >"$tmp/merge-dirty.log" 2>&1
+dirty_rc=$?
+set -e
+[ "$dirty_rc" -ne 0 ] || { echo "主仓库脏时未拒绝合并"; cat "$tmp/merge-dirty.log"; exit 1; }
+grep -q "未提交改动" "$tmp/merge-dirty.log" \
+  || { echo "脏仓库提示不明确"; cat "$tmp/merge-dirty.log"; exit 1; }
+echo "worktree-merge-dirty-ok: 主仓库不干净时拒绝合并"
+rm -f "$mg_repo/dirty.py"
+
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并"

@@ -1106,6 +1106,66 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    // W：预览并合并当前会话的 worktree 改动（worktree 功能的闭环）
+                    KeyCode::Char('W') => {
+                        // 已预览过同一会话 → 这次是确认合并
+                        if let Some(pending) = app.pending_merge.clone() {
+                            app.pending_merge = None;
+                            let workspace = app
+                                .sessions
+                                .iter()
+                                .find(|row| row.id == pending)
+                                .map(|row| row.workspace.clone())
+                                .unwrap_or_default();
+                            let repo = workspace
+                                .split("/.chorus/worktrees/")
+                                .next()
+                                .unwrap_or(&workspace)
+                                .to_string();
+                            match client.call(serde_json::json!({
+                                "cmd": "worktree-merge", "session": pending, "workspace": repo
+                            })) {
+                                Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                    app.status =
+                                        value["message"].as_str().unwrap_or("已合并").to_string();
+                                }
+                                Ok(value) => {
+                                    app.status =
+                                        value["error"].as_str().unwrap_or("合并失败").to_string();
+                                }
+                                Err(err) => app.status = format!("合并失败: {err}"),
+                            }
+                            continue;
+                        }
+                        if let Some(id) = app.active.clone() {
+                            match client.call(serde_json::json!({
+                                "cmd": "worktree-status", "session": id
+                            })) {
+                                Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                    let files = value["files"].as_u64().unwrap_or(0);
+                                    let stat = value["shortstat"].as_str().unwrap_or("");
+                                    if files == 0 {
+                                        app.status = "该会话的 worktree 没有改动".into();
+                                    } else {
+                                        // 合并前把「会带进来什么」写进状态，避免盲合并
+                                        app.status = format!(
+                                            "worktree {files} 个文件改动（{stat}）· 再按 W 确认合并"
+                                        );
+                                        app.pending_merge = Some(id);
+                                    }
+                                }
+                                Ok(value) => {
+                                    app.status = value["error"]
+                                        .as_str()
+                                        .unwrap_or("该会话没有独立 worktree")
+                                        .to_string();
+                                }
+                                Err(err) => app.status = format!("查询失败: {err}"),
+                            }
+                        } else {
+                            app.status = "没有活动会话".into();
+                        }
+                    }
                     KeyCode::Char('w') if app.agent_panel.is_some() => {
                         if let Some(panel) = app.agent_panel.as_mut() {
                             panel.worktree = !panel.worktree;

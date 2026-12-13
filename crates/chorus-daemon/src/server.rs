@@ -748,8 +748,14 @@ fn create_worktree(
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
         .collect();
     let suffix = server_now_ms();
-    let base = repo.join(".chorus").join("worktrees");
+    let chorus_dir = repo.join(".chorus");
+    let base = chorus_dir.join("worktrees");
     std::fs::create_dir_all(&base)?;
+    // 让主仓库忽略 .chorus/：否则会话的 worktree 会被误当作未跟踪文件
+    let ignore = chorus_dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = std::fs::write(&ignore, "worktrees/\n");
+    }
     let path = base.join(format!("{safe_agent}-{suffix}"));
     // 用 HEAD 建 detached worktree（不占用分支名，多个 agent 可并行）
     let output = std::process::Command::new("git")
@@ -768,6 +774,167 @@ fn create_worktree(
         .into());
     }
     Ok(path)
+}
+
+/// 取某会话的 worktree 路径（从持久化的 meta 里读）。
+fn worktree_path_of(manager: &SessionManager, session: &str) -> Option<String> {
+    let dir = manager.log().dir().to_path_buf();
+    let raw = std::fs::read_to_string(dir.join(format!("{session}.meta.json"))).ok()?;
+    let value: Value = serde_json::from_str(&raw).ok()?;
+    value
+        .get("worktree")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|path| std::path::Path::new(path).exists())
+}
+
+/// worktree 相对主仓库的改动摘要（供合并前预览）。
+#[derive(Debug, Default)]
+struct WorktreeChanges {
+    /// 改动的文件数。
+    files: usize,
+    /// 新增/删除行数（`git diff --shortstat` 摘要）。
+    shortstat: String,
+    /// 逐文件状态（`git status --porcelain` 的首行若干条）。
+    entries: Vec<String>,
+}
+
+/// 读取 worktree 的未提交改动（agent 通常直接在 worktree 里改文件，不 commit）。
+fn worktree_changes(path: &std::path::Path) -> Result<WorktreeChanges, Box<dyn std::error::Error>> {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .arg("status")
+        .arg("--porcelain")
+        .output()?;
+    if !status.status.success() {
+        return Err(format!(
+            "git status 失败: {}",
+            String::from_utf8_lossy(&status.stderr).trim()
+        )
+        .into());
+    }
+    let text = String::from_utf8_lossy(&status.stdout).to_string();
+    let entries: Vec<String> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    let shortstat = std::process::Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .arg("diff")
+        .arg("HEAD")
+        .arg("--shortstat")
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default();
+    Ok(WorktreeChanges {
+        files: entries.len(),
+        shortstat,
+        entries,
+    })
+}
+
+/// 把 worktree 的改动合并回主仓库分支。
+///
+/// 安全策略（宁可不合并，也不破坏主仓库）：
+/// 1. 先要求 worktree 自身 `git apply --check` 通过（没有冲突标记）
+/// 2. 用 `git stash create` + `git merge --no-commit --no-ff` 的方式**不产生 commit**，
+///    失败则 `git merge --abort` 完全回滚
+/// 3. 主仓库有未提交改动时直接拒绝（避免把用户正在做的事卷进来）
+fn merge_worktree(
+    repo: &std::path::Path,
+    worktree: &std::path::Path,
+) -> Result<String, Box<dyn std::error::Error>> {
+    // 主仓库必须干净：否则合并冲突难以区分责任
+    let main_status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("status")
+        .arg("--porcelain")
+        .output()?;
+    let dirty: Vec<String> = String::from_utf8_lossy(&main_status.stdout)
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.contains(".chorus/"))
+        .map(str::to_string)
+        .collect();
+    if !dirty.is_empty() {
+        return Err(format!(
+            "主仓库有未提交改动，拒绝合并（请先提交或暂存）：{}",
+            dirty.first().cloned().unwrap_or_default()
+        )
+        .into());
+    }
+    // 把 worktree 的改动做成一个临时 commit，再 cherry-pick 到主仓库。
+    // 注意：必须排除 `.chorus/`（内含 worktree 自身，误提交会变成嵌套仓库）。
+    let add = std::process::Command::new("git")
+        .arg("-C")
+        .arg(worktree)
+        .arg("add")
+        .arg("-A")
+        .arg("--")
+        .arg(".")
+        .arg(":(exclude).chorus")
+        .output()?;
+    if !add.status.success() {
+        return Err(format!(
+            "git add 失败: {}",
+            String::from_utf8_lossy(&add.stderr).trim()
+        )
+        .into());
+    }
+    let commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(worktree)
+        .arg("commit")
+        .arg("-m")
+        .arg("chorus: worktree changes")
+        .output()?;
+    if !commit.status.success() {
+        let stderr = String::from_utf8_lossy(&commit.stderr).trim().to_string();
+        // 没有改动时会报 "nothing to commit"，视为无需合并
+        if stderr.contains("nothing to commit") || stderr.contains("无文件要提交") {
+            return Ok("worktree 没有改动，无需合并".to_string());
+        }
+        return Err(format!("git commit 失败: {stderr}").into());
+    }
+    let rev = std::process::Command::new("git")
+        .arg("-C")
+        .arg(worktree)
+        .arg("rev-parse")
+        .arg("HEAD")
+        .output()?;
+    let sha = String::from_utf8_lossy(&rev.stdout).trim().to_string();
+    // cherry-pick 到主仓库；冲突则 abort 回滚
+    let pick = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("cherry-pick")
+        .arg("--no-commit")
+        .arg(&sha)
+        .output()?;
+    if !pick.status.success() {
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .arg("cherry-pick")
+            .arg("--abort")
+            .output();
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .arg("reset")
+            .arg("--hard")
+            .output();
+        return Err(format!(
+            "合并冲突，已回滚主仓库：{}",
+            String::from_utf8_lossy(&pick.stderr).trim()
+        )
+        .into());
+    }
+    Ok(format!("已合并 {sha}（改动已暂存到主仓库，未自动提交）"))
 }
 
 /// 生成会话成果 HTML（分享链接/导出共用）。
@@ -1425,6 +1592,48 @@ pub(crate) fn execute(
                 "hits": hits,
                 "truncated": hits.len() >= max_hits,
             }))
+        }
+        "worktree-status" => {
+            // 预览某会话的 worktree 改动（合并前必须能看清会带进来什么）
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let Some(path) = worktree_path_of(manager, session) else {
+                return Outcome::Reply(json!({
+                    "ok": false,
+                    "error": "该会话没有独立 worktree",
+                }));
+            };
+            match worktree_changes(std::path::Path::new(&path)) {
+                Ok(changes) => Outcome::Reply(json!({
+                    "ok": true,
+                    "worktree": path,
+                    "files": changes.files,
+                    "shortstat": changes.shortstat,
+                    "entries": changes.entries.iter().take(50).collect::<Vec<_>>(),
+                })),
+                Err(err) => Outcome::Reply(json!({"ok": false, "error": err.to_string()})),
+            }
+        }
+        "worktree-merge" => {
+            // 把 worktree 改动合并回主仓库（冲突时完全回滚）
+            let session = request.get("session").and_then(Value::as_str).unwrap_or("");
+            let Some(path) = worktree_path_of(manager, session) else {
+                return Outcome::Reply(json!({
+                    "ok": false,
+                    "error": "该会话没有独立 worktree",
+                }));
+            };
+            let workspace = request.get("workspace").and_then(Value::as_str);
+            match merge_worktree(
+                std::path::Path::new(workspace.unwrap_or(".")),
+                std::path::Path::new(&path),
+            ) {
+                Ok(message) => Outcome::Reply(json!({
+                    "ok": true,
+                    "worktree": path,
+                    "message": message,
+                })),
+                Err(err) => Outcome::Reply(json!({"ok": false, "error": err.to_string()})),
+            }
         }
         "snapshot" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");

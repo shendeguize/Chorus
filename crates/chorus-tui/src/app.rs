@@ -249,6 +249,8 @@ pub struct App {
     pub last_event_ts_ms: u64,
     /// 上次重绘时展示的静默秒数（只在秒数推进时重绘，避免空转）。
     pub last_quiet_shown: u64,
+    /// 已预览待确认合并的会话 id（再按 W 才真正合并）。
+    pub pending_merge: Option<String>,
     /// 会话过滤串（空表示不过滤）。
     pub session_filter: String,
     /// 输出区搜索串（空表示不搜索）。
@@ -317,6 +319,7 @@ impl App {
             last_output_at: None,
             last_event_ts_ms: 0,
             last_quiet_shown: 0,
+            pending_merge: None,
             pending_approval: None,
             input: String::new(),
             input_target: InputTarget::Session,

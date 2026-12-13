@@ -54,7 +54,9 @@ E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本
 
 ### 多 Agent 并行：git worktree
 
-同一仓库开多个 agent 会话时，加 `--worktree` 让每个会话在自己的 `git worktree` 里工作：
+同一仓库开多个 agent 会话时，加 `--worktree` 让每个会话在自己的 `git worktree` 里工作。
+改完之后用 `worktree-status` 预览、`worktree-merge` 合并回主仓库（冲突会完全回滚，
+主仓库不干净时会拒绝合并）：
 
 ```bash
 ./target/release/chorus-cli --socket /tmp/chorus.sock \
