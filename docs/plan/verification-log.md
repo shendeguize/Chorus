@@ -4812,6 +4812,30 @@
 - 本版：补上桌面壳审批 diff 的同步与 `d` 键展开（此前只存不取、无渲染入口）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.12
 
+## V-2026-12-13-387 · 同类缺陷在 Web 壳重现：审批 diff 被压成一行
+
+- 上轮修了桌面壳「审批看不到 diff」。本轮按「逐端对比」继续查 Web 壳。
+- **确认同构缺陷**：Web 把整段 detail 拼进一行状态文本：
+  ```
+  需审批: … Write /tmp/wa/ws/webdiff.txt · 新增 …（0 → 2 行） + hello + world tool=Write id=0
+  ```
+  用户完全看不出哪行是新增、哪行是元信息；`log()` 只写 `#status.textContent`，天然丢掉换行。
+- 修复：
+  - 新增 `#approval-detail` 容器，`renderApprovalDetail(detail)` 逐行渲染，
+    `+` 绿 / `-` 红 / 其他灰；状态栏只保留**首行摘要**
+  - 审批结论后清空并隐藏该区域
+- 实测（CDP 读取真实 DOM）：
+  ```
+  visible: true
+  lines: ["新增 …（0 → 2 行）" 灰, "+ alpha" 绿, "+ beta" 绿, "tool=Write id=0" 灰]
+  status: "需审批: … · 新…"（只有摘要）
+  ```
+- E2E：`web-approval-detail-ok`。第一版通过 HTTP 抓页面 —— 失败，
+  因为 daemon 未指定 `--static-dir` 时不提供页面；改为检查源文件本身
+  （容器、渲染函数、`+` 着色三处）。
+- **这已经是同一缺陷的第三个端**：TUI（v0.8.3 有）→ 桌面（v0.9.12 补）→ Web（本版补）。
+  三端 UI 技术栈不同（ratatui / GPUI / DOM），但**同一个数据被压平**的问题重复出现两次。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

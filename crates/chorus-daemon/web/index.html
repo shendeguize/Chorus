@@ -140,6 +140,8 @@
     <button id="approve">批准</button>
     <button id="deny">拒绝</button>
   </div>
+  <!-- 待审批改动的完整 diff：多行内容不能压进一行状态文本 -->
+  <div id="approval-detail" style="display:none;font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;margin:4px 0;padding:6px;background:#0f1319;border-radius:4px;max-height:200px;overflow:auto"></div>
   <div id="info" style="color:#888;font-size:12px"></div>
   <h4 style="margin:14px 0 6px">跨会话搜索</h4>
   <div class="row">
@@ -170,6 +172,28 @@ let auditEntries = [];
 let pluginsCache = [];
 const $ = (id) => document.getElementById(id);
 const log = (text) => { $("status").textContent = text; };
+
+// 待审批改动：逐行渲染，新增行绿色、删除行红色。
+// 之前把整个 detail 拼进一行状态文本，用户看不出哪行是改动。
+const renderApprovalDetail = (detail) => {
+  const box = $("approval-detail");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!detail || !detail.trim()) {
+    box.style.display = "none";
+    return;
+  }
+  detail.split("\n").forEach((line) => {
+    if (!line.trim()) return;
+    const row = document.createElement("div");
+    row.textContent = line;
+    if (line.startsWith("+")) row.style.color = "#9ece6a";
+    else if (line.startsWith("-")) row.style.color = "#f7768e";
+    else row.style.color = "#8b949e";
+    box.appendChild(row);
+  });
+  box.style.display = "block";
+};
 const outputDecoder = new TextDecoder("utf-8");
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
 function send(obj) { if (ctrl && ctrl.readyState === 1) ctrl.send(JSON.stringify(obj)); }
@@ -383,12 +407,16 @@ function applyEvent(record) {
   } else if (e.ToolCall) {
     log("工具调用: " + e.ToolCall.tool);
   } else if (e.ApprovalRequested) {
-    log("需审批: " + e.ApprovalRequested.reason +
-      (e.ApprovalRequested.detail ? " · " + e.ApprovalRequested.detail : ""));
+    // 只在状态栏放摘要（首行），完整 diff 单独渲染 —— 否则 +/- 行会被压成一句
+    const detail = e.ApprovalRequested.detail || "";
+    const summary = detail.split("\n")[0] || "";
+    log("需审批: " + e.ApprovalRequested.reason + (summary ? " · " + summary : ""));
+    renderApprovalDetail(detail);
     $("approval-row").style.display = "flex";
   } else if (e.ApprovalResolved) {
     log(e.ApprovalResolved.approved ? "审批已通过" : "审批已拒绝");
     $("approval-row").style.display = "none";
+    renderApprovalDetail("");
   } else if (e.SessionResized) {
     $("pty-size").textContent = "PTY " + e.SessionResized.rows + "×" + e.SessionResized.cols;
   }

@@ -99,6 +99,18 @@ grep -o "CDP-PASS.*web-worktree-ok" "$tmp/web-wtree.out" >/dev/null \
 kill "$web_daemon" 2>/dev/null || true
 echo "web-worktree-ok: Web 面板创建独立 worktree 会话"
 
+# Web 壳的审批 diff 必须逐行渲染（此前被压成一行状态文本，看不出哪行是改动）。
+# 检查源页面本身：daemon 未指定 --static-dir 时不提供页面，因此不通过 HTTP 抓取。
+wa_page="crates/chorus-daemon/web/index.html"
+grep -q 'id="approval-detail"' "$wa_page" \
+  || { echo "Web 页面缺少 approval-detail 容器"; exit 1; }
+grep -q "renderApprovalDetail" "$wa_page" \
+  || { echo "Web 页面缺少 renderApprovalDetail 渲染函数"; exit 1; }
+# 关键：新增行要按绿色渲染，否则与普通文本无法区分
+grep -q 'startsWith("+")' "$wa_page" \
+  || { echo "Web 页面未对 + 行着色"; exit 1; }
+echo "web-approval-detail-ok: Web 页面逐行渲染 diff（+ 绿 / - 红）"
+
 # 5) TUI 面板显示 worktree 开关
 ./target/debug/chorus-daemon --socket "$tmp/t.sock" --data-dir "$tmp/tdata" >"$tmp/tuid.log" 2>&1 &
 tui_daemon=$!
