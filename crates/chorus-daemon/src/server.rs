@@ -969,6 +969,7 @@ fn worktree_changes(path: &std::path::Path) -> Result<WorktreeChanges, Box<dyn s
 fn merge_worktree(
     repo: &std::path::Path,
     worktree: &std::path::Path,
+    take_theirs: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // 主仓库必须干净：否则合并冲突难以区分责任
     let main_status = std::process::Command::new("git")
@@ -1032,12 +1033,18 @@ fn merge_worktree(
         .arg("chorus: worktree changes")
         .output()?;
     if !commit.status.success() {
+        // 「nothing to commit」有时写在 stdout（实测 detached worktree 就是这样），
+        // 只查 stderr 会把「无需合并」误报成失败。
         let stderr = String::from_utf8_lossy(&commit.stderr).trim().to_string();
-        // 没有改动时会报 "nothing to commit"，视为无需合并
-        if stderr.contains("nothing to commit") || stderr.contains("无文件要提交") {
+        let stdout = String::from_utf8_lossy(&commit.stdout).trim().to_string();
+        let combined = format!("{stdout}\n{stderr}");
+        if combined.contains("nothing to commit")
+            || combined.contains("无文件要提交")
+            || combined.contains("working tree clean")
+        {
             return Ok("worktree 没有改动，无需合并".to_string());
         }
-        return Err(format!("git commit 失败: {stderr}").into());
+        return Err(format!("git commit 失败: {combined}").into());
     }
     let rev = std::process::Command::new("git")
         .arg("-C")
@@ -1065,6 +1072,96 @@ fn merge_worktree(
         .arg("--no-commit")
         .arg(&sha)
         .output()?;
+    if !pick.status.success() && take_theirs {
+        // 「以这个 agent 的版本为准」：放弃 cherry-pick，直接把 worktree 里
+        // 改动过的文件整体拷到主仓库。冲突场景下这是最直接的出路。
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .arg("cherry-pick")
+            .arg("--abort")
+            .output();
+        let _ = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .arg("reset")
+            .arg("--hard")
+            .arg("HEAD")
+            .output();
+        if let Some(snapshot) = stash_snapshot.as_deref()
+            && !snapshot.is_empty()
+        {
+            let _ = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .arg("stash")
+                .arg("apply")
+                .arg("--index")
+                .arg(snapshot)
+                .output();
+        }
+        // 用 worktree 的文件覆盖主仓库。
+        // 差异要拿 `diff --name-only`（相对主仓库 HEAD）：
+        // worktree 的改动此时已经 commit 成了快照，`status --porcelain` 是空的
+        // （实测拿到 0 个文件，等于什么都没覆盖）。
+        // worktree 的 commit 父节点在主仓库历史里；用它的 parent 与 worktree 对比。
+        let parent = std::process::Command::new("git")
+            .arg("-C")
+            .arg(worktree)
+            .arg("rev-parse")
+            .arg(format!("{sha}^"))
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .unwrap_or_default();
+        let changed = if parent.is_empty() {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(worktree)
+                .arg("show")
+                .arg("--name-only")
+                .arg("--pretty=format:")
+                .arg(&sha)
+                .output()?
+        } else {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(worktree)
+                .arg("diff")
+                .arg("--name-only")
+                .arg(&parent)
+                .arg(&sha)
+                .output()?
+        };
+        let mut taken = 0usize;
+        for rel in String::from_utf8_lossy(&changed.stdout).lines() {
+            let rel = rel.trim();
+            if rel.is_empty() || rel.contains(".chorus") {
+                continue;
+            }
+            let src = worktree.join(rel);
+            let dst = repo.join(rel);
+            if src.is_file() {
+                if let Some(parent) = dst.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::copy(&src, &dst).is_ok() {
+                    let _ = std::process::Command::new("git")
+                        .arg("-C")
+                        .arg(repo)
+                        .arg("add")
+                        .arg("--")
+                        .arg(rel)
+                        .output();
+                    taken += 1;
+                }
+            }
+        }
+        return Ok(format!(
+            "已用 worktree 版本覆盖主仓库 {taken} 个文件（冲突放弃，改动已暂存）"
+        ));
+    }
     if !pick.status.success() {
         let _ = std::process::Command::new("git")
             .arg("-C")
@@ -1103,9 +1200,37 @@ fn merge_worktree(
                 .arg("--hard")
                 .output();
         }
+        // 冲突后主仓库已精确回滚（只撤销本次），worktree 里的成果完好。
+        // 必须告诉用户「接下来能做什么」——只说「冲突了」等于把人卡死。
+        let main_now = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .arg("status")
+            .arg("--porcelain")
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .unwrap_or_default();
+        let pending = if main_now.is_empty() {
+            "主仓库当前无未提交改动".to_string()
+        } else {
+            format!(
+                "主仓库仍有已暂存的先前合并：{}",
+                main_now.lines().next().unwrap_or("")
+            )
+        };
         return Err(format!(
-            "合并冲突，已回滚主仓库：{}",
-            String::from_utf8_lossy(&pick.stderr).trim()
+            "合并冲突，已回滚本次合并（{pending}）。\n\
+             worktree 里的改动完好保留在 `{}`，可任选其一：\n\
+             1) 在该 worktree 里手动对齐主仓库后重新合并（推荐，成果不丢）\n\
+             2) 用 `worktree-status <会话id>` 查看差异，再决定取舍\n\
+             3) 直接接受该 worktree 的版本：在 worktree 里 commit 后用 git 合并\n\
+             原始错误：{}",
+            worktree.display(),
+            String::from_utf8_lossy(&pick.stderr)
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
         )
         .into());
     }
@@ -1789,7 +1914,7 @@ pub(crate) fn execute(
             let Some(path) = worktree_path_of(manager, session) else {
                 return Outcome::Reply(json!({
                     "ok": false,
-                    "error": "该会话没有独立 worktree",
+                    "error": "该会话没有独立 worktree；若改动已被合并过，请用 worktree-status 确认",
                 }));
             };
             match worktree_changes(std::path::Path::new(&path)) {
@@ -1811,16 +1936,22 @@ pub(crate) fn execute(
             let Some(path) = worktree_path_of(manager, session) else {
                 return Outcome::Reply(json!({
                     "ok": false,
-                    "error": "该会话没有独立 worktree",
+                    "error": "该会话没有独立 worktree；若改动已被合并过，请用 worktree-status 确认",
                 }));
             };
             let workspace = request.get("workspace").and_then(Value::as_str);
             let repo = std::path::Path::new(workspace.unwrap_or("."));
+            // `take_theirs`：冲突时直接用 worktree 版本覆盖主仓库对应文件。
+            // 冲突后用户往往只想「以这个 agent 的版本为准」，让它去手动 rebase 不现实。
+            let take_theirs = request
+                .get("take_theirs")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let verify = request
                 .get("verify")
                 .and_then(Value::as_str)
                 .filter(|cmd| !cmd.trim().is_empty());
-            match merge_worktree(repo, std::path::Path::new(&path)) {
+            match merge_worktree(repo, std::path::Path::new(&path), take_theirs) {
                 Ok(message) => {
                     let Some(command) = verify else {
                         return Outcome::Reply(json!({

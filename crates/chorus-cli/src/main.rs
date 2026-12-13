@@ -855,6 +855,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut payload = serde_json::json!({
                 "cmd": "worktree-merge", "session": session
             });
+            if cmd_args.iter().any(|arg| arg == "--take-theirs") {
+                payload["take_theirs"] = serde_json::json!(true);
+            }
             if let Some(workspace) = workspace {
                 payload["workspace"] = serde_json::json!(workspace);
             }

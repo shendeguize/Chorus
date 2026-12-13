@@ -5213,6 +5213,34 @@
 - 本版：冲突回滚用 stash 快照精确恢复，不再抹掉先前已合并的其他 agent 成果
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.28
 
+## V-2026-12-14-417 · 冲突之后无路可走：补冲突解决路径
+
+- 上一轮修好「冲突只回滚自己」，但冲突后**只报错、不给出路**：
+  ```
+  chorus-cli: 合并冲突，已回滚主仓库：error: could not apply 3d2ace5...
+  ```
+  用户拿着一个还有 `3.0` 的 worktree，却不知道下一步做什么。
+- 三处改进：
+  1. **说清状态**：报错里带上「主仓库仍有已暂存的先前合并 / 主仓库当前无未提交改动」
+     与 worktree 绝对路径
+  2. **给出三条出路**：手动对齐后重合并 / `worktree-status` 看差异 / 直接采用该版本
+  3. **新增 `--take-theirs`**：冲突时直接用 worktree 版本覆盖主仓库
+     （「以这个 agent 的版本为准」是最常见的诉求，不该逼用户去 rebase）
+- 顺带修两个真实 bug：
+  - **重复合并误报失败**：worktree 改动已提交后再次合并，`git commit` 报
+    `nothing to commit` 但写在 **stdout**，代码只查 stderr → 误报「git commit 失败」。
+    改为同时检查两路输出。
+  - **`--take-theirs` 覆盖 0 个文件**：原本用 `status --porcelain` 找差异，
+    但此时改动已 commit，工作区是干净的 → 拿到 0 个文件。
+    改为用 worktree commit 的 parent 做 `diff --name-only`。
+- 实测：
+  ```
+  --take-theirs → 已用 worktree 版本覆盖主仓库 1 个文件（冲突放弃，改动已暂存）
+  主仓库 return "3.0"（正是 worktree 的版本）
+  重复合并 → worktree 没有改动，无需合并
+  ```
+- E2E：`worktree-take-theirs-ok`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

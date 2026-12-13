@@ -186,6 +186,36 @@ grep -q "<<<<<<<" "$cf_dir/repo/app.py" \
   && { echo "主仓库残留冲突标记"; exit 1; }
 echo "worktree-conflict-scoped-rollback-ok: 冲突只回滚自己，先前合并的成果保留"
 
+# 冲突解决路径：--take-theirs 用 worktree 版本覆盖主仓库
+cf2_dir="$tmp/conflict2"; mkdir -p "$cf2_dir/repo"
+/usr/bin/git -C "$cf2_dir/repo" init -q
+/usr/bin/git -C "$cf2_dir/repo" config user.email t@t
+/usr/bin/git -C "$cf2_dir/repo" config user.name t
+printf 'def v():\n    return "1.0"\n' > "$cf2_dir/repo/app.py"
+/usr/bin/git -C "$cf2_dir/repo" add . && /usr/bin/git -C "$cf2_dir/repo" commit -qm init
+./target/debug/chorus-daemon --socket "$cf2_dir/d.sock" --data-dir "$cf2_dir/data" >"$cf2_dir/d.log" 2>&1 &
+cf2_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$cf2_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+c2a=$($CLI --socket "$cf2_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent da --workspace "$cf2_dir/repo" --worktree)
+c2b=$($CLI --socket "$cf2_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent db --workspace "$cf2_dir/repo" --worktree)
+sleep 1
+c2wa=$(python3 -c "import json;print(json.load(open('$cf2_dir/data/$c2a.meta.json'))['worktree'])")
+c2wb=$(python3 -c "import json;print(json.load(open('$cf2_dir/data/$c2b.meta.json'))['worktree'])")
+printf 'def v():\n    return "2.0"\n' > "$c2wa/app.py"
+printf 'def v():\n    return "3.0"\n' > "$c2wb/app.py"
+set +e
+$CLI --socket "$cf2_dir/d.sock" worktree-merge "$c2a" --workspace "$cf2_dir/repo" >/dev/null 2>&1
+theirs_out=$($CLI --socket "$cf2_dir/d.sock" worktree-merge "$c2b" --workspace "$cf2_dir/repo" --take-theirs 2>&1)
+set -e
+kill "$cf2_pid" 2>/dev/null || true
+printf '%s' "$theirs_out" | grep -q "覆盖主仓库" \
+  || { echo "--take-theirs 未生效: $theirs_out"; exit 1; }
+grep -q 'return "3.0"' "$cf2_dir/repo/app.py" \
+  || { echo "--take-theirs 未采用 worktree 版本"; cat "$cf2_dir/repo/app.py"; exit 1; }
+echo "worktree-take-theirs-ok: --take-theirs 用 worktree 版本覆盖主仓库"
+
 # Web 壳的中断入口（此前只有 TUI/桌面/CLI 有）
 grep -q 'id="interrupt"' "$wa_page" \
   || { echo "Web 页面缺少中断按钮"; exit 1; }
@@ -491,4 +521,4 @@ grep -q "校验通过" "$tmp/verify-ok.log" \
   || { echo "校验通过后改动丢失"; exit 1; }
 echo "worktree-merge-verify-ok: 合并后校验通过则保留改动"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 冲突隔离 / 合并后校验"
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 冲突隔离 / 冲突覆盖 / 合并后校验"
