@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-13
+
+### Added
+- **中文输入法（IME）的地基**：GPUI 的 `EntityInputHandler` 是 macOS
+  `NSTextInputClient` 的封装，回调里所有区间都是 **UTF-16 code unit** 索引，
+  而我们的输入状态用**字符**索引 —— 没有这层换算，中文/emoji 会切出半个字符。
+  - `crates/chorus-desktop/src/ime.rs`：`char_to_utf16` / `utf16_to_char` +
+    `replace_range` / `commit_replacement`
+  - **组字区语义**：`marked` 区间表示「输入法正在组合、尚未上屏」；
+    组合中按 `Esc` **只取消组合**（不清空整段输入），组合中按 `Enter` **不作为发送**
+  - 状态栏在组合中显示「输入法组合中…（Esc 取消）」
+- 单测 10 个：CJK/emoji 索引换算、UTF-16 往返稳定、
+  **索引落在代理对中间不切半字符**、选区替换删除、组字区覆盖、上屏清除标记、
+  乱序/越界区间夹紧（测试数 187 → 197）。
+
+### Known limitation
+- **系统输入法仍未真正工作**：需要实现 `EntityInputHandler`（8 个方法，
+  `bounds_for_range` 还要接入文本布局坐标；官方参考实现 746 行）。
+  本轮只完成了换算层与组字语义。**中文用户请先用 TUI / Web 壳输入中文** ——
+  已写入 README，不假装解决。
+
+### Note
+- 过程中删掉了两个「为将来准备」但当前无调用的区间转换函数：
+  与其留着备用 API（还要 `allow(dead_code)` 绕过检查），不如真正接入时再加。
+
 ## [0.9.7] - 2026-12-13
 
 ### Fixed
