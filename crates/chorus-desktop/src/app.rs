@@ -72,6 +72,21 @@ fn cursor_line_col(text: &str, cursor: usize) -> Option<(usize, usize)> {
     (cursor >= text.chars().count()).then_some((row, col))
 }
 
+/// 字节数 → 人类可读（KB/MB/GB）。
+fn human_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b >= KB * KB * KB {
+        format!("{:.1} GB", b / (KB * KB * KB))
+    } else if b >= KB * KB {
+        format!("{:.1} MB", b / (KB * KB))
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 /// unix 毫秒 → `MM-DD HH:MM`（审计列表用，不引第三方时间库）。
 fn format_ts_ms(ts_ms: u64) -> String {
     if ts_ms == 0 {
@@ -460,6 +475,8 @@ struct Snapshot {
     audit_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
+    /// 存储统计摘要（会话数/占用/磁盘剩余）。
+    storage_summary: Option<String>,
     /// 跨会话搜索结果（session, agent, line_no, text）。
     search_hits: Vec<(String, String, u64, String)>,
     /// 上次搜索扫描的会话数。
@@ -517,6 +534,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         worktree_preview: None,
         audit_lines: Vec::new(),
         policy_rules: Vec::new(),
+        storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
         search_query: String::new(),
@@ -713,6 +731,8 @@ enum Request {
     Search {
         query: String,
     },
+    /// 存储统计（会话数/占用/磁盘剩余）。
+    StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
     PolicyList,
     /// 审批策略：允许/取消某工作区前缀自动通过。
@@ -779,6 +799,7 @@ fn spawn_worker(
             worktree_preview: None,
             audit_lines: Vec::new(),
             policy_rules: Vec::new(),
+            storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
             search_query: String::new(),
@@ -924,6 +945,25 @@ fn spawn_worker(
                                 );
                             }
                             publish(&last_snapshot);
+                        }
+                    }
+                }
+                Ok(Request::StorageStats) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({"cmd": "storage"})) {
+                            Ok(value) => {
+                                let sessions = value["sessions"].as_u64().unwrap_or(0);
+                                let bytes = value["session_bytes"].as_u64().unwrap_or(0);
+                                let free = value["disk_free_bytes"].as_u64();
+                                let mut text =
+                                    format!("{sessions} 个会话 · 占用 {}", human_bytes(bytes));
+                                if let Some(free) = free {
+                                    text.push_str(&format!(" · 磁盘剩余 {}", human_bytes(free)));
+                                }
+                                last_snapshot.storage_summary = Some(text);
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker storage failed: {err}"),
                         }
                     }
                 }
@@ -1602,6 +1642,8 @@ pub struct Desktop {
     show_audit: bool,
     /// 审批策略面板是否展开。
     show_policy: bool,
+    /// 存储统计摘要（会话数/占用/磁盘剩余）。
+    storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
     policy_rules: Vec<String>,
     /// 策略面板的输入框（新增规则用，带光标）。
@@ -2718,6 +2760,8 @@ impl Desktop {
                 self.show_audit = !self.show_audit;
                 if self.show_audit {
                     let _ = self.requests.send(Request::Audit { limit: 50 });
+                    // 顺带刷新存储统计：磁盘写满会让 daemon 静默失败，值得在运维面板里常驻
+                    let _ = self.requests.send(Request::StorageStats);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -3561,6 +3605,18 @@ impl gpui::Render for Desktop {
                                 .text_color(c(theme::TEXT))
                                 .child("安全审计"),
                         )
+                        .when_some(self.storage_summary.clone(), |this, summary| {
+                            this.child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(c(theme::ELEVATED))
+                                    .text_xs()
+                                    .text_color(c(theme::MUTED))
+                                    .child(summary),
+                            )
+                        })
                         .child(
                             div()
                                 .flex_1()
@@ -4714,6 +4770,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 worktree_preview: None,
                 audit_lines: Vec::new(),
                 policy_rules: Vec::new(),
+                storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
                 search_query: String::new(),
@@ -4789,6 +4846,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         worktree_preview: None,
         show_audit: false,
         show_policy: false,
+        storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),
         audit_lines: Vec::new(),

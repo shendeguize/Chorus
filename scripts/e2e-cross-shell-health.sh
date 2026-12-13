@@ -252,6 +252,24 @@ if ws in after_deny:
     print("deny 后策略仍存在:", after_deny); sys.exit(1)
 print("policy-toggle-ok: allow/deny 生效且可查询")
 PY
+# 存储统计必须带磁盘剩余（磁盘写满会让 daemon 静默失败，本项目踩过 3 次）
+python3 - "$tmp/au.sock" <<'PY'
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sys.argv[1])
+buf = b""
+def call(p):
+    global buf
+    c.sendall((json.dumps(p) + "\n").encode())
+    while b"\n" not in buf:
+        buf += c.recv(1 << 20)
+    line, rest = buf.split(b"\n", 1); buf = rest
+    return json.loads(line)
+r = call({"cmd": "storage"})
+free = r.get("disk_free_bytes")
+if free is None or free <= 0:
+    print("storage 未返回磁盘剩余:", r); sys.exit(1)
+print(f"storage-disk-free-ok: 存储统计含磁盘剩余 {free // (1024*1024)} MB")
+PY
 kill "$au_pid" 2>/dev/null || true
 echo "audit-write-ok: 策略变更写入审计并可查询"
 

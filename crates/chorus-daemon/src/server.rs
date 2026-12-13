@@ -1428,6 +1428,9 @@ pub(crate) fn execute(
                         .ok()
                         .and_then(|value| value.parse::<usize>().ok())
                         .unwrap_or(20),
+                    // 磁盘可用空间：实测磁盘写满会让 daemon 静默失败（本项目踩过 3 次），
+                    // 所以在存储面板里直接给出剩余量，便于提前发现。
+                    "disk_free_bytes": disk_free_bytes(root),
                 }),
                 Err(err) => error_json(&err),
             })
