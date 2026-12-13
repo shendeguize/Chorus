@@ -5409,6 +5409,12 @@
   加调试后发现是**我 pkill 太快**、meta 还没落盘。功能本身一直是对的。
 - 门禁：`check-hints` 现覆盖 9 类 × 3 端。
 
+## V-2026-12-14-430 · v0.9.35 发布（历史会话三端可见）
+
+- tag `v0.9.35` → release workflow 全绿，5 个产物
+- 本版：`check-hints` 扩到 9 类后查出的缺口已补——TUI/桌面/Web 都能看历史会话
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.35
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
