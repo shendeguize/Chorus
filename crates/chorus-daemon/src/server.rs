@@ -91,7 +91,38 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 plugin_pubkeys.push(args.next().ok_or("--plugin-pubkey 需要参数")?)
             }
             "--data-dir" => data_dir = PathBuf::from(args.next().ok_or("--data-dir 需要参数")?),
-            other => return Err(format!("未知参数: {other}").into()),
+            // --help / -h：新用户的第一步（此前直接报「未知参数」，连用法都看不到）
+            "--help" | "-h" => {
+                print!(
+                    "chorus-daemon — Chorus 会话内核\n\
+\n\
+传输（至少指定一个）：\n\
+  --socket <path>          Unix socket（本地壳用）\n\
+  --tcp <addr>             TCP（远程壳用，需配合 --token）\n\
+  --http <addr>            Web 壳的 HTTP 端口\n\
+  --ws <addr>              Web 壳的 WebSocket 端口（页面/CLI 都连它）\n\
+\n\
+常用选项：\n\
+  --token <token>          TCP/Web 的访问令牌。**自己设定任意字符串**，\n\
+                           壳连接时用同一个值；不是自动生成的。\n\
+                           例：--token mytoken 然后访问\n\
+                           http://127.0.0.1:8080/?token=mytoken\n\
+  --data-dir <path>        数据目录（默认 ~/.chorus/data）\n\
+  --static-dir <path>      额外静态目录（文件服务用）\n\
+  --plugin-pubkey <hex>    插件签名信任根（可多次）\n\
+\n\
+示例：\n\
+  # 本地壳（CLI/TUI/桌面）\n\
+  chorus-daemon --socket /tmp/chorus.sock &\n\
+  chorus-cli --socket /tmp/chorus.sock list\n\
+\n\
+  # Web 壳\n\
+  chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token mytoken &\n\
+  # 浏览器打开 http://127.0.0.1:8080/?token=mytoken\n"
+                );
+                std::process::exit(0);
+            }
+            other => return Err(format!("未知参数: {other}（--help 查看用法）").into()),
         }
     }
     if socket.is_none() && tcp.is_none() && http.is_none() && ws.is_none() {

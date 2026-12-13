@@ -602,7 +602,16 @@ function connect() {
       send({cmd: "storage"});
       send({cmd: "config"});
     }
-    else if (msg.ok === false) log("错误: " + (msg.error || "?"));
+    else if (msg.ok === false) {
+      const err = msg.error || "?";
+      // token 错误是新用户最常见的卡点：告诉他们 token 是自己设的、从哪来
+      if (String(err).includes("unauthorized")) {
+        log("连接被拒绝：token 不匹配。token 由启动 daemon 时的 --token 指定"
+          + "（例如 --token mytoken），浏览器地址里要用同一个值：?token=mytoken");
+      } else {
+        log("错误: " + err);
+      }
+    }
     if (msg.result !== undefined && msg.ok) {
       $("plugin-out").textContent = "插件返回: " + msg.result;
       log("插件返回: " + msg.result);

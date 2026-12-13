@@ -5025,6 +5025,26 @@
 - 本版：`tail --screen` 用仿真器渲染当前屏幕，CLI 不再是乱码堆叠
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.21
 
+## V-2026-12-13-403 · 新用户实操第二轮：daemon 没 --help，token 不知道从哪来
+
+- 继续按新用户路径走 Web 壳，撞到两个卡点。
+- **缺陷 1：`chorus-daemon --help` 直接报「未知参数」**。
+  这是新用户必经的第一步（先起 daemon），却连用法都看不到，
+  只能去翻 README 猜参数。
+  修复：补 `--help` / `-h`，输出全部传输选项、常用选项、以及两组完整示例。
+- **缺陷 2：token 从哪来完全没说清**。文档写 `--token <token>`，
+  新用户会以为有生成命令。实际是**自己随便设一个字符串**，壳用同一个值连。
+  两处改进：
+  - `--help` 里明确写「自己设定任意字符串，不是自动生成的」，并给出
+    `--token mytoken` → `?token=mytoken` 的对应示例
+  - Web 页面对 `unauthorized` 给出可操作提示：
+    「token 由启动 daemon 时的 --token 指定（例如 --token mytoken），
+    浏览器地址里要用同一个值：?token=mytoken」
+- 实测（CDP）：错误 token 时状态区显示上述完整提示，不再只有 `错误: unauthorized`。
+- E2E：`daemon-help-ok`（--help 可退出 0、含 --token 说明与 mytoken 示例）。
+- 小插曲：clippy 报「literal with an empty format string」，把
+  `println!("{}", "...")` 改成 `print!("...")`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

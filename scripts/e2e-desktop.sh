@@ -411,6 +411,18 @@ PY
     echo "（跳过空闲 CPU 验证：桌面进程未找到）"
   fi
 
+  # 2a22) daemon --help 必须可用（新用户第一步，此前报「未知参数」）
+  set +e
+  help_out=$(./target/debug/chorus-daemon --help 2>&1)
+  help_rc=$?
+  set -e
+  [ "$help_rc" -eq 0 ] || { echo "daemon --help 退出码异常: $help_rc"; echo "$help_out" | head -3; exit 1; }
+  printf '%s' "$help_out" | grep -q "\-\-token" \
+    || { echo "daemon --help 未说明 --token"; exit 1; }
+  printf '%s' "$help_out" | grep -q "mytoken" \
+    || { echo "daemon --help 未给出 token 示例"; exit 1; }
+  echo "daemon-help-ok: --help 可用且说明了 token 用法"
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1

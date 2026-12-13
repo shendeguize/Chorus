@@ -126,9 +126,15 @@ open /Applications/Chorus.app          # macOS 桌面壳（会自动拉起 daemo
 或用 Web 壳（浏览器里操作，适合远程）：
 
 ```bash
-chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token <token>
-# 浏览器打开 http://127.0.0.1:8080/?token=<token>
+chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token mytoken &
+# 浏览器打开 http://127.0.0.1:8080/?token=mytoken
 ```
+
+> **token 是自己设的**：`--token` 后面填任意字符串（上面用 `mytoken`），
+> 不是自动生成的。浏览器地址里的 `?token=` 必须与它一致。
+> 两边不一致会显示「连接被拒绝：token 不匹配」并提示怎么改。
+
+不确定 daemon 支持哪些参数时：`chorus-daemon --help`。
 
 ## 卡住了怎么办
 
