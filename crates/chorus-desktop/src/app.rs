@@ -1284,7 +1284,7 @@ fn active_session_id(subscription: &Option<Subscription>) -> Option<&str> {
     subscription.as_ref().map(|sub| sub.session.as_str())
 }
 
-struct Desktop {
+pub struct Desktop {
     shared: Arc<Mutex<Option<Snapshot>>>,
     requests: Sender<Request>,
     sessions: Vec<SessionRow>,
@@ -1697,6 +1697,13 @@ impl Desktop {
     /// 这类内容时会被吞掉。
     fn is_reserved_letter(&self, key: &str) -> bool {
         reserved_letter(key)
+    }
+
+    /// 输入焦点句柄（`ime_input` 需要它来注册输入法）。
+    ///
+    /// 允许为空：若尚未创建，返回 None，此时不注册输入法（退化为普通按键处理）。
+    pub fn focus_handle(&self) -> Option<gpui::FocusHandle> {
+        self.focus_handle.clone()
     }
 
     fn refresh(&mut self) {
@@ -3244,6 +3251,30 @@ impl gpui::Render for Desktop {
                                                         .text_color(c(theme::ACCENT))
                                                         .child("›"),
                                                 )
+                                                // IME 挂载点：GPUI 只在 paint 阶段接受输入法注册，
+                                                // 因此这里放一个自定义 Element（视觉上只占 1px）。
+                                                .child({
+                                                    let cursor_byte =
+                                                        char_to_byte(&self.input, self.input_cursor);
+                                                    let marked = self.input_marked.clone().map(|r| {
+                                                        char_to_byte(&self.input, r.start)
+                                                            ..char_to_byte(&self.input, r.end)
+                                                    });
+                                                    div()
+                                                        .w(px(1.))
+                                                        .h(px(1.))
+                                                        .child(crate::ime_input::ImeInputElement {
+                                                            view: cx.entity(),
+                                                            text: self.input.clone().into(),
+                                                            placeholder: String::new().into(),
+                                                            cursor_byte,
+                                                            marked,
+                                                            text_color: c(theme::TEXT),
+                                                            placeholder_color: c(theme::FAINT),
+                                                            font_size: px(14.),
+                                                            line_height: px(24.),
+                                                        })
+                                                })
                                                 .child(
                                                     div().flex_1().flex().flex_col().children(
                                                         if input_lines.is_empty() {
@@ -5289,5 +5320,115 @@ mod input_editing_tests {
         let (text, cursor) = edit_backspace(&text, cursor);
         assert_eq!(text, "中文");
         assert_eq!(cursor, 1);
+    }
+}
+
+/// 输入法（IME）接入：GPUI 通过这个 trait 把系统输入法的回调转给我们。
+///
+/// 所有区间都是 **UTF-16 code unit** 索引（macOS NSTextInputClient 约定），
+/// 而内部状态用字符索引，换算由 `crate::ime` 负责。
+impl gpui::EntityInputHandler for Desktop {
+    fn text_for_range(
+        &mut self,
+        range_utf16: std::ops::Range<usize>,
+        actual_range: &mut Option<std::ops::Range<usize>>,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> Option<String> {
+        let char_range = crate::ime::utf16_range_to_char(&self.input, range_utf16);
+        *actual_range = Some(crate::ime::char_range_to_utf16(
+            &self.input,
+            char_range.clone(),
+        ));
+        let chars: Vec<char> = self.input.chars().collect();
+        Some(chars[char_range].iter().collect())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> Option<gpui::UTF16Selection> {
+        Some(gpui::UTF16Selection {
+            range: crate::ime::char_to_utf16(&self.input, self.input_cursor)
+                ..crate::ime::char_to_utf16(&self.input, self.input_cursor),
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        self.input_marked
+            .as_ref()
+            .map(|range| crate::ime::char_range_to_utf16(&self.input, range.clone()))
+    }
+
+    fn unmark_text(&mut self, _window: &mut gpui::Window, _cx: &mut gpui::Context<Self>) {
+        self.input_marked = None;
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range_utf16: Option<std::ops::Range<usize>>,
+        new_text: &str,
+        _window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // 有显式区间用它；否则用组字区；再否则在光标处插入
+        let char_range = range_utf16
+            .map(|range| crate::ime::utf16_range_to_char(&self.input, range))
+            .or_else(|| self.input_marked.clone())
+            .unwrap_or(self.input_cursor..self.input_cursor);
+        let result = crate::ime::commit_replacement(&self.input, char_range, new_text);
+        self.input = result.text;
+        self.input_cursor = result.cursor;
+        self.input_marked = None;
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range_utf16: Option<std::ops::Range<usize>>,
+        new_text: &str,
+        _new_selected_range_utf16: Option<std::ops::Range<usize>>,
+        _window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // IME 组合中：替换并**保留**组字区标记
+        let char_range = range_utf16
+            .map(|range| crate::ime::utf16_range_to_char(&self.input, range))
+            .or_else(|| self.input_marked.clone())
+            .unwrap_or(self.input_cursor..self.input_cursor);
+        let result = crate::ime::replace_range(&self.input, char_range, new_text, true);
+        self.input = result.text;
+        self.input_cursor = result.cursor;
+        self.input_marked = result.marked;
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: std::ops::Range<usize>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> Option<gpui::Bounds<gpui::Pixels>> {
+        // 精确的字符级坐标需要把 ShapedLine 布局传进来；
+        // 这里返回整行范围，候选窗会显示在输入框附近（可接受的最小实现）。
+        Some(bounds)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _point: gpui::Point<gpui::Pixels>,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> Option<usize> {
+        // 不支持鼠标点选定位（输入框暂不处理鼠标）
+        None
     }
 }

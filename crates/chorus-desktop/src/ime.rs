@@ -39,6 +39,18 @@ pub fn utf16_to_char(text: &str, utf16_index: usize) -> usize {
     text.chars().count()
 }
 
+/// 把 UTF-16 区间转换为字符区间（夹到合法范围）。
+pub fn utf16_range_to_char(text: &str, range: Range<usize>) -> Range<usize> {
+    let start = utf16_to_char(text, range.start);
+    let end = utf16_to_char(text, range.end).max(start);
+    start..end
+}
+
+/// 把字符区间转换为 UTF-16 区间。
+pub fn char_range_to_utf16(text: &str, range: Range<usize>) -> Range<usize> {
+    char_to_utf16(text, range.start)..char_to_utf16(text, range.end)
+}
+
 /// 一次文本替换的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditResult {
@@ -151,6 +163,27 @@ mod tests {
         let result = replace_range("中文", 1..1, "X", false);
         assert_eq!(result.text, "中X文");
         assert_eq!(result.cursor, 2);
+    }
+
+    /// IME 完整一轮：组合 → 继续组合 → 上屏。
+    ///
+    /// 这条覆盖 `replace_and_mark_text_in_range` 与 `replace_text_in_range`
+    /// 交替调用的典型序列（中文输入法的真实行为）。
+    #[test]
+    fn composition_then_commit_sequence() {
+        // 1) 开始组合「z」
+        let a = replace_range("", 0..0, "z", true);
+        assert_eq!(a.text, "z");
+        assert_eq!(a.marked, Some(0..1));
+        // 2) 继续组合「zhong」——替换整个组字区
+        let b = replace_range(&a.text, 0..1, "zhong", true);
+        assert_eq!(b.text, "zhong");
+        assert_eq!(b.marked, Some(0..5), "组字区应覆盖新内容");
+        // 3) 上屏「中」——替换组字区并清除标记
+        let c = commit_replacement(&b.text, 0..5, "中");
+        assert_eq!(c.text, "中");
+        assert_eq!(c.marked, None, "上屏后不应残留组字区");
+        assert_eq!(c.cursor, 1);
     }
 
     #[test]

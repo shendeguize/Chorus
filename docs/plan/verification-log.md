@@ -4699,6 +4699,33 @@
 - 本版：UTF-16 换算层 + 组字区语义（组合中 Esc 取消、Enter 不误发送）；系统输入法仍未接通
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.8
 
+## V-2026-12-13-379 · 真正接上系统输入法：自定义 Element + EntityInputHandler
+
+- 上轮只做了 UTF-16 换算与组字语义，**系统输入法仍不工作**。本轮把它接通。
+- **关键约束**：GPUI 的 `window.handle_input()` 内部有
+  `invalidator.debug_assert_paint()` —— **只能在 paint 阶段调用**。
+  因此普通 `div` 无法挂载输入法，必须实现自己的 `Element`。
+- 实现（`crates/chorus-desktop/src/ime_input.rs`）：
+  - `ImeInputElement`：`request_layout` → `prepaint`（shape 文本、算光标矩形、
+    组字区加下划线）→ `paint`（**注册 `ElementInputHandler`** 并绘制）
+  - `impl gpui::EntityInputHandler for Desktop`（8 个方法）：
+    `text_for_range` / `selected_text_range` / `marked_text_range` / `unmark_text` /
+    `replace_text_in_range` / `replace_and_mark_text_in_range` /
+    `bounds_for_range` / `character_index_for_point`
+  - 输入区末尾挂一个 1px 的 `ImeInputElement` 作为挂载点（不改变视觉布局）
+- 诚实的取舍：
+  - `bounds_for_range` 返回整行 `bounds`（不做字符级定位）——
+    候选窗会贴在输入框附近，不是精确跟随光标
+  - `character_index_for_point` 返回 `None` —— **不支持鼠标点选定位**
+  - 这两条都写在代码注释里，没有假装完整
+- 桌面实测启动正常（`window opened in 506ms`，无 panic）。
+- 单测 11 个，新增 `composition_then_commit_sequence`：
+  模拟「z → zhong → 中」的完整一轮（组合、替换组字区、上屏清标记）。
+- **上一轮删掉的两个区间函数这轮又加回来了** —— 当时判定「无调用」是对的，
+  现在它们被 `EntityInputHandler` 真正使用。这正是「不留备用 API」的正确状态：
+  需要时再加，而不是先留着。
+- 测试 197 → 198。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
