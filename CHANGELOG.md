@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.14] - 2026-12-13
+
+### Added
+- **桌面壳的 worktree 合并 UI**。逐端对比发现一个「功能只做了一半」的缺口：
+  `--worktree` 在桌面有创建入口，但**改完怎么合并**在主力界面完全没有 ——
+  TUI 有 `W` 键，桌面只能敲 CLI 命令。
+  - `Request::WorktreeStatus` / `Request::WorktreeMerge` 两个 worker 分支
+  - `W` 键**两段式**（与 TUI 一致，避免误合并）：
+    第一次预览改动（状态栏显示「N 个文件改动（shortstat）」），**再按一次**才真正合并
+  - 主仓库路径由 worktree 路径推导（`<repo>/.chorus/worktrees/<name>` → `<repo>`）
+  - 设置了 `CHORUS_VERIFY_CMD` 时合并自动带上校验（失败自动回滚）
+- 单测 2 个（预览判定「有改动」才进入待确认、worktree 路径推导），测试数 210 → 212。
+
+### Verified
+- **穷举测试第三次发挥作用**：新增的 `W` 是裸绑定，测试立刻报
+  「这些单字母绑定未加入 reserved_letter: ['W']」。
+  该测试自 v0.9.7 加入以来已拦下 `N`、`d`、`W` 三次遗漏。
+- 桌面实测启动 `428ms`。
+
 ## [0.9.13] - 2026-12-13
 
 ### Fixed
