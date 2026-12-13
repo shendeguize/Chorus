@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-13
+
+### Changed
+- **清理死代码**：`pub fn` 定义了但仓库内零调用的一律删除 ——
+  它们看起来可用、实际是误导：
+  - `AcpSession::try_permission` / `reader_finished`（实际走 trait 的 `take_permission`；
+    后者是上一版为消 clippy 警告而加的，本身就是坏味道）
+  - `SessionManager::session_exists_in_log`
+  - `LogStats::appends` getter（字段仍被内部递增）
+  - `Client::audit_unified` / `audit_unified_filtered`（CLI 用的是 `_window`）
+  - `Emulator::screen_text_reflowed`（`prompt.rs` 直接用 `reflow_urls`）
+
+### Added
+- `scripts/check-dead-code.sh`（接入 `check-docs` 与 CI）：扫描所有 `pub fn`，
+  仓内零调用即报错（`mobile-core` 除外 —— 它的函数由 Swift/Kotlin 经 uniffi 调用）。
+  clippy 的 `dead_code` 只查 private，**查不到 `pub`**，这个盲区由此补上。
+
+### Verified
+- **覆盖审计**：13 处「daemon 命令无 E2E 引用」经核实全是**误报** ——
+  CLI 子命令名与 daemon 命令名不同（`share-create` ↔ `share`、`pairing-code` ↔ `pair-init`），
+  配对另有 4 个专门脚本。功能覆盖是完整的。
+- **门禁反向验证**：注入一个无调用的 `pub fn` → 脚本报
+  `FAIL 发现未被调用的 public 函数`。首版正则只匹配缩进的 `pub fn`、漏检顶层自由函数，
+  注入时**没拦住**，修正后重测通过。
+
 ## [0.9.2] - 2026-12-13
 
 ### Added
