@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.9.15] - 2026-12-13
+
+### Added
+- **Web 壳的 worktree 合并入口**（三端对齐的最后一块）。Web 与上一版的桌面一样，
+  只有 worktree **创建**入口却没有合并入口。
+  - `#worktree-preview` / `#worktree-merge` 两个按钮 + `#worktree-status` 状态行
+  - `renderWorktreeStatus` / `renderWorktreeMerged`（daemon 不回显请求 id，
+    按返回字段区分：`files` → 预览，`message`/`error` → 合并结果）
+  - 主仓库路径从 worktree 路径推导（去掉 `/.chorus/worktrees/<name>`）
+- 实测（CDP 点击真实按钮）：
+  ```
+  预览：1 个文件改动（1 file changed, 1 insertion(+), 1 deletion(-)）
+  确认：已合并 4569acf…（改动已暂存到主仓库，未自动提交）
+  主仓库 a.py 确实变为 v = 999
+  ```
+- E2E：`web-worktree-merge-ok`。
+
+### Note
+- **同一个坑第 4 次**：改完 HTML 直接测试，页面始终没有绑定 ——
+  因为 `web.rs` 用 `include_str!("../web/index.html")` 把页面**编译进二进制**，
+  我测的是旧 daemon。重新 `cargo build` 后立刻正常。
+- worktree 合并入口至此三端齐全：TUI `W` / 桌面 `W` / Web 按钮。
+
 ## [0.9.14] - 2026-12-13
 
 ### Added
