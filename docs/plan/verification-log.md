@@ -5643,6 +5643,12 @@ rn）
 - 新增 `scripts/e2e-daemon-flags.sh`：把 4 个最易失效的参数固化为对照实验
   （data-dir / static-dir / token / plugin-pubkey）。
 
+## V-2026-12-14-448 · v0.9.44 发布（daemon 参数对照验证）
+
+- tag `v0.9.44` → release workflow 全绿，5 个产物
+- 本版：9 个 daemon 启动参数逐个对照验证（全部有效）；新增 `e2e-daemon-flags.sh`
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.44
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
