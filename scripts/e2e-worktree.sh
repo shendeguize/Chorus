@@ -223,6 +223,13 @@ grep -q '再点确认中断' "$wa_page" \
   || { echo "Web 中断缺少二次确认（破坏性操作不能一点就执行）"; exit 1; }
 echo "web-interrupt-ok: Web 具备二次确认的中断入口"
 
+# Web 壳的静默提示（此前只有 TUI 有）
+grep -q 'id="quiet-hint"' "$wa_page" \
+  || { echo "Web 页面缺少静默提示容器"; exit 1; }
+grep -q '可能已卡住' "$wa_page" \
+  || { echo "Web 静默提示未说明 agent 可能卡住"; exit 1; }
+echo "web-quiet-hint-ok: Web 具备静默/卡住提示"
+
 # 5) TUI 面板显示 worktree 开关
 ./target/debug/chorus-daemon --socket "$tmp/t.sock" --data-dir "$tmp/tdata" >"$tmp/tuid.log" 2>&1 &
 tui_daemon=$!

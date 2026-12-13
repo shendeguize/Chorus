@@ -64,10 +64,21 @@ pub fn extract_url(text: &str) -> Option<String> {
         let cleaned: String = token
             .trim_end_matches(['│', ')', ',', '.', ';', '"', '\''])
             .to_string();
-        if best
-            .as_ref()
-            .is_none_or(|current| cleaned.len() > current.len())
-        {
+        // 优先「像登录链接」的 URL：屏幕上常同时有登录链接与文档链接，
+        // 只按长度取最长会选中文档链接，用户复制后根本登不进去（实测场景）。
+        let better = match best.as_ref() {
+            None => true,
+            Some(current) => {
+                let current_is_login = looks_like_login_url(current);
+                let candidate_is_login = looks_like_login_url(&cleaned);
+                match (current_is_login, candidate_is_login) {
+                    (false, true) => true,
+                    (true, false) => false,
+                    _ => cleaned.len() > current.len(),
+                }
+            }
+        };
+        if better {
             best = Some(cleaned);
         }
     }
@@ -123,6 +134,28 @@ fn login_hint(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_url_wins_over_a_longer_docs_url() {
+        // 屏幕上同时有登录链接与更长的文档链接时，必须选登录链接
+        let screen = concat!(
+            "Please sign in to continue. ",
+            "https://cursor.com/loginDeepControl?challenge=abc&uuid=xyz ",
+            "Docs: https://code.claude.com/docs/en/auto-mode-classifier-billing"
+        );
+        let url = extract_url(screen).unwrap_or_default();
+        assert!(
+            url.contains("loginDeepControl"),
+            "应优先选登录链接，实际选到: {url}"
+        );
+    }
+
+    #[test]
+    fn plain_longest_url_still_returned_when_no_login_marker() {
+        let screen = "see https://example.com/a and https://example.com/longer/path here";
+        let url = extract_url(screen).unwrap_or_default();
+        assert!(url.ends_with("longer/path"), "无登录特征时仍取最长: {url}");
+    }
 
     #[test]
     fn interrupt_key_follows_the_screen() {

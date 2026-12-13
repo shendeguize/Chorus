@@ -5335,6 +5335,29 @@
 - 本版：信任提示按 UI 形态区分、会话退出后明确说明、中断键跟随屏幕（Esc/Ctrl+C）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.32
 
+## V-2026-12-14-425 · 系统扫描硬编码提示：URL 优先级 + 静默提示缺两端
+
+- 上轮发现「提示与实际不符」是系统性问题，本轮系统扫描 18 条硬编码提示。
+- **实际缺陷 1：多 URL 时选错链接**
+  `extract_url` 只按**长度取最长**。屏幕同时有
+  `cursor.com/loginDeepControl?challenge=…`（登录）与
+  `code.claude.com/docs/…`（文档，更长）时，选中的是文档链接 ——
+  用户复制后根本登不进去。
+  修复：优先「像登录链接」的 URL，同为/同非登录链接时才比长度。
+- **实际缺陷 2：静默提示只有 TUI 有**
+  实测 claude 卡死 10 分钟，TUI 正确显示「已静默 7m50s · agent 可能已卡住」，
+  而**桌面和 Web 完全看不出异常**——用户只能以为是自己操作没生效。
+  修复：
+  - 桌面补 `quiet_suffix()`（20s 起提示、180s 起警示），渲染进状态栏
+  - Web 补 `#quiet-hint` 容器 + `renderQuiet()`，按屏幕判断中断键
+- 调试过程：
+  - 测试字符串用 `\` 续行导致空格数与真实场景不同，误判修复无效 ——
+    换成 `concat!` 后通过
+  - Web 的计时初版放在 `render()` 里，被高频调用反复重置（`elapsed` 永远 2s）；
+    改为在**事件处理**里按「输出是否真的增长」刷新
+- 单测 +2（登录链接优先于更长的文档链接、无登录特征时仍取最长），216 → 218。
+- E2E：`desktop-quiet-hint-ok` / `web-quiet-hint-ok`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

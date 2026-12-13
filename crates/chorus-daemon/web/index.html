@@ -146,6 +146,7 @@
     <button id="worktree-merge" style="display:none">确认合并</button>
   </div>
   <div id="worktree-status" style="font-size:11px;color:#666;margin:2px 0"></div>
+  <div id="quiet-hint" style="display:none;font-size:11px;color:#b8860b;margin:2px 0"></div>
   <!-- 待审批改动的完整 diff：多行内容不能压进一行状态文本 -->
   <div id="approval-detail" style="display:none;font-family:ui-monospace,monospace;font-size:11px;line-height:1.5;margin:4px 0;padding:6px;background:#0f1319;border-radius:4px;max-height:200px;overflow:auto"></div>
   <div id="info" style="color:#888;font-size:12px"></div>
@@ -238,7 +239,31 @@ const renderApprovalDetail = (detail) => {
 const outputDecoder = new TextDecoder("utf-8");
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
 function send(obj) { if (ctrl && ctrl.readyState === 1) ctrl.send(JSON.stringify(obj)); }
-function render() { renderOutput(); }
+// 静默计时：桌面/TUI 都有「可能已卡住」提示，Web 此前完全没有。
+let lastOutputAt = Date.now();
+let lastOutputLen = -1;
+function render() {
+  renderOutput();
+  renderQuiet();
+}
+function renderQuiet() {
+  const box = $("quiet-hint");
+  if (!box) return;
+  const secs = Math.floor((Date.now() - lastOutputAt) / 1000);
+  if (secs >= 180) {
+    // 按屏幕内容判断中断键（claude 是 Esc，多数 CLI 是 Ctrl+C）
+    const plain = strip(output).slice(-8000).toLowerCase().replace(/\s+/g, "");
+    const key = plain.includes("esctointerrupt") || plain.includes("esctostop") ? "Esc" : "Ctrl+C";
+    box.textContent = `已静默 ${Math.floor(secs / 60)}m${secs % 60}s · agent 可能已卡住，可 ${key} 中断`;
+    box.style.display = "block";
+  } else if (secs >= 20) {
+    box.textContent = `已静默 ${secs}s`;
+    box.style.display = "block";
+  } else {
+    box.style.display = "none";
+  }
+}
+setInterval(renderQuiet, 1000);
 function renderOutput() {
   const box = $("output");
   const text = strip(output).slice(-20000);
@@ -478,7 +503,10 @@ function openEventStream(id, from) {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.replay) { output = ""; for (const r of msg.replay) applyEvent(r); render(); }
     if (msg.type === "event") {
+      const before = output.length;
       applyEvent(msg.record);
+      // 只有输出真的增长才算「有动静」：心跳/状态事件不应重置静默计时
+      if (output.length !== before) lastOutputAt = Date.now();
       render();
       if (window.refreshResults) window.refreshResults(false);
     }

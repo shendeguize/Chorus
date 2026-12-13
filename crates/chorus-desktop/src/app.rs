@@ -87,6 +87,28 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
+impl Desktop {
+    /// 长时间无输出时的状态栏后缀（与 TUI 保持一致）。
+    ///
+    /// 桌面此前完全没有这个提示：实测 claude 卡死 10 分钟，
+    /// 桌面用户看不出任何异常，只能以为是自己操作没生效。
+    fn quiet_suffix(&self) -> Option<String> {
+        let secs = self.last_output_at?.elapsed().as_secs();
+        if secs >= 180 {
+            Some(format!(
+                "（已静默 {}m{}s · agent 可能已卡住，可 {} 中断）",
+                secs / 60,
+                secs % 60,
+                chorus_core::prompt::interrupt_key_hint(&self.output_raw)
+            ))
+        } else if secs >= 20 {
+            Some(format!("（已静默 {secs}s）"))
+        } else {
+            None
+        }
+    }
+}
+
 /// unix 毫秒 → `MM-DD HH:MM`（审计列表用，不引第三方时间库）。
 fn format_ts_ms(ts_ms: u64) -> String {
     if ts_ms == 0 {
@@ -4572,7 +4594,10 @@ impl gpui::Render for Desktop {
                         div()
                             .text_xs()
                             .text_color(c(theme::ACCENT))
-                            .child(self.status.clone()),
+                            .child(match self.quiet_suffix() {
+                                Some(suffix) => format!("{}{suffix}", self.status),
+                                None => self.status.clone(),
+                            }),
                     ),
             )
     }

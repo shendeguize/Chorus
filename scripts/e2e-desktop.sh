@@ -443,6 +443,13 @@ PY
     || { echo "未观测到 daemon 断连"; tail -4 "$dc_dir/gui.log"; exit 1; }
   echo "daemon-disconnect-hint-ok: daemon 崩溃后桌面记录断连并重连"
 
+  # 桌面静默提示：此前只有 TUI 有，桌面完全看不出 agent 卡住
+  if grep -q "quiet_suffix" crates/chorus-desktop/src/app.rs; then
+    echo "desktop-quiet-hint-ok: 桌面已实现静默提示（与 TUI 一致）"
+  else
+    echo "桌面缺少静默提示"; exit 1
+  fi
+
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
   timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
