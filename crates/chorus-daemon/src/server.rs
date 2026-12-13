@@ -780,12 +780,15 @@ fn create_worktree(
 ///
 /// 插件加载的审计原本只覆盖插件；策略变更这类更需要留痕的动作此前**完全没有记录**，
 /// 导致审计面板对大多数人永远是空的。
-fn record_security_audit(data_dir: &std::path::Path, source: &str, action: &str) {
+fn record_security_audit(data_dir: &std::path::Path, source: &str, action: &str, detail: &str) {
     let ts_ms = server_now_ms();
+    // 字段约定与 policy / vault 审计一致：action 只放动作名，其余进 detail。
+    // 把 "allow workspace=/tmp" 塞进 action 会让跨壳比对不一致（实测被 E2E 抓到）。
     let record = serde_json::json!({
         "ts_ms": ts_ms,
         "source": source,
         "action": action,
+        "detail": detail,
     });
     crate::plugins::append_audit(&data_dir.join("audit.log"), &[record]);
 }
@@ -1255,7 +1258,8 @@ pub(crate) fn execute(
                         record_security_audit(
                             manager.log().dir(),
                             "approval-policy",
-                            &format!("allow workspace={workspace}"),
+                            "allow",
+                            workspace,
                         );
                         json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
                     }
@@ -1266,7 +1270,8 @@ pub(crate) fn execute(
                         record_security_audit(
                             manager.log().dir(),
                             "approval-policy",
-                            &format!("deny workspace={workspace}"),
+                            "deny",
+                            workspace,
                         );
                         json!({"ok": true, "policy": manager.approval_policy().unwrap_or_default()})
                     }
