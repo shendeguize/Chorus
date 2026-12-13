@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.27] - 2026-12-14
+
+### Fixed
+- **并行工作流走不通**：两个 agent 在各自 worktree 改同一文件的**不同函数**，
+  合并 A 后主仓库变成 `M  app.py`（已暂存），再合并 B 被
+  「主仓库有未提交改动，拒绝合并」挡住。
+  - 这条检查的**设计意图是对的**（不把用户正在做的事卷进来），
+    但它把**工具自己刚留下的暂存改动**也当成用户改动
+  - 先独立验证 git 本身行为：在已暂存改动上跑 `git merge --no-commit --no-ff`
+    **成功**，两处改动同时保留 —— 所以拒绝是过度保守
+  - 修复：只拒绝「工作区仍有改动（第二列非空）」或「未跟踪文件」，纯暂存状态放行
+
+### Verified
+- 真实并行实测（两个 claude-acp 会话，同一仓库不同 worktree）：
+  ```
+  A 的 worktree: greet → "hello, world"，farewell 未动
+  B 的 worktree: farewell → "goodbye"，greet 未动
+  先后合并 → 主仓库同时包含两处改动
+  ```
+- E2E：`worktree-sequential-merge-ok`
+
+### Note
+- CLI 用法差异：`worktree-merge` 的会话 id 是**位置参数**，不接受 `--session`。
+  我一开始传错，误以为 daemon 有问题。
+
 ## [0.9.26] - 2026-12-14
 
 ### Added
