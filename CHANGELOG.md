@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-13
+
+### Fixed
+- **输入法候选窗不跟随光标**：上一版 `bounds_for_range` 返回整行范围，
+  候选窗永远贴在输入框一边。
+  - `ImeInputElement::prepaint` 现在把排版几何（元素 bounds、行高、
+    **每个字节位置的 x 偏移**）写回 `Desktop.ime_geometry`
+  - `bounds_for_range` 用它换算精确矩形，垂直范围取「当前行」而非整个输入区
+  - 首帧尚未 prepaint 时退化为整行（不影响功能）
+- **不支持鼠标点选定位**：`character_index_for_point` 原先直接返回 `None`。
+  现在用 x 偏移反查最近的字节位置，再经 `floor_char_boundary` 退到字符起点
+  （避免在中文/emoji 中间切出半个字符）。
+
+### Added
+- 单测 4 个：`x_for_byte` 越界夹紧 / 空偏移表返回 0 /
+  `floor_char_boundary` 对多字节与 ASCII 的行为（测试数 198 → 202）。
+- 桌面实测启动正常：`window opened in 531ms`。
+
+### Note
+- 至此桌面输入框的三层问题都补齐了：**吞字符**（v0.9.5/0.9.7）→
+  **粘贴与光标**（v0.9.6）→ **系统输入法**（v0.9.8/0.9.9/本版）。
+
 ## [0.9.9] - 2026-12-13
 
 ### Added
