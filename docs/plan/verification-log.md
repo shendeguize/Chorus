@@ -4893,6 +4893,24 @@
 - 三端 worktree 合并入口齐全：TUI `W` / 桌面 `W` / Web 按钮
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.15
 
+## V-2026-12-13-393 · 把「跨端对齐」做成机器检查（并查出 2 处真实缺口）
+
+- 前四轮（v0.9.12–v0.9.15）补的都是同一类缺口：某端有、另一端没有。
+  本轮把它做成 `scripts/check-parity.sh`，接入 `check-docs`。
+- **矩阵设计**：`能力名|TUI 标志|桌面标志|Web 标志`，标志写成 `文件:字符串`
+  （`grep -F` 精确匹配）；某端确实没有该能力时写 `-` 并计为「已声明缺口」，
+  这样缺口不会被无视，也不会伪装成通过。
+- 9 项能力 × 3 端。**过程中修正了 6 处写错的标志串**（我最初凭记忆写，
+  实际代码里的文案/标识不同），这也说明矩阵必须对着真实代码填。
+- **查出 2 处真实缺口**（此前四轮都没发现）：
+  | 能力 | 缺口 |
+  | --- | --- |
+  | 分享链接 | **TUI 完全没有**（`grep -c share` = 0） |
+  | 会话中断 | **Web 没有入口**（只有 interrupted 状态显示，没有中断按钮） |
+- 反向验证：把 Web 的 worktree-merge 标志改成不存在的串 → 立刻报
+  `FAIL worktree 合并：Web 缺少入口`；恢复后通过。
+- 踩了两个 shell 坑：CJK 紧邻变量名要 `${var}`；heredoc 加了引号会阻止变量展开。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

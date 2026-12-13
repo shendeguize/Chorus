@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# 跨端能力对齐（TUI / 桌面 / Web）
+if [ -x scripts/check-parity.sh ]; then
+  if ! ./scripts/check-parity.sh >/tmp/chorus-parity.log 2>&1; then
+    echo "FAIL 跨端能力不对齐:"; cat /tmp/chorus-parity.log; fail=1
+  else
+    echo "ok   跨端能力对齐（$(grep -c '^KNOWN' /tmp/chorus-parity.log || true) 处已声明缺口）"
+  fi
+fi
+
 # 死代码（pub fn 零调用）
 if [ -x scripts/check-dead-code.sh ]; then
   if ! ./scripts/check-dead-code.sh >/tmp/chorus-dead.log 2>&1; then
