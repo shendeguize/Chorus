@@ -4993,6 +4993,32 @@
 - 本版：`storage` 新增 `disk_free_bytes`，桌面 `A` 运维面板显示占用与剩余
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.20
 
+## V-2026-12-13-401 · 新用户实操：CLI 看输出是乱码堆叠
+
+- 本轮用**发布包**从零走一遍上手文档（`gh release download` → tar → daemon → create → 看输出），
+  前几步正常，卡在第 4 步「看输出」。
+- **真实缺陷**：`snapshot` 与 `tail` 输出的是**原始 PTY 字节流**，其中大量光标移动序列
+  （`\x1b[2GAccessing\x1b[12Gworkspace:`）在真实终端里表现为**乱码堆叠**：
+  ```
+  [2GAccessing[12Gworkspace:
+  [2G/private/tmp/ux
+  [2GQuick[8Gsafety[15Gcheck...
+  ```
+  CLI 是最基础的使用方式，新用户大概率先敲这条命令 —— 第一印象就是坏的。
+- 修复：`tail` 增加 `--screen`，用终端仿真器渲染**当前屏幕**再输出：
+  ```
+  Accessing workspace:
+
+  /private/tmp/ux
+
+  Quick safety check: Is this a project you created or one you trust? ...
+  ```
+  保留原流式语义（不加 `--screen` 仍是原始流转发，适合管道/自动化）。
+- 文档同步：getting-started 改用 `tail --screen`，并明确写出
+  「`snapshot` 与不带 `--screen` 的 `tail` 是原始字节流，直接看会是乱码」。
+- E2E：`cli-tail-screen-ok`（断言输出不含控制序列且含可见字符）。
+- 附带确认：TUI 一直是正确渲染的（`--snapshot` 走仿真器），所以问题只在 CLI 路径。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

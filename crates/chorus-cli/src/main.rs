@@ -995,6 +995,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         "tail" => {
             let id = cmd_args.first().ok_or("tail 需要 <session>")?;
+            // --screen：用终端仿真器渲染**当前屏幕**（可读文本），而不是原始转义流。
+            // 原始流里全是光标移动序列，直接在终端输出是乱码堆叠 ——
+            // 新用户按文档敲 `tail` 看到的就是这个（实测）。
+            if cmd_args.iter().any(|arg| arg == "--screen") {
+                let bytes = flag(cmd_args, "--tail-bytes")
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(200_000);
+                let snapshot = client.snapshot(id, bytes)?;
+                let mut emulator = chorus_term::Emulator::new(40, 160);
+                let _ = emulator.feed(snapshot["tail"].as_str().unwrap_or("").as_bytes());
+                println!("{}", emulator.screen_text().trim_end());
+                return Ok(());
+            }
             let timeout = if let Some(ms) = flag(cmd_args, "--timeout-ms") {
                 Duration::from_millis(ms.parse::<u64>().unwrap_or(1000))
             } else {

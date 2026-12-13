@@ -215,4 +215,12 @@ if "分享链接" not in plain or "/share/" not in plain:
 print("tui-share-ok: S 键生成 24h 只读分享链接")
 PY
 
+# 13) CLI tail --screen：可读文本（原始流是乱码堆叠，新用户会困惑）
+scr=$($CLI --socket "$tmp/d.sock" tail "$sh_sid" --screen 2>&1 || true)
+printf '%s' "$scr" | grep -qvE "\[2G|\[?25" \
+  || { echo "tail --screen 仍输出控制序列"; exit 1; }
+printf '%s' "$scr" | grep -qE "[[:alnum:]]" \
+  || { echo "tail --screen 无内容"; exit 1; }
+echo "cli-tail-screen-ok: tail --screen 输出可读屏幕文本"
+
 echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示 / 空闲 CPU / 分享链接均验证通过"

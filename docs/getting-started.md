@@ -55,9 +55,13 @@ chorus-cli --socket /tmp/chorus.sock create \
 ## 第 3 步：看输出
 
 ```bash
-chorus-cli --socket /tmp/chorus.sock snapshot <sid>        # JSON，含 tail
+chorus-cli --socket /tmp/chorus.sock tail <sid> --screen   # 当前屏幕（可读文本）
 chorus-tui  --socket /tmp/chorus.sock --session <sid>      # 交互界面（推荐）
 ```
+
+> **注意**：`snapshot` 与不带 `--screen` 的 `tail` 输出的是**原始字节流**
+> （含大量光标控制序列），直接看会是乱码堆叠。想看人能读的内容用 `--screen`，
+> 那是用终端仿真器还原后的屏幕文本。
 
 TUI 里 `i` 输入、回车发送；`j/k` 切换会话；`q` 退出。
 
