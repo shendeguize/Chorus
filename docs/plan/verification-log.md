@@ -4646,6 +4646,22 @@
 - 本版：补上桌面输入框的粘贴（Cmd+V 此前无反应）与光标编辑（左右键未绑定）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.6
 
+## V-2026-12-13-375 · 上一轮的修复漏了 5 个键 —— 用手工列举的方法本身就不可靠
+
+- 上轮修「单字母快捷键吞输入」时，我手工列出了 `j/k/f/y/n/q/x` 七个键并全部加了守卫。
+  本轮继续查输入通道时发现：**`r`（刷新）、`e`（导出）、`g`（滚到顶）、`G`（滚到底）、
+  `H`（导出 HTML）同样是裸绑定，全被漏掉了**。
+  用户打 `report`、`error`、`export` 这些词时，字母照样被吞。
+- **根因不是手误，是方法错了**：靠人列举「哪些键是快捷键」，永远会漏。
+- 修复分两步：
+  1. 补齐这 5 个键 + 后来测试又发现的 `N`（搜索跳转），共 12 个键进 `reserved_letter`
+  2. **新增完整性测试 `every_bare_letter_binding_is_reserved`**：
+     用 `include_str!("app.rs")` 扫描源码里所有形如 `"x" =>` 的裸字母绑定
+     （排除带 `modifiers` 的组合键），断言每一个都在 `reserved_letter` 里。
+- 该测试在写完后**立即抓到 `N`**（我第一次补的时候又漏了它）——
+  证明了「让机器穷举」比「让人列举」可靠。
+- 测试 186 → 187。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

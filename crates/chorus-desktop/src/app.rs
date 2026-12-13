@@ -94,7 +94,10 @@ fn char_to_byte(text: &str, char_index: usize) -> usize {
 /// 都是无修饰单字母，与文本输入冲突 —— 用户想输入 `json`、`query`、`function`
 /// 这类内容时会被吞掉，甚至直接退出程序。
 fn reserved_letter(key: &str) -> bool {
-    matches!(key, "j" | "k" | "f" | "y" | "n" | "q" | "x")
+    matches!(
+        key,
+        "j" | "k" | "f" | "y" | "n" | "q" | "x" | "r" | "e" | "g" | "G" | "H" | "N"
+    )
 }
 
 /// 该按键此刻是否应被当作全局快捷键（输入框非空时不抢字符）。
@@ -2230,13 +2233,14 @@ impl Desktop {
                 }
             }
             "enter" if event.keystroke.modifiers.shift => self.insert_text("\n"),
-            "r" => self.refresh(),
-            "e" => self.export(),
-            "H" => self.export_html(),
-            "g" => self
+            // 这些单字母同样会与输入冲突（上一轮补齐时漏掉了）
+            "r" if shortcut_ok => self.refresh(),
+            "e" if shortcut_ok => self.export(),
+            "H" if shortcut_ok => self.export_html(),
+            "g" if shortcut_ok => self
                 .scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(0.))),
-            "G" => {
+            "G" if shortcut_ok => {
                 self.scroll.scroll_to_bottom();
                 self.new_content = false;
             }
@@ -5141,6 +5145,47 @@ mod key_shortcut_tests {
         // Ctrl+Y / Ctrl+N 审批必须在输入中也可用
         assert!(should_handle_as_shortcut("y", false, true));
         assert!(should_handle_as_shortcut("n", false, true));
+    }
+
+    /// 完整性门禁：源码里所有「无修饰单字母」的裸绑定，必须都在 reserved_letter 中，
+    /// 否则它们会在用户打字时被吞掉。
+    ///
+    /// 这条测试是为「上一轮修了 7 个键、漏了 5 个键」补的教训 ——
+    /// 手工列举永远会漏，必须让机器检查全部。
+    #[test]
+    fn every_bare_letter_binding_is_reserved() {
+        let src = include_str!("app.rs");
+        let mut bare = Vec::new();
+        for line in src.lines() {
+            let trimmed = line.trim_start();
+            // 形如 `"r" => ...` 或 `"G" if ... =>`
+            let Some(rest) = trimmed.strip_prefix('"') else {
+                continue;
+            };
+            let mut chars = rest.chars();
+            let Some(letter) = chars.next() else { continue };
+            if !letter.is_ascii_alphabetic() {
+                continue;
+            }
+            if !rest[letter.len_utf8()..].starts_with('"') {
+                continue; // 不是单字符键
+            }
+            // 排除带修饰键的绑定（形如 "c" if ...modifiers.control）
+            if rest.contains("modifiers") {
+                continue;
+            }
+            bare.push(letter);
+        }
+        bare.sort_unstable();
+        bare.dedup();
+        let missing: Vec<char> = bare
+            .into_iter()
+            .filter(|c| !reserved_letter(&c.to_string()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "这些单字母绑定未加入 reserved_letter，会在打字时被吞: {missing:?}"
+        );
     }
 
     #[test]
