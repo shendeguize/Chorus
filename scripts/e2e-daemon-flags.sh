@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# daemon 启动参数生效性：每个参数都必须能被观测到真实差异。
+#
+# 动机：v0.9.43 发现 TUI 的 8 个面板参数「名存实亡」（单独传什么都不显示），
+# 程序正常启动、不报任何错。启动参数这类缺陷只能靠「对照实验」发现：
+# 同一操作在参数开/关下的行为必须不同。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d /tmp/chorus-e2e-flags.XXXXXX)
+cleanup() {
+  for p in ${pids:-}; do kill "$p" 2>/dev/null || true; done
+  chmod -R u+rwx "$tmp" 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+pids=""
+CLI=./target/debug/chorus-cli
+DAEMON=./target/debug/chorus-daemon
+
+start() { # $1=logfile, 其余=参数
+  local log=$1; shift
+  $DAEMON "$@" >"$log" 2>&1 &
+  pids="$pids $!"
+  for _ in $(seq 1 100); do grep -q READY "$log" 2>/dev/null && break; sleep 0.1; done
+}
+
+# 1) --data-dir：文件必须落在指定目录
+start "$tmp/a.log" --socket "$tmp/a.sock" --data-dir "$tmp/custom"
+$CLI --socket "$tmp/a.sock" create --program sh --arg -c --arg "echo x" --agent t --workspace /tmp >/dev/null
+sleep 2
+[ -n "$(ls "$tmp/custom" 2>/dev/null)" ] || { echo "--data-dir 未生效：目录为空"; exit 1; }
+echo "data-dir-ok: 数据落在指定目录"
+
+# 2) --static-dir：文件必须能通过 HTTP 取到
+mkdir -p "$tmp/static"; echo "probe-content" > "$tmp/static/probe.txt"
+start "$tmp/b.log" --socket "$tmp/b.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --token tk --static-dir "$tmp/static" --data-dir "$tmp/bdata"
+host=$(sed -n 's/^READY http:\/\///p' "$tmp/b.log" | head -1 | tr -d '/')
+body=$(curl -s "http://${host}/static/probe.txt" 2>/dev/null || true)
+[ "$body" = "probe-content" ] || { echo "--static-dir 未生效：$body"; exit 1; }
+echo "static-dir-ok: 静态目录可经 HTTP 取到"
+
+# 3) --token：错误/空 token 必须被拒，正确 token 通过
+start "$tmp/c.log" --tcp 127.0.0.1:0 --token secret123 --data-dir "$tmp/cdata"
+addr=$(grep -oE "127\.0\.0\.1:[0-9]+" "$tmp/c.log" | head -1)
+denied=0
+$CLI --tcp "$addr" --token wrong list >/dev/null 2>&1 || denied=$((denied + 1))
+$CLI --tcp "$addr" list >/dev/null 2>&1 || denied=$((denied + 1))
+[ "$denied" -eq 2 ] || { echo "--token 未强制校验（只拒了 $denied/2）"; exit 1; }
+$CLI --tcp "$addr" --token secret123 list >/dev/null 2>&1 || { echo "正确 token 被拒"; exit 1; }
+echo "token-ok: 错误与空 token 均被拒，正确 token 通过"
+
+# 4) --plugin-pubkey：配公钥时未签名插件必须被拒，不配时必须加载
+mkdir -p "$tmp/p/data/plugins/unsigned"
+cat > "$tmp/p/data/plugins/unsigned/manifest.json" <<'JSON'
+{"id":"unsigned","name":"Unsigned","version":"1.0.0","kind":"wasm"}
+JSON
+printf '\0asm\1\0\0\0' > "$tmp/p/data/plugins/unsigned/plugin.wasm"
+start "$tmp/d.log" --socket "$tmp/d.sock" --data-dir "$tmp/p/data" \
+  --plugin-pubkey 0000000000000000000000000000000000000000000000000000000000000000
+signed_out=$($CLI --socket "$tmp/d.sock" plugins 2>&1 || true)
+printf '%s' "$signed_out" | grep -q "error" \
+  || { echo "--plugin-pubkey 未拦截未签名插件：$signed_out"; exit 1; }
+
+rm -rf "$tmp/q"; mkdir -p "$tmp/q/data/plugins/unsigned"
+cp "$tmp/p/data/plugins/unsigned/"* "$tmp/q/data/plugins/unsigned/"
+start "$tmp/e.log" --socket "$tmp/e.sock" --data-dir "$tmp/q/data"
+unsigned_out=$($CLI --socket "$tmp/e.sock" plugins 2>&1 || true)
+printf '%s' "$unsigned_out" | grep -q "ready" \
+  || { echo "未配公钥时插件应可加载：$unsigned_out"; exit 1; }
+echo "plugin-pubkey-ok: 配公钥拒未签名，未配则加载"
+
+echo "e2e-daemon-flags OK: data-dir / static-dir / token / plugin-pubkey 均能观测到行为差异"

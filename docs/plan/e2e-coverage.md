@@ -54,6 +54,7 @@
 | `e2e-tui-claude-drive.sh` | 界面与搜索 | TUI 原始按键模式驱动真实 claude：在 TUI 里 Ctrl+B 开原始模式 → Down+Enter 接受信任 → 断言进入 REPL。 | 按需 |
 | `e2e-tui-claude.sh` | 界面与搜索 | TUI + 真实 claude：创建会话 → 等待信任提示 → 用 TUI 快照渲染 → 断言「输出 + 提示高亮」。 | 按需 |
 | `e2e-tui-diagnostics.sh` | 界面与搜索 | TUI 一键诊断包：按 x 导出 chorus-diagnostics-*.json，内容包含 doctor/storage/event_tails。 | 是 |
+| `e2e-daemon-flags.sh` | 启动参数 | daemon 的 `--data-dir` / `--static-dir` / `--token` / `--plugin-pubkey` 都用对照实验验证有真实行为差异（参数失效时程序不报错，只能靠对照发现）。 | 是 |
 | `e2e-perf.sh` | 性能 | 真实强度负载（3 会话×每 5ms 一行）下 list health 最大 ≤ 60ms；不用极端洪泛做基准。 | 是 |
 | `e2e-tui-export.sh` | 成果与分享 | 成果导出：CLI 与 TUI（E 键）都能把当前会话导出为 Markdown。 | 是 |
 | `e2e-tui-filter.sh` | 界面与搜索 | TUI 会话过滤：--filter 快照只显示匹配行；交互模式 `/` 输入过滤后不崩溃。 | 是 |

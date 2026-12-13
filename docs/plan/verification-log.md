@@ -5623,6 +5623,26 @@ rn）
 - 本版：8 个 TUI 面板参数现在会自动启用 snapshot，单独传也能看到面板
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.43
 
+## V-2026-12-14-447 · daemon 9 个启动参数逐个对照验证（全部有效）
+
+- 上一轮发现 TUI 面板参数「名存实亡」，这轮用同样方法查 daemon 参数。
+- **结论：9 个参数全部有效**，但验证方式值得记下来 ——
+  参数失效时程序**正常启动、不报任何错**，只能靠「开/关对照」发现：
+  | 参数 | 对照实验 | 结果 |
+  | --- | --- | --- |
+  | `--data-dir` | 建会话后看指定目录是否有文件 | ✓ 3 个文件 |
+  | `--static-dir` | HTTP 取 `probe.txt` | ✓ 200 + 正确内容 |
+  | `--token` | 错/空/对三种 token | ✓ 前两者拒绝，后者通过 |
+  | `--plugin-pubkey` | 配公钥 vs 不配，同一未签名插件 | ✓ error vs ready |
+  | `--sync-dir` | 建配对后看目录 | ✓ 无配对时不写（符合预期） |
+  | `--socket` / `--tcp` / `--http` / `--ws` | 传输可用性 | ✓ 均连通 |
+- **两次探针误报（都记下来，因为很容易再犯）**：
+  1. `vault-set` 我传 `key`/`value`，实际字段是 `name`/`value` → 返回 `count: 0`
+  2. 用同一 socket 连发多命令，响应错位，误以为字段缺失
+  —— 两次都是**探针错误**，不是产品缺陷。改用 CLI 复核后一切正常。
+- 新增 `scripts/e2e-daemon-flags.sh`：把 4 个最易失效的参数固化为对照实验
+  （data-dir / static-dir / token / plugin-pubkey）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
