@@ -753,6 +753,10 @@ enum Request {
     Search {
         query: String,
     },
+    /// 会话列表是否包含历史会话（重启后已退出的）。
+    SetHistory {
+        enabled: bool,
+    },
     /// 存储统计（会话数/占用/磁盘剩余）。
     StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
@@ -804,6 +808,7 @@ fn spawn_worker(
         let mut subscription: Option<Subscription> = None;
         let mut emulator = Emulator::new(40, 160);
         let mut needs_refresh = true;
+        let mut show_history = false;
         let mut skip_exited: Option<String> = None;
         let mut last_snapshot: Snapshot = Snapshot {
             sessions: Vec::new(),
@@ -1159,6 +1164,10 @@ fn spawn_worker(
                     }
                 }
                 Ok(Request::Refresh) => needs_refresh = true,
+                Ok(Request::SetHistory { enabled }) => {
+                    show_history = enabled;
+                    needs_refresh = true;
+                }
                 Ok(Request::CreateSession {
                     program,
                     agent,
@@ -1230,7 +1239,7 @@ fn spawn_worker(
             if needs_refresh {
                 needs_refresh = false;
                 if let Some(active_client) = client.as_mut() {
-                    match active_client.list_health() {
+                    match active_client.list_health_with(show_history) {
                         Ok(rows) => {
                             let mut sessions: Vec<SessionRow> = rows
                                 .iter()
@@ -1667,6 +1676,8 @@ pub struct Desktop {
     approval_detail: Option<String>,
     /// worktree 改动预览结果（合并前展示）。
     worktree_preview: Option<String>,
+    /// 会话列表是否包含磁盘上的历史会话（daemon 重启后已退出的不在内存里）。
+    show_history: bool,
     /// 安全审计面板是否展开。
     show_audit: bool,
     /// 审批策略面板是否展开。
@@ -2770,6 +2781,19 @@ impl Desktop {
             // 裸 y/n 仅在输入框为空时生效，否则用户无法输入含这些字母的文本。
             "y" if event.keystroke.modifiers.control => self.resolve_approval(true),
             "n" if event.keystroke.modifiers.control => self.resolve_approval(false),
+            // H：会话列表是否包含历史（daemon 重启后已退出的会话不在内存里，
+            // 只加 CLI --all 的话图形界面用户永远看不到它们）
+            "H" if shortcut_ok => {
+                self.show_history = !self.show_history;
+                let _ = self.requests.send(Request::SetHistory {
+                    enabled: self.show_history,
+                });
+                self.status = if self.show_history {
+                    "会话列表：包含历史会话".into()
+                } else {
+                    "会话列表：仅当前会话".into()
+                };
+            }
             // P：审批策略面板（哪些工作区前缀可自动通过审批）——
             // 桌面此前没有任何运维能力，这是安全相关的一项。
             "P" if shortcut_ok => {
@@ -4875,6 +4899,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         show_approval_detail: false,
         worktree_preview: None,
         show_audit: false,
+        show_history: false,
         show_policy: false,
         storage_summary: None,
         policy_rules: Vec::new(),

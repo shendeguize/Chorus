@@ -9,6 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TUI=crates/chorus-tui/src/app.rs
+TUI_A=crates/chorus-tui/src/app.rs
+TUI_M=crates/chorus-tui/src/main.rs
 DESK=crates/chorus-desktop/src/app.rs
 WEB=crates/chorus-daemon/web/index.html
 
@@ -32,7 +34,11 @@ done <<MATRIX
 静默卡住提示|${TUI}:可能已卡住|${DESK}:可能已卡住|${WEB}:可能已卡住
 中断键跟随屏幕|${TUI}:interrupt_key_hint|${DESK}:interrupt_key_hint|${WEB}:esctointerrupt
 登录链接优先级|${TUI}:looks_like_login_url|${DESK}:prompt::extract_url|${WEB}:looksLikeLoginUrl
+断连提示|${TUI_M}:daemon 连接断开|${DESK}:daemon 连接断开|${WEB}:连接断开
+审批提示|${TUI_A}:需审批|${DESK}:approval|${WEB}:需审批
+审批改动摘要|${TUI_A}:approval_detail|${DESK}:approval_detail|${WEB}:approval-detail
+历史会话可见|${TUI_M}:include_history|${DESK}:SetHistory|${WEB}:historical
 MATRIX
 
-[ "$fail" = "0" ] && echo "ok   用户提示一致性（5 类 × 3 端）"
+[ "$fail" = "0" ] && echo "ok   用户提示一致性（9 类 × 3 端）"
 exit "$fail"

@@ -52,6 +52,9 @@
       <option value="interrupted">interrupted</option>
       <option value="exit">exit</option>
     </select>
+    <label style="font-size:11px;display:flex;align-items:center;gap:3px">
+      <input type="checkbox" id="session-all"> 含历史
+    </label>
   </div>
   <div id="sessions"></div>
   <h4 style="margin:14px 0 6px">插件</h4>
@@ -472,6 +475,12 @@ function drawSessions(rows) {
       badge.style.color = "#2a7a3b";
       div.appendChild(badge);
     }
+    if (s.historical) {
+      const tag = document.createElement("span");
+      tag.textContent = " 历史";
+      tag.style.color = "#888";
+      div.appendChild(tag);
+    }
     if (s.approval_pending) {
       const urgent = document.createElement("span");
       urgent.textContent = " 需审批";
@@ -682,7 +691,7 @@ function connect() {
       log("已连接");
       window.webConnectMs = Math.round(performance.now() - pageStartMs);
       send({cmd: "info"});
-      send({cmd: "list", health: true});
+      send({cmd: "list", health: true, all: !!($("session-all") || {}).checked});
       send({cmd: "plugins"});
       send({cmd: "device-pubkey"});
       send({cmd: "vault-list"});
@@ -915,7 +924,7 @@ function connect() {
       log("已创建 " + msg.session);
       const status = $("new-session-status");
       if (status) status.textContent = "已创建 " + msg.session;
-      send({cmd: "list", health: true});
+      send({cmd: "list", health: true, all: !!($("session-all") || {}).checked});
       subscribeSession(msg.session);
     }
   };
@@ -1025,6 +1034,10 @@ $("doctor-refresh").onclick = () => send({cmd: "doctor"});
 $("diag-download").onclick = () => send({cmd: "diagnostics"});
 $("session-filter").oninput = () => drawSessions(sessionsCache);
 $("session-status").onchange = () => drawSessions(sessionsCache);
+// 「含历史」：daemon 重启后已退出的会话不在内存里，需要显式请求
+if ($("session-all")) {
+  $("session-all").onchange = () => send({cmd: "list", health: true, all: $("session-all").checked});
+}
 $("audit-filter").oninput = () => drawAudit();
 $("plugin-filter").oninput = () => drawPlugins();
 $("audit-refresh").onclick = () => {

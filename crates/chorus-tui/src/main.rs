@@ -77,6 +77,7 @@ fn main() {
     let mut snapshot = false;
     let mut demo = false;
     let mut session_arg: Option<String> = None;
+    let mut include_history = false;
     let mut wait_ms: u64 = 800;
     let mut pairing_panel = false;
     let mut plugins_panel = false;
@@ -101,6 +102,8 @@ fn main() {
             "--snapshot" => snapshot = true,
             "--demo" => demo = true,
             "--session" => session_arg = args.next(),
+            // --all：连磁盘上的历史会话一起列（daemon 重启后已退出的不在内存里）
+            "--all" => include_history = true,
             "--token" => token = args.next(),
             "--pairing" => pairing_panel = true,
             "--plugins" => plugins_panel = true,
@@ -131,6 +134,7 @@ fn main() {
         snapshot,
         demo,
         session_arg,
+        include_history,
         wait_ms,
         pairing_panel,
         plugins_panel,
@@ -157,6 +161,8 @@ struct RunOptions {
     snapshot: bool,
     demo: bool,
     session_arg: Option<String>,
+    /// 列表是否包含磁盘上的历史会话。
+    include_history: bool,
     wait_ms: u64,
     pairing_panel: bool,
     plugins_panel: bool,
@@ -428,6 +434,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         snapshot,
         demo,
         session_arg,
+        include_history,
         wait_ms,
         pairing_panel,
         plugins_panel,
@@ -477,7 +484,7 @@ fn run(options: RunOptions) -> std::io::Result<()> {
         move || connect(&tcp, &socket, &token)
     };
 
-    let mut sessions = client.list()?;
+    let mut sessions = client.list_with(include_history)?;
     let mut selected = session_arg
         .clone()
         .and_then(|id| sessions.iter().position(|s| s.id == id))

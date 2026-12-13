@@ -5394,6 +5394,21 @@
   修正桌面登录链接选取
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.34
 
+## V-2026-12-14-429 · 扩到 9 类：查出「历史会话」只有 CLI 能看
+
+- `check-hints.sh` 从 5 类扩到 **9 类**，新增：断连提示、审批提示、审批改动摘要、历史会话可见。
+- **立刻查出真实缺口**：第 69 轮我为「重启后看不到已退出会话」加了 `list --all`，
+  但**只加在 CLI 上**——TUI / 桌面 / Web 三端都没有入口。
+  对图形界面用户来说，那个修复等于不存在。
+- 补齐：
+  - **TUI**：`--all` 参数 → `RunOptions.include_history` → `client.list_with`
+  - **桌面**：`H` 键切换 + `Request::SetHistory` → `list_health_with(all)`
+  - **Web**：`#session-all` 复选框，列表里给历史会话打「历史」标签
+- 实测：`list --all` 返回历史会话（`collected 1 rows`，显示 `exit=0`）。
+- 一次自我误判：中途在 `/tmp/hz2` 看到 `all=True` 返回 0 条，以为合并逻辑丢失；
+  加调试后发现是**我 pkill 太快**、meta 还没落盘。功能本身一直是对的。
+- 门禁：`check-hints` 现覆盖 9 类 × 3 端。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

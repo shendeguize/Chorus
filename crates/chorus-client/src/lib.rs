@@ -641,7 +641,12 @@ impl DaemonClient {
 
     /// 列出会话（含健康信息：成果数、待审批）。
     pub fn list_health(&mut self) -> std::io::Result<Vec<Value>> {
-        let reply = self.call(json!({"cmd":"list","health":true}))?;
+        self.list_health_with(false)
+    }
+
+    /// 列出会话（含健康/成果计数）；`all` 时连磁盘上的历史会话一起返回。
+    pub fn list_health_with(&mut self, all: bool) -> std::io::Result<Vec<Value>> {
+        let reply = self.call(json!({"cmd":"list","health":true,"all":all}))?;
         ensure_ok(&reply)?;
         Ok(reply["sessions"].as_array().cloned().unwrap_or_default())
     }
