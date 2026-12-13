@@ -70,4 +70,39 @@ printf '%s' "$unsigned_out" | grep -q "ready" \
   || { echo "未配公钥时插件应可加载：$unsigned_out"; exit 1; }
 echo "plugin-pubkey-ok: 配公钥拒未签名，未配则加载"
 
+# 5) CHORUS_STORAGE_KEEP：设了 N 就必须只保留 N 个（此前 prune 写死 100，变量完全失效）
+rm -rf "$tmp/s"; mkdir -p "$tmp/s"
+CHORUS_STORAGE_KEEP=2 $DAEMON --socket "$tmp/s.sock" --data-dir "$tmp/s/data" >"$tmp/s.log" 2>&1 &
+pids="$pids $!"
+for _ in $(seq 1 100); do grep -q READY "$tmp/s.log" 2>/dev/null && break; sleep 0.1; done
+for n in $(seq 1 8); do
+  $CLI --socket "$tmp/s.sock" create --program sh --arg -c --arg "echo k$n" --agent k$n --workspace /tmp >/dev/null 2>&1
+done
+sleep 3
+$CLI --socket "$tmp/s.sock" prune >/dev/null 2>&1
+remain=$($CLI --socket "$tmp/s.sock" list --all 2>/dev/null | wc -l | tr -d ' ')
+[ "$remain" = "2" ] || { echo "CHORUS_STORAGE_KEEP=2 未生效（剩余 $remain 个）"; exit 1; }
+echo "storage-keep-ok: CHORUS_STORAGE_KEEP 决定 prune 保留数"
+
+# 6) CHORUS_AUDIT_MAX_BYTES：设得极小必须触发轮转
+rm -rf "$tmp/au"; mkdir -p "$tmp/au"
+CHORUS_AUDIT_MAX_BYTES=100 $DAEMON --socket "$tmp/au.sock" --data-dir "$tmp/au/data" >"$tmp/au.log" 2>&1 &
+pids="$pids $!"
+for _ in $(seq 1 100); do grep -q READY "$tmp/au.log" 2>/dev/null && break; sleep 0.1; done
+for n in $(seq 1 5); do
+  python3 - "$tmp/au.sock" "$n" <<'PY'
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sys.argv[1])
+c.sendall((json.dumps({"cmd": "approval-policy", "action": "allow",
+                       "workspace": f"/tmp/rot{sys.argv[2]}"}) + "\n").encode())
+buf = b""
+while b"\n" not in buf:
+    buf += c.recv(1 << 20)
+c.close()
+PY
+done
+sleep 1
+[ -f "$tmp/au/data/audit.log.1" ] || { echo "CHORUS_AUDIT_MAX_BYTES=100 未触发轮转"; exit 1; }
+echo "audit-rotate-ok: CHORUS_AUDIT_MAX_BYTES 触发日志轮转"
+
 echo "e2e-daemon-flags OK: data-dir / static-dir / token / plugin-pubkey 均能观测到行为差异"

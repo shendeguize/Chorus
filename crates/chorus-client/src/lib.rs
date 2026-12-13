@@ -423,8 +423,13 @@ impl DaemonClient {
     }
 
     /// 清理已退出会话日志，保留最近 `keep` 个。
-    pub fn prune_sessions(&mut self, keep: usize) -> std::io::Result<usize> {
-        let reply = self.call(json!({"cmd":"prune","keep":keep}))?;
+    /// 清理已退出会话；`keep` 为 None 时由 daemon 决定（尊重 CHORUS_STORAGE_KEEP）。
+    pub fn prune_sessions_opt(&mut self, keep: Option<usize>) -> std::io::Result<usize> {
+        let mut payload = json!({"cmd":"prune"});
+        if let Some(keep) = keep {
+            payload["keep"] = json!(keep);
+        }
+        let reply = self.call(payload)?;
         ensure_ok(&reply)?;
         Ok(reply["removed"].as_u64().unwrap_or(0) as usize)
     }

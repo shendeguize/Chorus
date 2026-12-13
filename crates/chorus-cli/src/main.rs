@@ -540,11 +540,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "prune" => {
-            let keep = flag(cmd_args, "--keep")
-                .and_then(|value| value.parse::<usize>().ok())
-                .unwrap_or(100);
-            let removed = client.prune_sessions(keep)?;
-            outln!("removed={removed} keep={keep}");
+            // 不显式传 --keep 时不要自己编一个默认值：让 daemon 决定
+            // （它才认识 CHORUS_STORAGE_KEEP）。实测这里写死 100 会让那个环境变量失效。
+            let keep = flag(cmd_args, "--keep").and_then(|value| value.parse::<usize>().ok());
+            let removed = client.prune_sessions_opt(keep)?;
+            match keep {
+                Some(keep) => outln!("removed={removed} keep={keep}"),
+                None => outln!("removed={removed} keep=按 daemon 配置"),
+            }
         }
         "policy" => {
             let action = cmd_args.first().map(String::as_str).unwrap_or("list");

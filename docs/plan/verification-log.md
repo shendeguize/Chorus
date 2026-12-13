@@ -5649,6 +5649,28 @@ rn）
 - 本版：9 个 daemon 启动参数逐个对照验证（全部有效）；新增 `e2e-daemon-flags.sh`
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.44
 
+## V-2026-12-14-449 · 环境变量验证：CHORUS_STORAGE_KEEP 完全失效
+
+- 用对照法验证环境变量（它们和启动参数一样，失效时不报任何错）。
+- **查出真实缺陷：`CHORUS_STORAGE_KEEP` 设了没用**，而且是两处独立原因：
+  1. CLI 的 `prune` 自己写死 `unwrap_or(100)`，根本不给 daemon 决定的机会
+  2. daemon 的 `CHORUS_STORAGE_KEEP` 只在**同时**设了
+     `CHORUS_STORAGE_MAX_BYTES` 或 `CHORUS_DISK_MIN_FREE_MB` 时才被读取
+     （`if max_bytes_opt.is_some() || min_free_mb_opt.is_some()`）
+  → 用户明确写了「保留 2 个」，实际一个都没清理。
+- 修复：
+  - CLI 不传 `--keep` 时不再编默认值，改由 daemon 决定（新增 `prune_sessions_opt`）
+  - daemon 端 `keep_opt` 参与启用判定，单独设置即生效
+- 实测：
+  ```
+  CHORUS_STORAGE_KEEP=2 → prune removed=6，8 → 2 ✓
+  不设该变量            → removed=0（3 个会话都在 20 以内，正确）✓
+  ```
+- 对照验证其余变量：`CHORUS_AUDIT_MAX_BYTES`（设 100 触发轮转 ✓）、
+  `CHORUS_SESSION_RETENTION`（重启后保留 2 ✓）、`CHORUS_EXPORT_DIR`（仅桌面导出用 ✓）。
+- E2E：`e2e-daemon-flags.sh` 增加 `storage-keep-ok` 与 `audit-rotate-ok`。
+- 顺带删掉因此变成死代码的 `prune_sessions`（固定 keep 版本）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

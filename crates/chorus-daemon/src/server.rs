@@ -196,13 +196,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| *value > 0);
-    if max_bytes_opt.is_some() || min_free_mb_opt.is_some() {
+    // 单独设 CHORUS_STORAGE_KEEP 也该启用自动清理：
+    // 用户明确写了「保留 N 个」，却因为没同时设阈值而完全不生效（实测踩到）。
+    let keep_opt = std::env::var("CHORUS_STORAGE_KEEP")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
+    if max_bytes_opt.is_some() || min_free_mb_opt.is_some() || keep_opt.is_some() {
         let max_bytes = max_bytes_opt.unwrap_or(u64::MAX);
         let min_free_mb = min_free_mb_opt;
-        let keep = std::env::var("CHORUS_STORAGE_KEEP")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(20);
+        let keep = keep_opt.unwrap_or(20);
         let interval_ms = std::env::var("CHORUS_STORAGE_INTERVAL_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
@@ -1672,7 +1674,16 @@ pub(crate) fn execute(
             })
         }
         "prune" => {
-            let keep = request.get("keep").and_then(Value::as_u64).unwrap_or(100) as usize;
+            // 默认保留数应尊重 CHORUS_STORAGE_KEEP：实测设了该变量 prune 仍用 100，
+            // 变量完全没生效（用户以为配置了保留策略，其实没有）。
+            let default_keep = std::env::var("CHORUS_STORAGE_KEEP")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(20);
+            let keep = request
+                .get("keep")
+                .and_then(Value::as_u64)
+                .unwrap_or(default_keep) as usize;
             Outcome::Reply(match manager.prune_exited_sessions(keep) {
                 Ok(removed) => json!({"ok": true, "removed": removed, "keep": keep}),
                 Err(err) => error_json(&err),
