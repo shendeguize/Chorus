@@ -5153,6 +5153,12 @@
 - E2E：`real-agent-fix-ok`（起仓库 → 启动 claude-acp → 派活 → 逐条批准 →
   断言文件改动且测试由失败转通过），并入 `e2e-real-agent-prompt.sh`。
 
+## V-2026-12-14-412 · v0.9.26 发布（真实 agent 闭环已验证）
+
+- tag `v0.9.26` → release workflow 全绿，5 个产物
+- 本版：新增 `real-agent-fix-ok` E2E，覆盖 agent 改代码 → 跑测试 → 测试通过
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.26
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
