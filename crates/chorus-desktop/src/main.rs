@@ -8,6 +8,7 @@
 mod app;
 mod ime;
 mod ime_input;
+mod line_edit;
 
 #[cfg(not(target_os = "linux"))]
 fn main() {

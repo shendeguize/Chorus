@@ -1355,7 +1355,8 @@ pub struct Desktop {
     /// 发送时的内容块数量基线（只有超过它才算 agent 回复）。
     blocks_at_send: usize,
     filter_mode: bool,
-    filter_edit: String,
+    /// 输出过滤输入（带光标，可中间编辑）。
+    filter_edit: crate::line_edit::LineEditor,
     filter_query: String,
     hit_index: usize,
     /// UI 根字号（px），Cmd +/- 调整。
@@ -1380,7 +1381,8 @@ pub struct Desktop {
     new_session_worktree: bool,
     /// 命令面板（Cmd+K）。
     palette_open: bool,
-    palette_query: String,
+    /// 命令面板筛选词（带光标，可中间编辑）。
+    palette_query: crate::line_edit::LineEditor,
     palette_selected: usize,
     /// 上滚阅读时来了新内容 → 显示「↓ 新内容」浮标。
     new_content: bool,
@@ -1410,7 +1412,8 @@ pub struct Desktop {
     search_query: String,
     /// 全局搜索输入模式。
     global_search_mode: bool,
-    global_search_edit: String,
+    /// 全局搜索输入（带光标，可中间编辑）。
+    global_search_edit: crate::line_edit::LineEditor,
     /// 轮询循环是否已启动（render 每帧都会执行，避免重复 spawn 出多条循环）。
     poll_spawned: bool,
     status: String,
@@ -1764,7 +1767,7 @@ impl Desktop {
     }
 
     fn palette_items(&self) -> Vec<(usize, &'static str, &'static str)> {
-        let query = self.palette_query.trim().to_lowercase();
+        let query = self.palette_query.text().trim().to_lowercase();
         Self::palette_actions()
             .into_iter()
             .enumerate()
@@ -1801,7 +1804,7 @@ impl Desktop {
             }
             6 => {
                 self.filter_mode = true;
-                self.filter_edit = self.filter_query.clone();
+                self.filter_edit = crate::line_edit::LineEditor::with_text(&self.filter_query);
                 self.status = "搜索对话：输入后 Enter 确认".into();
             }
             7 => {
@@ -2106,7 +2109,7 @@ impl Desktop {
                     self.status = "已取消全局搜索".into();
                 }
                 "enter" => {
-                    let query = self.global_search_edit.trim().to_string();
+                    let query = self.global_search_edit.text().trim().to_string();
                     self.global_search_mode = false;
                     if query.is_empty() {
                         self.status = "搜索关键词为空".into();
@@ -2118,12 +2121,17 @@ impl Desktop {
                     }
                 }
                 "backspace" => {
-                    self.global_search_edit.pop();
+                    self.global_search_edit.backspace();
                 }
+                "left" => self.global_search_edit.left(),
+                "right" => self.global_search_edit.right(),
+                "home" => self.global_search_edit.home(),
+                "end" => self.global_search_edit.end(),
+                "delete" => self.global_search_edit.delete(),
                 _ => {
                     if let Some(text) = ch {
                         if !text.is_empty() && !event.keystroke.modifiers.modified() {
-                            self.global_search_edit.push_str(&text);
+                            self.global_search_edit.insert(&text);
                         }
                     }
                 }
@@ -2162,14 +2170,23 @@ impl Desktop {
                     }
                 }
                 "backspace" => {
-                    self.palette_query.pop();
+                    self.palette_query.backspace();
+                    self.palette_selected = 0;
+                }
+                // 光标移动与中间编辑（此前只能在末尾增删）
+                "left" => self.palette_query.left(),
+                "right" => self.palette_query.right(),
+                "home" => self.palette_query.home(),
+                "end" => self.palette_query.end(),
+                "delete" => {
+                    self.palette_query.delete();
                     self.palette_selected = 0;
                 }
                 "enter" => self.palette_execute(),
                 _ => {
                     if let Some(text) = ch {
                         if !text.is_empty() && !event.keystroke.modifiers.modified() {
-                            self.palette_query.push_str(&text);
+                            self.palette_query.insert(&text);
                             self.palette_selected = 0;
                         }
                     }
@@ -2218,7 +2235,7 @@ impl Desktop {
         if self.filter_mode {
             match key.as_str() {
                 "enter" => {
-                    self.filter_query = self.filter_edit.trim().to_string();
+                    self.filter_query = self.filter_edit.text().trim().to_string();
                     self.filter_mode = false;
                     self.hit_index = 0;
                     self.status = if self.filter_query.is_empty() {
@@ -2229,16 +2246,21 @@ impl Desktop {
                 }
                 "escape" => {
                     self.filter_mode = false;
-                    self.filter_edit = self.filter_query.clone();
+                    self.filter_edit = crate::line_edit::LineEditor::with_text(&self.filter_query);
                     self.status = "已取消搜索".into();
                 }
                 "backspace" => {
-                    self.filter_edit.pop();
+                    self.filter_edit.backspace();
                 }
+                "left" => self.filter_edit.left(),
+                "right" => self.filter_edit.right(),
+                "home" => self.filter_edit.home(),
+                "end" => self.filter_edit.end(),
+                "delete" => self.filter_edit.delete(),
                 _ => {
                     if let Some(text) = ch {
                         if !text.is_empty() && !event.keystroke.modifiers.modified() {
-                            self.filter_edit.push_str(&text);
+                            self.filter_edit.insert(&text);
                         }
                     }
                 }
@@ -2260,7 +2282,7 @@ impl Desktop {
             "N" if !self.filter_query.is_empty() => self.jump_hit(-1),
             "/" => {
                 self.filter_mode = true;
-                self.filter_edit = self.filter_query.clone();
+                self.filter_edit = crate::line_edit::LineEditor::with_text(&self.filter_query);
                 self.status = "搜索会话内容（Enter 确认 / Esc 取消）".into();
             }
             "j" if !event.keystroke.modifiers.platform && shortcut_ok => self.select(1),
@@ -3134,7 +3156,13 @@ impl gpui::Render for Desktop {
                                 !self.filter_query.is_empty() || self.filter_mode,
                                 |this| {
                                     let label = if self.filter_mode {
-                                        format!("搜索: {}▌", self.filter_edit)
+                                        format!(
+                                            "搜索: {}",
+                                            crate::line_edit::render_with_cursor(
+                                                self.filter_edit.text(),
+                                                self.filter_edit.cursor()
+                                            )
+                                        )
                                     } else {
                                         format!(
                                             "过滤: {} · {} 块匹配 · Esc 清除",
@@ -3627,7 +3655,7 @@ impl gpui::Render for Desktop {
                                         .child(if self.global_search_edit.is_empty() {
                                             "（输入关键词，扫描所有会话的最近输出）".to_string()
                                         } else {
-                                            self.global_search_edit.clone()
+                                            self.global_search_edit.text().to_string()
                                         }),
                                 )
                                 .child(
@@ -3895,7 +3923,10 @@ impl gpui::Render for Desktop {
                                         .child(if self.palette_query.is_empty() {
                                             "输入命令…".to_string()
                                         } else {
-                                            format!("{}▌", self.palette_query)
+                                            crate::line_edit::render_with_cursor(
+                                                self.palette_query.text(),
+                                                self.palette_query.cursor(),
+                                            )
                                         }),
                                 )
                                 .children(items.iter().enumerate().map(
@@ -4255,7 +4286,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         awaiting_since: None,
         blocks_at_send: 0,
         filter_mode: false,
-        filter_edit: String::new(),
+        filter_edit: crate::line_edit::LineEditor::new(),
         filter_query: initial_filter.clone(),
         hit_index: 0,
         zoom_rem: saved_rem,
@@ -4272,7 +4303,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         new_session_focus: 0,
         new_session_worktree: false,
         palette_open: false,
-        palette_query: String::new(),
+        palette_query: crate::line_edit::LineEditor::new(),
         palette_selected: 0,
         new_content: false,
         sidebar_collapsed: false,
@@ -4289,7 +4320,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         search_scanned: 0,
         search_query: String::new(),
         global_search_mode: false,
-        global_search_edit: String::new(),
+        global_search_edit: crate::line_edit::LineEditor::new(),
         poll_spawned: false,
         status: initial_status,
     };
@@ -4556,7 +4587,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 sd_view
                     .update(cx, |state, cx| {
                         state.global_search_mode = true;
-                        state.global_search_edit = query.clone();
+                        state.global_search_edit = crate::line_edit::LineEditor::with_text(&query);
                         let _ = state.requests.send(Request::Search {
                             query: query.clone(),
                         });

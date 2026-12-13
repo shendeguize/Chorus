@@ -4758,6 +4758,27 @@
   `character_index_for_point` 支持鼠标点选
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.10
 
+## V-2026-12-13-383 · 同类审计：另外三个输入框同样缺光标与中间编辑
+
+- 上轮修完主输入框，本轮按「同类审计」继续查，发现**三个筛选框有完全相同的问题**：
+  ```
+  palette_query（命令面板）   pop() 尾部退格
+  global_search_edit（全局搜索）pop() 尾部退格
+  filter_edit（输出过滤）      pop() 尾部退格
+  ```
+  三者都只能在**末尾**增删，左右方向键未绑定，`Home`/`End` 未绑定。
+- **这次没有逐个再补**，而是抽出可复用结构 `crates/chorus-desktop/src/line_edit.rs`：
+  `LineEditor { text, cursor }` + `insert/backspace/delete/left/right/home/end`，
+  三个筛选框的字段类型直接换成它。
+- 三处补齐键位：`left`/`right`/`home`/`end`/`delete`（此前只有 `backspace`）。
+- **渲染也修了**：原先 `format!("{}▌", text)` 把光标**永远画在末尾**，
+  与真实插入点不符。新增 `render_with_cursor(text, cursor)` 按真实位置插入标记。
+- 单测 6 个（`LineEditor` 5 个 + `render_puts_marker_at_cursor`）：
+  中间编辑、边界安全、CJK 按字符、光标标记位置（含越界夹紧）。
+- 桌面实测启动正常（`window opened in 483ms`）。测试 202 → 208。
+- **方法论收获**：同类缺陷出现第二次时就该抽公共结构，而不是第三次再补。
+  上轮修主输入框时如果直接抽 `LineEditor`，本轮就不会有这三个重复问题。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
