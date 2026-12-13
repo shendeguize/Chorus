@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-13
+
+### Added
+- **`docs/getting-started.md`（五分钟上手）**：40 轮后 README 是 265 行功能罗列，
+  **没有「第一次怎么用」的路径**。新文档覆盖
+  daemon 启动 → 建会话 → 看输出 → 让 agent 干活 → 取成果 → 多 agent worktree →
+  图形界面 → **卡住了怎么办（故障对照表）**，每条命令都实跑验证过。
+  README 顶部加了入口。
+
+### Fixed
+- **首次使用障碍**：不指定 socket 时 CLI 只报 `Connection refused (os error 61)`，
+  新用户完全不知道该先启动 daemon。更糟的是残留 socket 文件（daemon 被杀但文件还在）
+  会报 `Connection refused` 而非「文件不存在」，更难判断。现在区分两种情况：
+  ```
+  连接 daemon 失败（/tmp/chorus.sock）：Connection refused (os error 61)
+  socket 文件存在但没有 daemon 在监听（可能是残留文件）。
+  先删除它再启动：rm -f /tmp/chorus.sock
+  启动方式：chorus-daemon --socket /tmp/chorus.sock --data-dir ~/.chorus/data
+  ```
+
+### Changed
+- `check-claims.sh` 新增第 5 项：上手文档里的 CLI 子命令必须真实存在，
+  防止写出跑不通的教程。
+
+### Note
+- 该检查**反向验证连挂两次**（累计第 4 次）：第一版用白名单只查已知命令，
+  注入 `magic-command` 时没拦住；第二版正则把参数当命令产生误报；
+  第三版限定「bash 代码块内、行首为 chorus-cli」才通过。
+  **教训：检查必须「提取全部再逐个核对」，白名单只能证明已知项存在。**
+- CI 首次失败与代码无关：`target/debug/build` 累积了 **1249 个 hash 目录**（77 GB），
+  磁盘只剩 116 MB。清理陈旧产物后恢复到 40 GB。
+
 ## [0.9.3] - 2026-12-13
 
 ### Changed
