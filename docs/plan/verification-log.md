@@ -5125,6 +5125,12 @@
   - 单测 2 个：文档链接不误报（3 例）、真实登录链接能识别（4 例）
   - 测试数 212 → 214
 
+## V-2026-12-14-410 · v0.9.25 发布（登录链接误报修复）
+
+- tag `v0.9.25` → release workflow 6 job 全绿
+- 本版：`looks_like_login_url` 按链接特征判定，普通文档链接不再触发「需要登录」
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.25
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
