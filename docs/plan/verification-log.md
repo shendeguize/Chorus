@@ -4886,6 +4886,13 @@
   已把「改静态资源后必须重新构建」写进本轮记录。
 - 三端 worktree 合并入口至此齐全：TUI `W` / 桌面 `W` / Web 按钮。
 
+## V-2026-12-13-392 · v0.9.15 发布（Web worktree 合并入口）
+
+- tag `v0.9.15` → release workflow 6 job 全绿
+- 本版：Web 两段式 worktree 合并（预览 → 确认），主仓库路径自动推导
+- 三端 worktree 合并入口齐全：TUI `W` / 桌面 `W` / Web 按钮
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.15
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
