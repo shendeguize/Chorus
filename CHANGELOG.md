@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-13
+
+### Fixed
+- **CLI 看输出是乱码堆叠**（用发布包从零走上手文档时发现）。
+  `snapshot` 与 `tail` 输出的是**原始 PTY 字节流**，其中大量光标移动序列
+  在真实终端里表现为：
+  ```
+  [2GAccessing[12Gworkspace:
+  [2G/private/tmp/ux
+  [2GQuick[8Gsafety[15Gcheck...
+  ```
+  CLI 是最基础的使用方式，新用户大概率先敲这条命令 —— **第一印象就是坏的**。
+  - `tail` 新增 `--screen`：用终端仿真器渲染**当前屏幕**再输出
+  - 保留原流式语义（不加 `--screen` 仍是原始流转发，适合管道/自动化）
+
+### Changed
+- `docs/getting-started.md` 的「看输出」改用 `tail --screen`，
+  并明确写出「`snapshot` 与不带 `--screen` 的 `tail` 是原始字节流，直接看会是乱码」。
+
+### Verified
+- E2E：`cli-tail-screen-ok`（输出不含控制序列且含可见字符）
+- 附带确认：TUI 一直是正确渲染的（`--snapshot` 走仿真器），问题只在 CLI 路径。
+
 ## [0.9.20] - 2026-12-13
 
 ### Added
