@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.42] - 2026-12-14
+
+### Added
+- **交互元素可达性门禁**（`scripts/check-interactive.sh`，第 7 道）。
+  上一版的教训是「存在 ≠ 可达」，这轮把它做成检查：
+  1. **Web**：每个 `<button id="x">` 必须有 `onclick` 处理器（认 `$()` 与 `getElementById()` 两种写法）
+  2. **桌面**：同名单字母键不能绑定两次（后写分支不可达）
+  3. **TUI**：同一 guard 条件下的同键不能重复（不同 guard 属状态机，允许）
+
+### Verified
+```
+ok   Web 按钮全部有处理器（29 个）
+ok   桌面单字母键无冲突（15 个）
+ok   TUI 按键无同 guard 冲突（40 个绑定）
+```
+- 反向验证：去掉 `prune-btn` 绑定 → `FAIL`；插入重复 `H` → `FAIL {'H': 2}`。
+
+### Note（一次自查纠错）
+初版正则只认 `$("x").onclick`，漏掉 `getElementById("x").onclick`，
+**误报 5 个按钮「未绑定」**。核对后确认它们都绑了 —— 是我的检查写窄了，不是产品缺陷。
+
+另外发现：TUI 检索到 10 个「同字母多次」但**都有 guard 区分**
+（如 `d` 分别是 `policy_panel.is_some()` 与 `pending_approval.is_some()`），
+说明 TUI 的状态机设计比桌面严谨 —— 桌面此前是没有 guard 的裸绑定。
+
 ## [0.9.41] - 2026-12-14
 
 ### Fixed
