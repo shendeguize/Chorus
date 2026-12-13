@@ -43,6 +43,10 @@ struct SessionMeta {
     cwd: Option<String>,
     rows: u16,
     cols: u16,
+    /// 退出码。会话退出时写入，供 `prune` 在**日志已压缩**的情况下仍能判定
+    /// 「已正常退出」——否则高强度输出的会话永远回收不掉（实测踩到）。
+    #[serde(default)]
+    exit_code: Option<i32>,
     /// 该会话的独立 git worktree 路径（可选；resume 时复用同一目录）。
     #[serde(default)]
     worktree: Option<String>,
@@ -556,14 +560,34 @@ impl SessionManager {
             if running || interrupted.contains_key(&id) {
                 continue;
             }
-            let records = match self.log.replay(&id, 0) {
-                Ok(records) => records,
-                Err(_) => continue,
+            // 退出判定不能只看日志：日志压缩（4MiB 触发，只保留尾部 1MiB）
+            // 会把 `SessionExited` 一起丢掉，导致高强度输出的会话**永远无法回收**、
+            // 磁盘只增不减（实测 6 个会话全部 exit=0，prune 却 removed=0）。
+            // 因此内存里的退出状态与 meta 里的 exit_code 都算依据。
+            let exited_in_memory = self
+                .get(&id)
+                .ok()
+                .and_then(|session| session.exit.lock().ok().map(|exit| exit.is_some()))
+                .unwrap_or(false);
+            let exited_in_meta =
+                std::fs::read_to_string(self.log.dir().join(format!("{id}.meta.json")))
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .map(|value| {
+                        value
+                            .get("exit_code")
+                            .map(|v| !v.is_null())
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+            let exited_in_log = match self.log.replay(&id, 0) {
+                Ok(records) => records
+                    .iter()
+                    .any(|record| matches!(record.event, Event::SessionExited { .. })),
+                // 日志读不出来时不要因此把会话当成「没退出」而永久滞留
+                Err(_) => true,
             };
-            let exited_normally = records
-                .iter()
-                .any(|record| matches!(record.event, Event::SessionExited { .. }));
-            if !exited_normally {
+            if !(exited_in_memory || exited_in_meta || exited_in_log) {
                 continue;
             }
             let mtime_ms = std::fs::metadata(self.log.dir().join(format!("{id}.log")))
@@ -676,6 +700,7 @@ impl SessionManager {
 
         let id = new_session_id(self.counter.fetch_add(1, Ordering::SeqCst));
         let meta = SessionMeta {
+            exit_code: None,
             program: spec.program.clone(),
             args: spec.args.clone(),
             agent: agent.to_string(),
@@ -936,6 +961,18 @@ impl SessionManager {
                     );
                     if let Ok(mut slot) = monitor_session.exit.lock() {
                         *slot = Some(code);
+                    }
+                    // 把退出码写进 meta：日志压缩会丢掉 SessionExited，
+                    // 没有这个字段 `prune` 就永远认定会话「没退出」（实测踩到）。
+                    let meta_path =
+                        monitor_log_dir.join(format!("{}.meta.json", monitor_session.id));
+                    if let Ok(raw) = std::fs::read_to_string(&meta_path)
+                        && let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw)
+                    {
+                        value["exit_code"] = serde_json::json!(code);
+                        if let Ok(text) = serde_json::to_string_pretty(&value) {
+                            let _ = std::fs::write(&meta_path, text);
+                        }
                     }
                     monitor_session.exit_cv.notify_all();
                     Self::cleanup_resume_mappings(&monitor_log_dir, &monitor_session.id);

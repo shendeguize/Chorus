@@ -241,4 +241,24 @@ if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && comm
   grep -o "CDP-PASS.*" "$tmp/cdp.out" | tail -1
 fi
 
+# 日志压缩后仍可回收：高强度输出的会话不能永远占着磁盘
+pr_dir="$tmp/prune"; mkdir -p "$pr_dir"
+./target/debug/chorus-daemon --socket "$pr_dir/d.sock" --data-dir "$pr_dir/data" >"$pr_dir/d.log" 2>&1 &
+pr_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$pr_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+for n in 1 2 3; do
+  ./target/debug/chorus-cli --socket "$pr_dir/d.sock" create --program sh --arg -c \
+    --arg "i=0; while [ \$i -lt 60000 ]; do echo payload \$i s$n padding padding; i=\$((i+1)); done" \
+    --agent pr$n --workspace /tmp >/dev/null
+done
+sleep 16
+pr_out=$($CLI --socket "$pr_dir/d.sock" prune --keep 1 2>&1)
+kill "$pr_pid" 2>/dev/null || true
+removed=$(printf '%s' "$pr_out" | sed -n 's/.*removed=\([0-9]*\).*/\1/p' || true)
+if [ -z "$removed" ] || [ "$removed" -lt 1 ]; then
+  echo "日志压缩后 prune 未能回收会话：$pr_out"
+  exit 1
+fi
+echo "prune-after-compaction-ok: 压缩后仍能回收（removed=${removed}）"
+
 echo "e2e-doctor OK: 正常无 fail、目录不可写 fail、非法配置 warn、配置漂移检查、磁盘空间检查、socket 权限 warn、日志损坏告警、诊断包在 CLI/Web/WASM 完整、端点/自检在 TUI/Web 可见、协议兼容、IPC 延迟 ${rtt}ms"

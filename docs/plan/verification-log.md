@@ -5247,6 +5247,29 @@
 - 本版：冲突报错给出主仓库状态 + worktree 路径 + 三条出路；新增 `--take-theirs`
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.29
 
+## V-2026-12-14-419 · 压测发现磁盘泄漏：压缩后的会话永远回收不掉
+
+- 长时间稳定性压测：3 个会话各输出 20 万行（共 60 万行），再补 3 个凑到 6 个。
+- **好的部分**：
+  - daemon 内存 72 MB → 84 MB（数据量翻倍），**没有线性增长**
+  - 单会话日志从 ~16 MB 压缩到 **1.0 MB**（`KEEP_BYTES`）
+  - `results` 正确返回 `log_truncated: true`、`tail_bytes: 65536`
+  - 空闲 CPU 0.0%
+- **发现真实的磁盘泄漏**：`prune --keep 1` 返回 `removed=0`，
+  6 个已退出会话一个都删不掉，磁盘只增不减。
+- 三层根因：
+  1. `prune` 用 `log.replay()` 找 `SessionExited` 判定退出
+  2. 而日志压缩（4 MiB 触发、只留尾部 1 MiB）**把 `SessionExited` 也丢了**
+  3. `meta.json` 里**根本没有存 `exit_code`** —— 无从旁证
+  → 高强度输出的会话永远「看起来在运行」，永久滞留。
+- 修复：
+  - `SessionMeta` 增加 `exit_code`，会话退出时写入
+  - `prune` 的退出判定改为「内存状态 / meta.exit_code / 日志事件」三者任一
+- 实测修复后：`meta exit_code=0`、`prune --keep 1 → removed=2`、日志目录 6 → 1。
+- E2E：`prune-after-compaction-ok`。
+- **同一个 shell 坑第 4 次**：`echo "...（removed=$removed）"` 里中文括号紧邻变量名，
+  被解析成变量 `removed：` → `unbound variable`。必须写 `${removed}`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
