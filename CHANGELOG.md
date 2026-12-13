@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-13
+
+### Added
+- **合并后校验**：上一版补上了 worktree 合并，但留了一个缺口 ——
+  **两个 agent 改同一文件的不同部分时，git 说「无冲突」，逻辑上却可能矛盾**。
+  这类问题 git 永远发现不了。
+  - `worktree-merge ... --verify "cargo test"`：合并成功后执行校验命令
+  - **失败则 `git reset --hard HEAD` 把主仓库恢复到合并前**；
+    worktree 里的改动**保留**（那是 agent 的产出，不该被连带清掉）
+  - TUI 设置 `CHORUS_VERIFY_CMD` 后，`W` 确认合并会自动带上校验
+  ```
+  worktree-merge-verify-rollback-ok: 改动破坏校验 → 已回滚，主仓库仍是 value = 1
+  worktree-merge-verify-ok:          新增文件不破坏校验 → 校验通过，extra.py 保留
+  ```
+
+### Note
+- 设计取舍：**只跑用户指定的命令，不自动猜项目怎么测**。
+  猜错的代价是误回滚，比不校验更糟 —— 所以默认不校验，由调用方显式给出。
+
 ## [0.9.1] - 2026-12-13
 
 ### Added
