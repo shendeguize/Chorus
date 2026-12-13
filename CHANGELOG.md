@@ -5,6 +5,35 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+### Fixed
+- **agent 卡住时界面显示「已就绪」，用户看不出问题**（真实双 agent 并行场景暴露）：
+  两个 claude agent 并行改同一仓库的不同文件，跑到一半双双停住
+  （一个 `Gitifying…`、一个 `Effecting…`），进程仍是 `running`、事件序号不再增长，
+  而 **TUI 状态栏显示「已就绪」** —— 实测卡了 **14 分 49 秒**才被察觉。
+  - 根因：静默时长用的是「本地收到输出的时刻」，而订阅回放历史时每条旧事件都会
+    刷新它 → 永远显示「刚刚有输出」
+  - 修复：改用事件自带的 `ts_ms`（真实发生时间）推算 `silent_secs()`
+  - 提示分级：≥20s「已静默 Ns」；**≥180s「已静默 Nm Ns · agent 可能已卡住，可 Ctrl+C 中断」**
+  - 修复后该卡死会话显示：`已就绪（已静默 14m49s · agent 可能已卡住，可 Ctrl+C 中断）`
+
+### Verified（核心价值主张的端到端验证）
+- 两个真实 claude agent 各自**独立 worktree** 并行改同一仓库的不同文件：
+  ```
+  claude-code -> .chorus/worktrees/claude-code-1797122987493
+  claude-code -> .chorus/worktrees/claude-code-1797122987553
+  ```
+  主仓库未被污染（`git status` 只有 `.chorus/` 目录本身）。**隔离机制成立。**
+
+### Added
+- 单测 2 个：`silence_uses_event_timestamp_not_local_receive_time` /
+  `fresh_output_clears_silence`（测试数 175 → 177）。
+
+### Note
+- 教训：「最近一次活动时间」这类状态必须用**事件自己的时间戳**，
+  不能用本地处理时间 —— 一旦有回放/补发，后者会系统性失真。
+
 ## [0.8.7] - 2026-12-13
 
 ### Added
