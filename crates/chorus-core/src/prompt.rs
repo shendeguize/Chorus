@@ -16,6 +16,19 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
+/// 从屏幕文本判断「怎么中断这个 agent」。
+///
+/// 各家不同：claude 提示 `esc to interrupt`，多数 CLI 是 Ctrl+C。
+/// 硬编码 Ctrl+C 会让用户按了没反应（实测 claude 就是 esc）。
+pub fn interrupt_key_hint(text: &str) -> &'static str {
+    let plain = normalize(text);
+    if plain.contains("esctointerrupt") || plain.contains("esctostop") {
+        "Esc"
+    } else {
+        "Ctrl+C"
+    }
+}
+
 /// 判断一个 URL 是否像「登录链接」。
 ///
 /// 不能见到 URL 就当成登录链接：agent 的输出里经常夹带文档链接
@@ -80,16 +93,24 @@ pub fn detect_hint(text: &str) -> Option<String> {
         (Some(t), Some(l)) => Some(if l > t {
             login_hint(text)
         } else {
-            trust_hint()
+            trust_hint(text)
         }),
-        (Some(_), None) => Some(trust_hint()),
+        (Some(_), None) => Some(trust_hint(text)),
         (None, Some(_)) => Some(login_hint(text)),
         (None, None) => None,
     }
 }
 
-fn trust_hint() -> String {
-    "agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into()
+fn trust_hint(text: &str) -> String {
+    // 信任提示的作答方式各 agent 不同：有的要输入 1/2 或 y，
+    // 有的只能方向键选择后回车。不要硬编码其中一种 ——
+    // 硬编码会让用户按提示操作却失败（实测 claude 就是方向键式）。
+    let plain = normalize(text);
+    if plain.contains("entertoconfirm") || plain.contains("esctocancel") {
+        "agent 在询问是否信任目录：用 ↑/↓ 选中「Yes」后回车（Esc 会取消退出）".into()
+    } else {
+        "agent 在询问是否信任目录：按 i 输入回答后回车（如 1/2 或 y）".into()
+    }
 }
 
 fn login_hint(text: &str) -> String {
@@ -102,6 +123,29 @@ fn login_hint(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupt_key_follows_the_screen() {
+        // claude 的屏幕写着 "esc to interrupt"：只提示 Ctrl+C 会让用户按了没反应
+        assert_eq!(
+            interrupt_key_hint("  ⏵⏵ auto mode on · esc to interrupt"),
+            "Esc"
+        );
+        assert_eq!(interrupt_key_hint("press Esc to stop"), "Esc");
+        // 没有这类提示时退回 Ctrl+C（终端通用语义）
+        assert_eq!(interrupt_key_hint("just a normal prompt"), "Ctrl+C");
+    }
+
+    #[test]
+    fn trust_hint_matches_arrow_key_ui() {
+        // 方向键式信任页（claude）：提示不能写成「按 i 输入 1/2 或 y」
+        let arrow =
+            detect_hint("Quick safety check: Enter to confirm · Esc to cancel").unwrap_or_default();
+        assert!(arrow.contains("↑/↓"), "应提示方向键选择：{arrow}");
+        // 输入式信任页仍然保留原提示
+        let typed = detect_hint("Do you trust this folder? [1] yes [2] no").unwrap_or_default();
+        assert!(typed.contains("按 i"), "应提示输入回答：{typed}");
+    }
 
     #[test]
     fn docs_url_is_not_a_login_hint() {

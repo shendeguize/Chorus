@@ -5305,6 +5305,30 @@
 - 本版：已退出会话不再被误标 interrupted；`list --all` 可见磁盘历史会话
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.31
 
+## V-2026-12-14-423 · 完整走一遍真实任务：三处提示与实际不符
+
+- 本轮不预设缺陷，完整走「第一次用 Chorus 做一件真事」：
+  给 slugify 加标点/空格处理并跑测试（初始 3 个用例失败 2 个）。
+- **摩擦点 1：状态栏提示与屏幕矛盾**
+  屏幕写 `Enter to confirm · Esc to cancel`，
+  状态栏却写「按 i 输入回答后回车（如 1/2 或 y）」—— 按提示操作会失败。
+  根因：`trust_hint()` 硬编码了输入式的作答方式，而 claude 是方向键式。
+  修复：按屏幕文本区分（含 `enter to confirm` / `esc to cancel` → 提示 ↑/↓ 选择）。
+- **摩擦点 2：会话结束后输入报「I/O error」**
+  Esc 把信任页取消导致会话退出后，再 `send` 返回
+  `io failed: Input/output error (os error 5)`，用户不知道发生了什么。
+  修复：识别 EBADF/EIO 时先查会话状态，回
+  「该会话已退出（exit=1），无法再输入。用 `resume …` 继续，或用 `create` 新建」。
+- **摩擦点 3：卡住时提示的按键是错的**
+  状态栏建议「可 Ctrl+C 中断」，而 claude 屏幕写的是 `esc to interrupt`。
+  实测 Ctrl+C 无效、Esc 也无效（它卡在不可中断状态）。
+  修复：新增 `prompt::interrupt_key_hint()`，按屏幕判断是 Esc 还是 Ctrl+C；
+  TUI 记录 `last_screen_hint` 供判断。
+- 实测：状态栏从「可 Ctrl+C 中断」变为「可 Esc 中断」，与屏幕一致。
+- 单测 +2（中断按键跟随屏幕、信任提示与 UI 形态匹配），测试数 214 → 216。
+- 附：本轮 claude 又一次卡死（CPU 0%、0 个 TCP 连接、10 分钟无输出），
+  Chorus 的静默判读是准确的 —— 问题在 claude 侧，不在 Chorus。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -1449,7 +1449,31 @@ pub(crate) fn execute(
             }
             Outcome::Reply(match manager.write(session, data.as_bytes()) {
                 Ok(()) => json!({"ok": true}),
-                Err(err) => error_json(&err),
+                Err(err) => {
+                    // 会话已退出时底层是 EBADF/EIO，只报「I/O error」用户无从判断。
+                    // 明确说是会话结束，并告诉他怎么继续。
+                    let text = err.to_string();
+                    if text.contains("os error 5") || text.contains("os error 9") {
+                        let state = manager
+                            .list()
+                            .ok()
+                            .and_then(|rows| rows.into_iter().find(|row| row.id == session))
+                            .map(|row| match row.exit_code {
+                                Some(code) => format!("已退出（exit={code}）"),
+                                None if row.interrupted => "已中断".to_string(),
+                                None => "仍在运行".to_string(),
+                            })
+                            .unwrap_or_else(|| "已不存在".to_string());
+                        json!({
+                            "ok": false,
+                            "error": format!(
+                                "该会话{state}，无法再输入。用 `resume {session}` 从当前上下文继续，或用 `create` 新建会话。"
+                            ),
+                        })
+                    } else {
+                        error_json(&err)
+                    }
+                }
             })
         }
         "approval-policy" => {

@@ -236,6 +236,8 @@ pub struct App {
     pub needs_attention: bool,
     /// 当前 needs_attention 是否来自「CLI 前置提示」（信任/登录），而非审批事件。
     pub prompt_hint_active: bool,
+    /// 最近一次屏幕文本（用于判断「怎么中断」等 agent 相关提示）。
+    pub last_screen_hint: String,
     /// 待审批工具改动的完整说明（多行，含 diff 预览）。
     pub approval_detail: Option<String>,
     /// 是否正在展示改动面板。
@@ -314,6 +316,7 @@ impl App {
             filter_mode: false,
             needs_attention: false,
             prompt_hint_active: false,
+            last_screen_hint: String::new(),
             approval_detail: None,
             show_approval_detail: false,
             last_output_at: None,
@@ -352,6 +355,8 @@ impl App {
                 // 只看「当前可见屏幕」：信任页只出现一次，用尾部历史判断会导致
                 // 提示消失后状态栏永久卡在「按 i 回答」上（实测踩到）。
                 let screen = self.output_text();
+                // 记住当前屏幕：用于判断「怎么中断」（各家按键不同）
+                self.last_screen_hint = screen.clone();
                 match detect_prompt_hint(&screen) {
                     Some(hint) => {
                         self.status = hint;
@@ -468,9 +473,10 @@ impl App {
         let secs = self.silent_secs()?;
         if secs >= 180 {
             Some(format!(
-                "（已静默 {}m{}s · agent 可能已卡住，可 Ctrl+C 中断）",
+                "（已静默 {}m{}s · agent 可能已卡住，可 {} 中断）",
                 secs / 60,
-                secs % 60
+                secs % 60,
+                chorus_core::prompt::interrupt_key_hint(&self.last_screen_hint)
             ))
         } else if secs >= 20 {
             Some(format!("（已静默 {secs}s）"))
