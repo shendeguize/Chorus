@@ -136,6 +136,20 @@ fn main() {
         }
     }
 
+    // 面板参数（--policy/--audit/--plugins/…）只在 snapshot 模式下渲染。
+    // 实测单独传 `--policy` 什么也看不到（只显示普通界面），用户会以为功能坏了。
+    if pairing_panel
+        || plugins_panel
+        || sync_panel
+        || policy_panel
+        || audit_panel
+        || agents_panel
+        || results_panel
+        || prune_panel
+    {
+        snapshot = true;
+    }
+
     if let Err(err) = run(RunOptions {
         socket,
         tcp,

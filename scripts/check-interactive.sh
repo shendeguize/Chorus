@@ -61,5 +61,50 @@ if dupes:
 print(f"ok   TUI 按键无同 guard 冲突（{len(pairs)} 个绑定）")
 PY
 
+# 4) TUI：每个面板参数都必须真的能让面板出现
+#    （实测 `--policy` 单独传时什么都不显示，因为面板渲染被 `if snapshot` 包着，
+#     而面板参数并不隐含 snapshot —— 参数名存实亡。）
+python3 - <<'PY' || fail=1
+import re, sys, pathlib
+src = pathlib.Path('crates/chorus-tui/src/main.rs').read_text()
+# 面板参数 → 对应变量
+panels = {
+    '--policy': 'policy_panel',
+    '--audit': 'audit_panel',
+    '--plugins': 'plugins_panel',
+    '--pairing': 'pairing_panel',
+    '--sync': 'sync_panel',
+    '--agents': 'agents_panel',
+    '--results': 'results_panel',
+    '--prune': 'prune_panel',
+}
+missing = []
+for flag, var in panels.items():
+    if f'"{flag}" =>' not in src:
+        missing.append(f'{flag} 未解析')
+        continue
+    if var not in src:
+        missing.append(f'{flag} 的变量 {var} 未使用')
+        continue
+    # 必须出现在「隐含 snapshot」的判定块里，否则该参数单独使用时面板不渲染
+    anchor = src.find('// 面板参数（')
+    if anchor < 0:
+        missing.append(f'{flag} 缺少「面板参数隐含 snapshot」的判定块')
+        continue
+    end = src.find('snapshot = true;', anchor)
+    if end < 0:
+        missing.append(f'{flag} 判定块里没有 snapshot = true')
+        continue
+    block = src[anchor:end]
+    if not re.search(rf'\b{var}\b', block):
+        missing.append(f'{flag} 未让 snapshot 生效（单独使用时不显示面板）')
+if missing:
+    print("FAIL TUI 面板参数不可达:")
+    for m in missing:
+        print(f"  - {m}")
+    sys.exit(1)
+print(f"ok   TUI 面板参数都能让面板出现（{len(panels)} 个）")
+PY
+
 [ "$fail" = "0" ] && echo "ok   交互元素可达性"
 exit "$fail"

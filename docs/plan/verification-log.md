@@ -5594,6 +5594,29 @@ rn）
 - 本版：第 7 道门禁 `check-interactive.sh`（Web 按钮处理器 / 桌面与 TUI 按键冲突）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.42
 
+## V-2026-12-14-445 · TUI 面板参数名存实亡：单独传什么都不显示
+
+- 逐个实测 TUI 的 8 个面板参数（`--policy` / `--audit` / `--plugins` /
+  `--pairing` / `--sync` / `--agents` / `--results` / `--prune`），发现：
+  - **非 tty 下**全部报 `Device not configured (os error 6)`
+  - **tty 下**全部只显示普通 TUI 界面，**一个面板都没打开**
+- 根因：所有面板渲染都被包在 `if snapshot { … }` 里，而面板参数**并不隐含 snapshot**。
+  用户单独传 `--policy` 什么也看不到，只会以为功能坏了。
+  实测确认：加 `--snapshot` 后面板正确显示。
+- 修复：面板参数解析完后自动启用 snapshot（8 个参数任一为真即 `snapshot = true`）。
+- 实测修复后（不带 `--snapshot`）四个面板都正确渲染：
+  ```
+  --policy  → ┌审 批 策 略 ─…┐
+  --audit   → ┌安 全 审 计 ─…┐
+  --plugins → ┌插 件 ─…┐（没有可用插件）
+  --agents  → 选择 agent（↑/↓ 移动 · Enter 创建 · Esc 关闭）
+  ```
+- 门禁：`check-interactive.sh` 增加第 4 项——每个面板参数必须在
+  「面板参数隐含 snapshot」的判定块里出现。
+- **反向验证时发现我的检查有漏洞**：初版只查变量是否出现在整个文件里，
+  删掉 `policy_panel` 后仍报通过。改为「定位判定块 → 块内必须含该变量」后才抓到
+  （`FAIL TUI 面板参数不可达`）。**第一次写对检查不代表检查是对的。**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
