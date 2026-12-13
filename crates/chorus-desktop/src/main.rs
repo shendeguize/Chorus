@@ -6,6 +6,7 @@
 
 #[cfg(not(target_os = "linux"))]
 mod app;
+mod ime;
 
 #[cfg(not(target_os = "linux"))]
 fn main() {

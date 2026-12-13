@@ -29,14 +29,6 @@ const DEFAULT_TAIL_BYTES: usize = 8 * 1024;
 /// 对话区最多渲染的块数（更早的内容折叠，避免长会话全量布局造成卡顿）。
 const MAX_RENDERED_BLOCKS: usize = 200;
 
-/// 在光标处插入文本，返回新 (文本, 光标)。
-fn edit_insert(text: &str, cursor: usize, insert: &str) -> (String, usize) {
-    let byte = char_to_byte(text, cursor);
-    let mut out = text.to_string();
-    out.insert_str(byte, insert);
-    (out, cursor + insert.chars().count())
-}
-
 /// 删除光标前一个字符。
 fn edit_backspace(text: &str, cursor: usize) -> (String, usize) {
     if cursor == 0 {
@@ -1310,6 +1302,11 @@ struct Desktop {
     approval: Option<String>,
     daemon: Option<String>,
     input: String,
+    /// IME 组字区（字符区间）。非空表示输入法正在组合，尚未上屏。
+    ///
+    /// 组字期间必须**不响应** `enter`/`escape`/单字母快捷键 ——
+    /// 否则用户按 Enter 选字会直接把半截拼音发出去。
+    input_marked: Option<std::ops::Range<usize>>,
     /// 输入光标（按字符计的插入位置，0..=input.chars().count()）。
     ///
     /// 此前输入框只能尾部追加/退格，无法在中间编辑，长文本基本不可用。
@@ -1644,9 +1641,39 @@ impl Desktop {
 
     /// 在光标处插入文本。
     fn insert_text(&mut self, text: &str) {
-        let (next, cursor) = edit_insert(&self.input, self.input_cursor, text);
-        self.input = next;
-        self.input_cursor = cursor;
+        // 若存在组字区且光标正处在其末尾，说明输入法还在组合：替换/扩展组字区。
+        let composing = self
+            .input_marked
+            .as_ref()
+            .is_some_and(|range| range.end == self.input_cursor);
+        let range = if composing {
+            self.input_marked
+                .clone()
+                .unwrap_or(self.input_cursor..self.input_cursor)
+        } else {
+            self.input_cursor..self.input_cursor
+        };
+        let result = crate::ime::replace_range(&self.input, range, text, composing);
+        self.input = result.text;
+        self.input_cursor = result.cursor;
+        self.input_marked = result.marked;
+    }
+
+    /// IME 上屏：用最终文本替换组字区，并清除标记。
+    fn commit_composition(&mut self, text: &str) {
+        let range = self
+            .input_marked
+            .clone()
+            .unwrap_or(self.input_cursor..self.input_cursor);
+        let result = crate::ime::commit_replacement(&self.input, range, text);
+        self.input = result.text;
+        self.input_cursor = result.cursor;
+        self.input_marked = None;
+    }
+
+    /// 是否有未上屏的组字内容。
+    fn is_composing(&self) -> bool {
+        self.input_marked.is_some()
     }
 
     /// 删除光标前一个字符（Backspace）。
@@ -1941,6 +1968,8 @@ impl Desktop {
             self.status = "没有可发送的会话".into();
             return;
         };
+        // 发送前先把组字区一并送出（用户按 Enter 时通常就是「结束输入并发送」）
+        self.input_marked = None;
         let mut text = std::mem::take(&mut self.input);
         self.input_cursor = 0;
         if !text.ends_with('\n') {
@@ -2173,11 +2202,14 @@ impl Desktop {
             return;
         }
         // 单字母快捷键与文本输入冲突：输入框有内容时不抢字符（Ctrl 组合除外）。
-        let shortcut_ok = should_handle_as_shortcut(
-            &key,
-            self.input.is_empty(),
-            event.keystroke.modifiers.modified(),
-        );
+        // IME 组字期间一律不抢：否则 Enter 选字会变成「发送」。
+        let composing = self.input_marked.is_some();
+        let shortcut_ok = !composing
+            && should_handle_as_shortcut(
+                &key,
+                self.input.is_empty(),
+                event.keystroke.modifiers.modified(),
+            );
         match key.as_str() {
             "n" if !self.filter_query.is_empty() => self.jump_hit(1),
             "N" if !self.filter_query.is_empty() => self.jump_hit(-1),
@@ -2211,9 +2243,15 @@ impl Desktop {
             "right" => self.input_cursor = (self.input_cursor + 1).min(self.input.chars().count()),
             "home" => self.input_cursor = 0,
             "end" => self.input_cursor = self.input.chars().count(),
+            "escape" if self.is_composing() => {
+                // 组字中按 Esc 是「取消这次组合」，不该清空整段输入
+                self.commit_composition("");
+                self.status = "已取消输入法组合".into();
+            }
             "escape" => {
                 self.input.clear();
                 self.input_cursor = 0;
+                self.input_marked = None;
                 self.history_index = None;
                 self.status = "已清空输入".into();
             }
@@ -2232,7 +2270,8 @@ impl Desktop {
                     self.status = "剪贴板为空".into();
                 }
             }
-            "enter" if event.keystroke.modifiers.shift => self.insert_text("\n"),
+            // 组字中按 Enter 是「选字」，不能当发送/换行
+            _ if composing && matches!(key.as_str(), "enter" | "escape") => {}
             // 这些单字母同样会与输入冲突（上一轮补齐时漏掉了）
             "r" if shortcut_ok => self.refresh(),
             "e" if shortcut_ok => self.export(),
@@ -3253,6 +3292,9 @@ impl gpui::Render for Desktop {
                                                         Some(secs) => {
                                                             format!("Agent 思考中… {secs:.1}s")
                                                         }
+                                                        None if self.is_composing() => {
+                                                            "输入法组合中…（Esc 取消）".to_string()
+                                                        }
                                                         None => "Enter 发送".to_string(),
                                                     },
                                                 )),
@@ -4136,6 +4178,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         approval: initial.approval,
         daemon: initial.daemon,
         input: String::new(),
+        input_marked: None,
         input_cursor: 0,
         history: Vec::new(),
         history_index: None,
@@ -5220,9 +5263,10 @@ mod input_editing_tests {
 
     #[test]
     fn insert_and_delete_in_middle() {
-        let (text, cursor) = edit_insert("helo", 3, "l");
-        assert_eq!(text, "hello");
-        assert_eq!(cursor, 4);
+        let r = crate::ime::commit_replacement("helo", 3..3, "l");
+        assert_eq!(r.text, "hello");
+        assert_eq!(r.cursor, 4);
+        let (text, cursor) = (r.text, r.cursor);
         let (text, cursor) = edit_backspace(&text, cursor);
         assert_eq!(text, "helo");
         assert_eq!(cursor, 3);
@@ -5238,9 +5282,10 @@ mod input_editing_tests {
 
     #[test]
     fn editing_is_utf8_safe_in_middle_of_cjk() {
-        let (text, cursor) = edit_insert("中文", 1, "X");
-        assert_eq!(text, "中X文");
-        assert_eq!(cursor, 2);
+        let r = crate::ime::commit_replacement("中文", 1..1, "X");
+        assert_eq!(r.text, "中X文");
+        assert_eq!(r.cursor, 2);
+        let (text, cursor) = (r.text, r.cursor);
         let (text, cursor) = edit_backspace(&text, cursor);
         assert_eq!(text, "中文");
         assert_eq!(cursor, 1);

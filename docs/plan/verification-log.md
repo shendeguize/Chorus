@@ -4668,6 +4668,31 @@
 - 本版：补齐上版遗漏的 5 个单字母键 + 测试抓到的第 6 个；新增源码扫描式穷举测试
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.7
 
+## V-2026-12-13-377 · 中文输入法的第一步：UTF-16 换算与组字区语义（未完成 IME 接入）
+
+- 上轮把「完整 IME 支持」列为待做项。本轮实际推进了一层，并**明确它还没做完**。
+- **为什么 IME 需要 UTF-16**：GPUI 的 `EntityInputHandler` 是 macOS
+  `NSTextInputClient` 的封装，回调里所有区间都是 **UTF-16 code unit** 索引；
+  而我们的输入状态用**字符**索引。这层换算如果没有，中文/emoji 会切出半个字符。
+- 本轮完成（可验证的部分）：
+  - `crates/chorus-desktop/src/ime.rs`：`char_to_utf16` / `utf16_to_char` +
+    `replace_range` / `commit_replacement`
+  - **组字区语义**：`marked` 区间表示「输入法正在组合、尚未上屏」；
+    组合中按 Esc 只取消组合而不是清空整段输入；组合中按 Enter **不作为发送**
+  - 桌面输入状态新增 `input_marked`；`insert_text` 在组合中走「替换组字区」语义；
+    状态栏在组合中显示「输入法组合中…（Esc 取消）」
+  - 10 个单测覆盖：CJK/emoji 索引换算、UTF-16 往返稳定、
+    **索引落在代理对中间不切半字符**、选区替换删除、组字区覆盖范围、
+    上屏后清除标记、乱序区间夹紧、越界夹紧
+- **明确没做完的**：真正让系统输入法工作的 `EntityInputHandler` 实现
+  （8 个方法，其中 `bounds_for_range` 需要把文本布局坐标接进来，
+  官方参考实现 746 行）。因此**用户现在仍不能用中文输入法**。
+  这一条写进 README 已知限制，不假装解决。
+- 过程中两次被 clippy 拦住：`allow(dead_code)` 的正确位置（内层属性不能在 `use` 之后）、
+  常量空区间告警。另外**删掉了两个「为将来准备」但当前无调用的区间转换函数** ——
+  与其留着备用 API，不如接入时再加（死代码检查也不该被 `allow` 绕过）。
+- 测试 187 → 197。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
