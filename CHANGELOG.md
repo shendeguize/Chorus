@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.33] - 2026-12-14
+
+### Fixed
+- **多 URL 时选错登录链接**。`extract_url` 只按**长度取最长**：屏幕同时有
+  `cursor.com/loginDeepControl?challenge=…`（登录）与
+  `code.claude.com/docs/…`（文档，更长）时，选中的是文档链接 ——
+  用户复制后根本登不进去。
+  修复：优先「像登录链接」的 URL，同类/同非登录链接时才比长度。
+- **静默提示只有 TUI 有**。实测 claude 卡死 10 分钟，TUI 正确显示
+  「已静默 7m50s · agent 可能已卡住」，而**桌面和 Web 完全看不出异常** ——
+  用户只能以为是自己操作没生效。
+  - 桌面补 `quiet_suffix()`（20s 起提示、180s 起警示），渲染进状态栏
+  - Web 补 `#quiet-hint` 容器 + `renderQuiet()`，按屏幕判断中断键
+
+### Verified
+- 单测 +2（登录链接优先于更长的文档链接、无登录特征时仍取最长），216 → 218。
+- E2E：`desktop-quiet-hint-ok` / `web-quiet-hint-ok`
+- Web 实测：静默 25s 正确显示「已静默 25s」
+
+### Note
+- 测试字符串用 `\` 续行导致空格数与真实场景不同，误判修复无效 —— 换成 `concat!` 后通过。
+- Web 计时初版放在 `render()` 里被高频调用反复重置（`elapsed` 永远 2s），
+  改到**事件处理**里按「输出是否真的增长」刷新。
+
 ## [0.9.32] - 2026-12-14
 
 ### Fixed
