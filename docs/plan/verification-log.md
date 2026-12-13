@@ -5188,6 +5188,25 @@
 - 本版：连续 worktree 合并只拦真正的用户改动，两个 agent 的成果可先后并入主仓库
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.27
 
+## V-2026-12-14-415 · 冲突回滚越界：一次冲突抹掉其他 agent 的成果
+
+- 真实冲突场景：两个 **claude-acp** 会话在各自 worktree 里把同一行
+  `return "1.0"` 分别改成 `"2.0"` 与 `"3.0"`。
+- 合并 A 成功（主仓库 `2.0`）；合并 B 正确报冲突。
+- **但回滚是错的**：冲突后主仓库退回 `return "1.0"` ——
+  **A 已经合并的 `2.0` 被一起抹掉了**。这是数据丢失。
+- 根因：冲突分支里无脑 `git reset --hard`，把整个工作区+暂存区清零，
+  连之前成功合并的改动也一起撤销。
+- 修复：cherry-pick 前用 `git stash create` 记录快照；冲突时先
+  `reset --hard HEAD` 清掉这次尝试，再 `stash apply --index` 恢复快照 ——
+  只撤销「本次」，不动「之前」。
+- 修复后实测：
+  | | 修复前 | 修复后 |
+  | --- | --- | --- |
+  | 冲突后主仓库 | `1.0`（A 的成果丢失） | **`2.0`（保住）** |
+  | 冲突标记残留 | 0 | 0 |
+- E2E：`worktree-conflict-scoped-rollback-ok`（断言报冲突、保住 2.0、无冲突标记）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

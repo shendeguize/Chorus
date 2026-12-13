@@ -153,6 +153,39 @@ grep -q "return 100" "$pc_dir/repo/m.py" || { echo "A 的改动丢失"; cat "$pc
 grep -q "return 200" "$pc_dir/repo/m.py" || { echo "B 的改动丢失"; cat "$pc_dir/repo/m.py"; exit 1; }
 echo "worktree-sequential-merge-ok: 两次合并都成功，两处改动并存"
 
+# 冲突只回滚自己：两个会话改**同一行**，第二次合并必须冲突回滚，
+# 且不能把第一次已合并的成果一起抹掉（修复前会退回初始值）。
+cf_dir="$tmp/conflict"; mkdir -p "$cf_dir/repo"
+/usr/bin/git -C "$cf_dir/repo" init -q
+/usr/bin/git -C "$cf_dir/repo" config user.email t@t
+/usr/bin/git -C "$cf_dir/repo" config user.name t
+printf 'def version():\n    return "1.0"\n' > "$cf_dir/repo/app.py"
+/usr/bin/git -C "$cf_dir/repo" add . && /usr/bin/git -C "$cf_dir/repo" commit -qm init
+./target/debug/chorus-daemon --socket "$cf_dir/d.sock" --data-dir "$cf_dir/data" >"$cf_dir/d.log" 2>&1 &
+cf_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$cf_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+cf_a=$($CLI --socket "$cf_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent ca --workspace "$cf_dir/repo" --worktree)
+cf_b=$($CLI --socket "$cf_dir/d.sock" create --program sh --arg -c \
+  --arg "sleep 30" --agent cb --workspace "$cf_dir/repo" --worktree)
+sleep 1
+cwa=$(python3 -c "import json;print(json.load(open('$cf_dir/data/$cf_a.meta.json'))['worktree'])")
+cwb=$(python3 -c "import json;print(json.load(open('$cf_dir/data/$cf_b.meta.json'))['worktree'])")
+printf 'def version():\n    return "2.0"\n' > "$cwa/app.py"
+printf 'def version():\n    return "3.0"\n' > "$cwb/app.py"
+set +e
+$CLI --socket "$cf_dir/d.sock" worktree-merge "$cf_a" --workspace "$cf_dir/repo" >/dev/null 2>&1
+conflict_out=$($CLI --socket "$cf_dir/d.sock" worktree-merge "$cf_b" --workspace "$cf_dir/repo" 2>&1)
+set -e
+kill "$cf_pid" 2>/dev/null || true
+printf '%s' "$conflict_out" | grep -q "冲突" \
+  || { echo "第二次合并没有报冲突：$conflict_out"; exit 1; }
+grep -q 'return "2.0"' "$cf_dir/repo/app.py" \
+  || { echo "冲突回滚误删了前一次合并的成果"; cat "$cf_dir/repo/app.py"; exit 1; }
+grep -q "<<<<<<<" "$cf_dir/repo/app.py" \
+  && { echo "主仓库残留冲突标记"; exit 1; }
+echo "worktree-conflict-scoped-rollback-ok: 冲突只回滚自己，先前合并的成果保留"
+
 # Web 壳的中断入口（此前只有 TUI/桌面/CLI 有）
 grep -q 'id="interrupt"' "$wa_page" \
   || { echo "Web 页面缺少中断按钮"; exit 1; }
@@ -458,4 +491,4 @@ grep -q "校验通过" "$tmp/verify-ok.log" \
   || { echo "校验通过后改动丢失"; exit 1; }
 echo "worktree-merge-verify-ok: 合并后校验通过则保留改动"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 合并后校验"
+echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 冲突隔离 / 合并后校验"

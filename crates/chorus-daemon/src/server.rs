@@ -1046,6 +1046,17 @@ fn merge_worktree(
         .arg("HEAD")
         .output()?;
     let sha = String::from_utf8_lossy(&rev.stdout).trim().to_string();
+    // 冲突回滚需要知道「合并前的状态」：用 stash 记录当前工作区+暂存区快照。
+    // 这样冲突时只撤销本次 cherry-pick，不会把之前已合并的成果一起抹掉。
+    let stash_snapshot: Option<String> = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("stash")
+        .arg("create")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string());
     // cherry-pick 到主仓库；冲突则 abort 回滚
     let pick = std::process::Command::new("git")
         .arg("-C")
@@ -1061,12 +1072,37 @@ fn merge_worktree(
             .arg("cherry-pick")
             .arg("--abort")
             .output();
-        let _ = std::process::Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .arg("reset")
-            .arg("--hard")
-            .output();
+        // 只回滚**本次**cherry-pick 造成的改动。
+        //
+        // 原先用 `reset --hard`：实测两个 agent 改同一行时，冲突回滚会把
+        // **之前已合并的另一个 agent 的成果一起抹掉**（A 已合并的 2.0 被退回 1.0），
+        // 属于数据丢失。改用 stash 快照恢复（保留工作区与暂存区）。
+        if let Some(snapshot) = stash_snapshot.as_deref() {
+            let _ = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .arg("reset")
+                .arg("--hard")
+                .arg("HEAD")
+                .output();
+            if !snapshot.is_empty() {
+                let _ = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(repo)
+                    .arg("stash")
+                    .arg("apply")
+                    .arg("--index")
+                    .arg(snapshot)
+                    .output();
+            }
+        } else {
+            let _ = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .arg("reset")
+                .arg("--hard")
+                .output();
+        }
         return Err(format!(
             "合并冲突，已回滚主仓库：{}",
             String::from_utf8_lossy(&pick.stderr).trim()
