@@ -498,6 +498,8 @@ struct Snapshot {
     audit_lines: Vec<String>,
     /// 自检结果（每行「[status] name · detail」）。
     doctor_lines: Vec<String>,
+    /// 插件与已配对设备（每行「[kind] 内容」）。
+    plugin_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -560,6 +562,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         audit_lines: Vec::new(),
         policy_rules: Vec::new(),
         doctor_lines: Vec::new(),
+        plugin_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -769,6 +772,8 @@ enum Request {
     Doctor,
     /// 导出诊断包（聚合 doctor/info/storage/audit/sessions）。
     Diagnostics,
+    /// 插件与会话设备（插件列表 / 已配对设备）。
+    PluginsAndDevices,
     /// 存储统计（会话数/占用/磁盘剩余）。
     StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
@@ -839,6 +844,7 @@ fn spawn_worker(
             audit_lines: Vec::new(),
             policy_rules: Vec::new(),
             doctor_lines: Vec::new(),
+            plugin_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1210,6 +1216,53 @@ fn spawn_worker(
                             }
                             Err(err) => eprintln!("desktop worker doctor failed: {err}"),
                         }
+                    }
+                }
+                Ok(Request::PluginsAndDevices) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let mut lines: Vec<String> = Vec::new();
+                        // 插件
+                        match active_client.call(serde_json::json!({"cmd": "plugins"})) {
+                            Ok(value) => {
+                                let list = value["plugins"].as_array().cloned().unwrap_or_default();
+                                if list.is_empty() {
+                                    lines.push("[plugins] （未安装插件）".to_string());
+                                } else {
+                                    for plugin in &list {
+                                        lines.push(format!(
+                                            "[plugins] {} · {} · {}",
+                                            plugin["id"]
+                                                .as_str()
+                                                .or_else(|| plugin["dir"].as_str())
+                                                .unwrap_or("-"),
+                                            plugin["status"].as_str().unwrap_or("-"),
+                                            plugin["error"].as_str().unwrap_or("ok")
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(err) => lines.push(format!("[plugins] 读取失败: {err}")),
+                        }
+                        // 已配对设备
+                        match active_client.call(serde_json::json!({"cmd": "devices"})) {
+                            Ok(value) => {
+                                let list = value["devices"].as_array().cloned().unwrap_or_default();
+                                if list.is_empty() {
+                                    lines.push("[devices] （无已配对设备）".to_string());
+                                } else {
+                                    for device in &list {
+                                        lines.push(format!(
+                                            "[devices] {} · {}",
+                                            device["id"].as_str().unwrap_or("-"),
+                                            device["name"].as_str().unwrap_or("-")
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(err) => lines.push(format!("[devices] 读取失败: {err}")),
+                        }
+                        last_snapshot.plugin_lines = lines;
+                        publish(&last_snapshot);
                     }
                 }
                 Ok(Request::Diagnostics) => {
@@ -1775,6 +1828,8 @@ pub struct Desktop {
     show_policy: bool,
     /// 自检结果（每行「[status] name · detail」）。
     doctor_lines: Vec<String>,
+    /// 插件与已配对设备（每行「[kind] 内容」）。
+    plugin_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -2917,6 +2972,7 @@ impl Desktop {
                     // 顺带刷新存储统计：磁盘写满会让 daemon 静默失败，值得在运维面板里常驻
                     let _ = self.requests.send(Request::StorageStats);
                     let _ = self.requests.send(Request::Doctor);
+                    let _ = self.requests.send(Request::PluginsAndDevices);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -3837,6 +3893,25 @@ impl gpui::Render for Desktop {
                                             theme::DANGER
                                         } else if line.starts_with("[warn]") {
                                             theme::WARN
+                                        } else {
+                                            theme::MUTED
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
+                        .when(!self.plugin_lines.is_empty(), |this| {
+                            let rows = self.plugin_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(rows.into_iter().take(10).map(|line| {
+                                        let color = if line.contains("失败") {
+                                            theme::DANGER
+                                        } else if line.contains("（") {
+                                            theme::FAINT
                                         } else {
                                             theme::MUTED
                                         };
@@ -4977,6 +5052,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 audit_lines: Vec::new(),
                 policy_rules: Vec::new(),
                 doctor_lines: Vec::new(),
+                plugin_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -5055,6 +5131,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         show_history: false,
         show_policy: false,
         doctor_lines: Vec::new(),
+        plugin_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),

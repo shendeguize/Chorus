@@ -5465,6 +5465,19 @@
 - 本版：桌面 `A` 面板自检（按状态着色）、`D` 键导出诊断包
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.37
 
+## V-2026-12-14-435 · 桌面补齐插件与设备，可达性 16/16
+
+- 补齐上一轮如实标注的两个待做项：
+  - **插件列表**：`A` 面板显示 id/status/error，读取失败单独标红
+  - **已配对设备**：同一面板显示 devices（多设备控制的基础）
+- 门禁里那两行从「注释掉并注明待做」恢复为真实检查，现在
+  **`ok 命令可达性（16 项 × 4 端）`** 全绿。
+- 实测：`plugins ok: true`、`devices ok: true`；桌面启动 354ms。
+- **一次自我误判**：一开始用同一个 socket 连接连发 plugins/peers/devices，
+  三条都返回 `"plugins": []`，我一度以为是 daemon 的分支复制粘贴 bug。
+  换成每条新建连接后结果全对 —— **是我的探测脚本复用连接导致响应错位**。
+  教训：探测多命令时每条单独连接，别复用缓冲区。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
