@@ -48,6 +48,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 ![Chorus Web 壳](docs/assets/web-shell.png)
 
 见 [验证日志](docs/plan/verification-log.md) 与 [验证记录索引](docs/plan/verification-log-index.md)；
+性能实测基线见 [性能基线](docs/plan/performance-baseline.md)；
 E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本，含运行方式与覆盖点）；
 能力现状与限制的一页式总览见 [状态快照](docs/plan/status-snapshot.md)。
 
