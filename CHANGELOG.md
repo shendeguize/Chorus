@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.18] - 2026-12-13
+
+### Fixed
+- **安全审计实际是空的**（两层原因，都不是笔误）：
+  1. **写入缺失**：`audit.log` 只记录**插件加载**。策略变更、设备配对、分享创建
+     **完全没有审计记录** —— 对大多数用户审计面板永远是空的。
+     现补上 `record_security_audit`：`approval-policy` 的 allow/deny 会写盘。
+  2. **读取用错来源**：`audit()` 读的是**启动时装载的内存副本**，
+     之后追加到文件的内容看不到。改为以磁盘 `audit.log` 为准。
+  3. 顺带修 `unified` 转换：它把每条记录都改写成 `source: "plugin"`，
+     策略记录的真实来源被覆盖。
+- **审计字段约定**：`action` 只放动作名，其余进 `detail`。我最初把
+  workspace 拼进 `action`（`allow workspace=/tmp`），被跨壳审计比对 E2E 抓到不一致。
+
+### Added
+- 桌面壳 `A` 键打开安全审计面板。桌面此前**没有任何运维能力**
+  （`Request` 枚举只有 13 个变体，`policy`/`doctor`/`config`/`plugins`/`audit`/`storage`
+  在桌面代码里出现次数全为 0，而 TUI 与 Web 都有）。
+- E2E：`audit-write-ok`（策略变更写入并可查询）。
+
+### Note
+- **诊断工具也会误导**：我用裸 socket 调 `{"cmd":"audit"}` 得到 `unified: 0`，
+  一度以为是产品问题；实际是 CLI 的 `audit` 需要 `--unified`，脚本没走那条分支。
+- 磁盘第 3 次写满（`target/debug/build` 67 GB），清理后恢复 35 GB。
+
 ## [0.9.17] - 2026-12-13
 
 ### Added
