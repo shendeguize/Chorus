@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## [0.9.29] - 2026-12-14
+
+### Added
+- **冲突解决路径**（`--take-theirs`）。上一版修好了「冲突只回滚自己」，
+  但冲突后**只报错、不给出路**：用户拿着一个还有 `3.0` 的 worktree，不知道下一步做什么。
+  - 报错里补上主仓库状态（是否还有已暂存的先前合并）与 worktree 绝对路径
+  - 给出三条出路：手动对齐后重合并 / `worktree-status` 看差异 / 直接采用该版本
+  - `worktree-merge --take-theirs`：冲突时直接用 worktree 版本覆盖主仓库
+    （「以这个 agent 的版本为准」是最常见的诉求，不该逼用户去 rebase）
+
+### Fixed
+- **重复合并误报失败**：worktree 改动已提交后再次合并，`git commit` 报
+  `nothing to commit` 但写在 **stdout**，代码只查 stderr → 误报「git commit 失败」。
+  改为同时检查两路输出。
+- **`--take-theirs` 覆盖 0 个文件**：原本用 `status --porcelain` 找差异，
+  但此时改动已 commit、工作区干净 → 拿到 0 个文件。
+  改为用 worktree commit 的 parent 做 `diff --name-only`。
+
+### Verified
+```
+--take-theirs → 已用 worktree 版本覆盖主仓库 1 个文件（冲突放弃，改动已暂存）
+主仓库 return "3.0"（正是 worktree 的版本）
+重复合并 → worktree 没有改动，无需合并
+```
+- E2E：`worktree-take-theirs-ok`
+
 ## [0.9.28] - 2026-12-14
 
 ### Fixed
