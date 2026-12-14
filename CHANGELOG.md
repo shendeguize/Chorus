@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.101] - 2026-12-15
+
+### Fixed
+- **字节格式化三处各一份，单位和上限都不一样**：
+  | 位置 | 单位 | 上限 |
+  | --- | --- | --- |
+  | desktop `human_bytes` | `KB/MB/GB`（十进制名） | GB |
+  | tui `human_bytes` | `KiB/MiB` | **只到 MiB** |
+  | wasm 内联闭包 | `KiB/MiB` | **只到 MiB** |
+
+  **实际影响**：TUI/WASM 下 20 GB 显示成 **`20480.0 MiB`**（数字没法读）；
+  同一个字节数在桌面端显示 `GB`、在 TUI 显示 `MiB` —— 跨端不一致。
+  - 修复：新增 `chorus_core::report::human_bytes`（二进制单位，覆盖 B/KiB/MiB/GiB/TiB），
+    三处本地实现全部删除；顺带统一 daemon `doctor` 里的 `free={} MiB`
+  - 结果：**0 处本地实现、8 处调用**
+
+### Test
+- 单测锁定六个量级：512 B / 1.5 KiB / 2.0 MiB / 5.0 GiB / 3.0 TiB / **20.0 GiB**
+  （最后这个正是此前显示成 `20480.0 MiB` 的）。测试数 223 → **224**。
+
+### Note
+顺带发现 `age_label` 在 desktop 与 tui 各有一份逐字相同的实现 ——
+目前没分叉，但存在同样的风险。
+
 ## [0.9.100] - 2026-12-15
 
 ### Fixed
