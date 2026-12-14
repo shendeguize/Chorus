@@ -5840,6 +5840,13 @@ rn）
 - **同一个 shell 坑第 5 次**：`echo "…（${code_a}）"` 里中文括号紧邻变量名，
   不写花括号会报 `unbound variable`。
 
+## V-2026-12-14-464 · v0.9.52 发布（多设备配对已验证）
+
+- tag `v0.9.52` → release workflow 全绿，5 个产物
+- 本版：多设备配对首次端到端验证（短码一致 / 互相记录 / 凭据可迁移）；
+  修掉 vault-export/import 被离线模式截获导致 daemon 版无入口
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.52
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
