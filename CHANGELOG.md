@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.60] - 2026-12-14
+
+### Changed
+- **轮询等待推广到 `e2e-desktop.sh` 与 `e2e-tui-export.sh`**：
+  等 `desktop-marker` 出现、等 `test result: ok. 133 passed`，
+  替代原来的 `sleep 0.6` / `sleep 1`。
+
+### Fixed
+- **`list --json` 实际输出 TSV 而非 JSON**。我用它取会话 id，Python 解析失败 →
+  `_tui_sid` 为空 → 轮询空转到超时。改为 `list | tail -1 | cut -f1`。
+
+### Note（同一个错误第二次）
+替换 `cd "$(dirname "$0")/.."` 时把命令截断，这次表现是
+`wait_until_sh: command not found`（库没 source 成功）；
+上一轮 worktree 脚本是静默跑错。**同一个手法，两次都把自己坑了。**
+教训：批量给多个脚本插入 `source` 时，不要对 `$(...)` 内部的换行做文本替换。
+
+### Verified
+固定 sleep 497 → 494（本轮只改 3 处关键等待）；两个脚本都通过。
+
 ## [0.9.59] - 2026-12-14
 
 ### Fixed
