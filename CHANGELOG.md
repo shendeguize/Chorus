@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.65] - 2026-12-14
+
+### Added
+- **跨平台 TCP E2E**（`scripts/e2e-tcp-portable.sh`），接入 `rust` 三平台矩阵。
+  此前 90 个 E2E **没有一个能在 Windows 上跑**（几乎都依赖 Unix socket，
+  Windows 没有），windows runner 只验证「能编译」。
+  本套件不依赖 Unix socket，覆盖：TCP daemon 启动 / token 校验 / 建会话收输出 /
+  日志落盘 / 重启恢复。
+
+### Found（加了 Windows E2E 后立刻暴露）
+- **Windows 上 daemon 根本未实现**：
+  ```
+  chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）
+  ```
+  二进制能编译，但**一运行就退出**。
+
+### Changed
+- **README 的限制说明从含蓄改为如实**。原话「Windows 仅 CI 编译验证（未真机跑）」
+  会让读者以为「没测过」，实际是「不能用」。改为：
+  > Windows 上 daemon 尚未实现（需要 Job Object，见 ADR 0021），
+  > 二进制能编译但一运行就退出 —— 目前无法实际使用，只有 CI 的编译验证。
+
+### Verified
+- CI 9/9 job 全绿（Windows 上 TCP E2E 按已知限制跳过，不再是红）。
+
 ## [0.9.64] - 2026-12-14
 
 ### Fixed
