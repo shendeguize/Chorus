@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.58] - 2026-12-14
+
+### Added
+- **CHANGELOG 引用有效性检查**（`check-claims.sh` 第 6 项）：
+  CHANGELOG 里引用的仓库文件必须存在（裸文件名允许在 `scripts`/`crates`/`docs`
+  内解析；`.json` 视为运行时产物跳过）。反向验证：插入不存在的脚本路径 → 立刻 FAIL。
+
+### Verified（三个角度核对，结论是 CHANGELOG 可靠）
+1. **引用的文件**：34 个路径里只有 `meta.json` 找不到 ——
+   它是运行时产物（`<session>.meta.json`），不是仓库文件。**全部准确**。
+2. **脚本是否被引用**：`scripts/*.sh` 全部在某处被调用，**无孤立脚本**。
+3. **E2E 断言名**：57 个里只有 `acp-rejected-ok` 找不到，而原文写的是
+   「`acp-dialog-ok`（替换上轮的 `acp-rejected-ok`）」—— 历史记录本该保留，不是缺陷。
+
+### Note
+**这轮没有查出产品问题。** 如实记录，不把「加了一条检查」包装成「修了一个 bug」。
+
 ## [0.9.57] - 2026-12-14
 
 ### Fixed（README 面向用户的两处夸大）
