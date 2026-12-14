@@ -66,6 +66,18 @@ if [ -x scripts/check-adr.sh ]; then
   fi
 fi
 
+# 平台限制告知：README 声明 Windows daemon 未实现时，发布包里必须有对应的显眼说明，
+# 否则用户解压后双击 exe 会以为下载坏了。
+if grep -q "Windows 上 daemon 尚未实现" README.md; then
+  if ! grep -q "WINDOWS-NOT-READY" .github/workflows/release.yml; then
+    echo "FAIL README 声明 Windows 不可用，但 release 打包未附带说明文件"; fail=1
+  elif [ ! -f docs/WINDOWS-NOT-READY.txt ]; then
+    echo "FAIL 缺少 docs/WINDOWS-NOT-READY.txt"; fail=1
+  else
+    echo "ok   Windows 限制已随包附带说明"
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then

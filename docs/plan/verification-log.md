@@ -6267,6 +6267,25 @@ rn）
   加进 Windows 后立刻暴露「Windows 上 daemon 未实现」，README 已改为如实表述。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.65
 
+## V-2026-12-14-498 · Windows 包发布了但一运行就退出；用户会以为下载坏了
+
+- 顺着上轮的发现继续查：**release 仍然构建并发布 `x86_64-pc-windows-msvc` 产物**，
+  而里面的 `chorus-daemon.exe` 一运行就 `exit(2)`。
+- 风险很具体：用户解压后**大概率直接双击 exe**，不会先读 281 行的 README；
+  看到「一闪就退」的合理推断是「下载损坏 / 被杀毒拦了」。
+- 修复：打包时在 Windows 包里放一份**同目录、中文文件名、开头即结论**的说明
+  `先读我-WINDOWS-NOT-READY.txt`：
+  - 现状（能编译、一运行就退出、cli/tui 同不可用）
+  - 原因（进程树回收需 Job Object，见 ADR 0021）
+  - 现在能用什么（macOS 完整 / Linux 完整无桌面壳）
+  - **为什么仍然发布**（让「能编译」保持可验证，而不是让人以为能用）
+- 实现上用独立模板 `docs/WINDOWS-NOT-READY.txt` + 打包时 `cp` ——
+  最初想在 workflow 里内联 heredoc，**两次把 YAML 弄坏**（多层引号嵌套），
+  改成模板文件后一次通过。
+- 新增门禁：README 声明 Windows 不可用时，release 必须附带该说明且模板必须存在。
+  反向验证：移走模板 → `FAIL 缺少 docs/WINDOWS-NOT-READY.txt`。
+- 本地模拟打包确认：包内含中文文件名、内容可读。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

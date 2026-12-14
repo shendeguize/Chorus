@@ -80,6 +80,12 @@ jobs:
             cp "target/${{ matrix.target }}/release/${bin}" "dist/$name/"
           done
           cp README.md LICENSE-MIT LICENSE-APACHE CHANGELOG.md "dist/$name/"
+          # Windows 上 daemon 尚未实现（需 Job Object，见 ADR 0021）。
+          # 用户解压后大概率直接双击 exe，不会先读 README —— 同目录放一份显眼说明，
+          # 避免「程序一闪就退」被误认为下载损坏。
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            cp docs/WINDOWS-NOT-READY.txt "dist/$name/先读我-WINDOWS-NOT-READY.txt"
+          fi
           cd dist && tar -czf "${name}.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
         with:
