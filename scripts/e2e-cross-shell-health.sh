@@ -6,7 +6,13 @@ if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 
-cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui -p chorus-desktop
+# 桌面壳依赖 gpui，在 Linux 上编译不过（上游 xattr，见 ADR 0013）。
+# 该脚本本身跨端可跑，所以按平台决定是否带上 desktop。
+if [ "$(uname -s)" = "Darwin" ]; then
+  cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui -p chorus-desktop
+else
+  cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
+fi
 CLI=./target/debug/chorus-cli
 tmp="$(mktemp -d /tmp/chorus-e2e-cross-health.XXXXXX)"
 cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
@@ -48,14 +54,19 @@ PY
 [ "$cli_titles" = "2" ] || { echo "CLI 成果数应为 2，实际 $cli_titles"; cat "$tmp/results.md"; exit 1; }
 
 # 2) 桌面 probe：results_count = 2
-./target/debug/chorus-desktop --socket "$tmp/d.sock" --probe >"$tmp/probe.json"
-python3 - "$tmp/probe.json" <<'PY'
+#    Linux 上没有桌面壳（gpui 依赖，ADR 0013），跳过本段而不是失败。
+if [ "$(uname -s)" = "Darwin" ]; then
+  ./target/debug/chorus-desktop --socket "$tmp/d.sock" --probe >"$tmp/probe.json"
+  python3 - "$tmp/probe.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 row = data["sessions"][0]
 assert row["results_count"] == 2, row
 print(f"desktop-health-ok: results={row['results_count']}")
 PY
+else
+  echo "（跳过桌面 probe：本平台无桌面壳）"
+fi
 
 # 3) TUI 快照：会话行 ✓2 + 成果面板 2 项
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --wait-ms 300 --results >"$tmp/tui.txt" 2>&1 || true

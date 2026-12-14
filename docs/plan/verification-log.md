@@ -6125,6 +6125,19 @@ rn）
   - CI 模式：`提示：CHORUS_SKIP_DESKTOP_TESTS=1，跳过单元/集成测试数核对` + 其余门禁照跑
 - **这是把门禁接进 CI 后连续暴露的第二个本地看不见的缺陷。**
 
+## V-2026-12-14-488 · 门禁进 CI 的第三轮：E2E 脚本自己 build 了 desktop
+
+- 第三轮失败原因（18 项门禁已全绿，卡在 E2E 步骤）：
+  `e2e-cross-shell-health.sh` 第 9 行**无条件** `cargo build ... -p chorus-desktop`，
+  在 Linux 上必然失败（gpui 依赖）。
+- 同时发现它第 57 行**无条件**跑 `chorus-desktop --probe`，同样在 Linux 上不存在。
+- 修复：两处都按 `uname -s` 判断 ——
+  - Darwin：构建并验证 desktop probe
+  - 其它：只构建 daemon/cli/tui，desktop probe 段打印「（跳过桌面 probe：本平台无桌面壳）」
+- macOS 上仍完整验证（`desktop-health-ok: results=2`）。
+- **这是接进 CI 后连续暴露的第三个本地看不见的缺陷**，
+  且三次都是同一个根因的不同表现：**Linux 上没有桌面壳**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
