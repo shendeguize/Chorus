@@ -6260,6 +6260,13 @@ rn）
      **「Windows 上 daemon 尚未实现……二进制能编译但一运行就退出……目前无法实际使用」**
 - 这轮的价值不在于「发现一个 bug」，而在于**把限制描述从含蓄改成如实**。
 
+## V-2026-12-14-497 · v0.9.65 发布（跨平台 TCP E2E + Windows 限制如实化）
+
+- tag `v0.9.65` → **发布前校验通过后** 4 平台构建 + 发布，产物 5 个，整体 success。
+- 本版：新增不依赖 Unix socket 的 TCP E2E（接入三平台矩阵）；
+  加进 Windows 后立刻暴露「Windows 上 daemon 未实现」，README 已改为如实表述。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.65
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
