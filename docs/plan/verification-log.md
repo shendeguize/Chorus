@@ -5671,6 +5671,12 @@ rn）
 - E2E：`e2e-daemon-flags.sh` 增加 `storage-keep-ok` 与 `audit-rotate-ok`。
 - 顺带删掉因此变成死代码的 `prune_sessions`（固定 keep 版本）。
 
+## V-2026-12-14-450 · v0.9.45 发布（CHORUS_STORAGE_KEEP 真正生效）
+
+- tag `v0.9.45` → release workflow 全绿，5 个产物
+- 本版：`CHORUS_STORAGE_KEEP` 失效修复（CLI 写死 + daemon 启用条件）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.45
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
