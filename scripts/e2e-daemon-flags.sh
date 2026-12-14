@@ -13,8 +13,21 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+
+# 二进制必须比源码新：本项目多次出现「改完没 rebuild 就测，读到旧二进制」的误判
+# （3 次，含一次 daemon 比源码早 13 分钟）。这里做一次轻量检查，比每次全量 build 便宜。
+_ensure_fresh() {
+  local bin=$1
+  [ -x "$bin" ] || { echo "缺少二进制: $bin（先 cargo build）"; exit 1; }
+  if [ -n "$(find crates -name '*.rs' -newer "$bin" -print -quit 2>/dev/null)" ]; then
+    echo "二进制 $bin 比源码旧，请先 cargo build（避免读到旧实现）"
+    exit 1
+  fi
+}
 pids=""
 CLI=./target/debug/chorus-cli
+_ensure_fresh ./target/debug/chorus-daemon
+_ensure_fresh ./target/debug/chorus-cli
 DAEMON=./target/debug/chorus-daemon
 
 start() { # $1=logfile, 其余=参数

@@ -5893,6 +5893,22 @@ rn）
 - 本版：新增质量报告；shellcheck 接入 check-docs，修掉门禁脚本自身 2 处数组下标 bug
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.54
 
+## V-2026-12-14-469 · 落实质量报告建议：门禁自审计进 CI + 二进制新鲜度检查
+
+- 上轮质量报告列了 4 条建议，这轮落地 2 条：
+- **建议 1：每轮跑 audit-gates** → 已接入 `scripts/ci.sh`（`--cross` 分支，
+  紧跟 check-docs 之后）。
+- **建议 2 的延伸：二进制新鲜度** → 89 个 E2E 脚本里 85 个自己 `cargo build`，
+  但**我最近 10 轮新写的 4 个没有**（daemon-flags / pairing / perf / desktop-bundle）。
+  —— 这正是「改完没 rebuild 就测」的复发条件（已犯 3 次）。
+  给其中 3 个加了 `_ensure_fresh`：二进制比任何 `crates/**/*.rs` 都新才继续，
+  否则直接报「请先 cargo build」。
+  实测：`touch crates/chorus-core/src/lib.rs` 后立刻被拒绝，build 后正常通过。
+- **同时修掉 audit-gates 自身的一个危险**：它用 `git checkout` 恢复 dead-code 探针，
+  会**丢弃该文件未提交的改动**。改为 `cp` 备份恢复，并在工作树不干净时直接拒绝运行
+  （退出码 2）。CI 里工作树是干净的，不受影响。
+- 复盘：这三件事的共同点是「防止我自己的流程性错误」，而不是「修产品功能」。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

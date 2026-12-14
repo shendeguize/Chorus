@@ -41,6 +41,11 @@ if [ "$with_cross" = 1 ]; then
   echo "==> docs facts"
   ./scripts/check-docs.sh
 
+  # 门禁自审计：证明每道门禁在它该红的时候确实会红。
+  # v0.9.47 曾发现某道门禁检查了错误的名字却一直绿着 —— 绿色不代表检查有效。
+  echo "==> gate self-audit"
+  ./scripts/audit-gates.sh
+
   echo "==> cross-target check"
   # wasmtime（plugin-host 及依赖它的 daemon）交叉编译需要目标平台 C 工具链。
   # 本机对四个目标检查不依赖 wasm 的 crates；含 wasm 的 daemon/plugin-host 只检查
