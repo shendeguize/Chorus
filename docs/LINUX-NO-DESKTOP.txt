@@ -1,0 +1,27 @@
+Chorus — Linux 版本没有桌面壳
+=============================
+
+【这个包里有什么】
+  chorus-daemon   会话内核（必须先用它）
+  chorus-cli      命令行
+  chorus-tui      终端界面（推荐，功能最全）
+  以及 README 里说明的 Web 壳（用 daemon 的 --http/--ws 启用）
+
+【这个包里没有什么】
+没有图形窗口版（桌面壳）。原因是 GPUI 的传递依赖 xattr 0.2.3 在 Linux 上
+编译失败（见 docs/adr/0013）。这不是「还没打包」，是当前技术上不可用。
+
+【在 Linux 上怎么用】
+推荐 TUI：
+
+  ./chorus-daemon --socket /tmp/chorus.sock &
+  ./chorus-tui --socket /tmp/chorus.sock
+
+或者用浏览器（Web 壳）：
+
+  ./chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token mytoken &
+  # 浏览器打开 http://127.0.0.1:8080/?token=mytoken
+  # token 是自己设定的任意字符串，不是自动生成的
+
+【需要原生窗口界面】
+请用 macOS 版本（Chorus-macos-app.zip）。

@@ -40,7 +40,10 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0021），
 > 二进制能编译但**一运行就退出**并打印说明 —— 即 Windows 目前无法实际使用，
-> 只有 CI 的编译验证。Kotlin/Android 绑定未构建（缺 JDK）；
+> 只有 CI 的编译验证。
+> **Linux 上没有桌面壳**（GPUI 的传递依赖 `xattr 0.2.3` 在 Linux 编译失败，
+> 见 ADR 0013）：daemon / CLI / TUI / Web 四件都完整可用，只是没有原生窗口界面。
+> Kotlin/Android 绑定未构建（缺 JDK）；
 > WASM 体积接近门禁（249KB/260KB），新能力优先走 Web 壳。
 >
 > **桌面壳中文输入法（IME）已接通**：自定义 Element + `EntityInputHandler`，

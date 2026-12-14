@@ -86,6 +86,10 @@ jobs:
           if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
             cp docs/WINDOWS-NOT-READY.txt "dist/$name/先读我-WINDOWS-NOT-READY.txt"
           fi
+          # Linux 包没有桌面壳：说明里给出「怎么用」（TUI / Web）而不只是「没有」。
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ]; then
+            cp docs/LINUX-NO-DESKTOP.txt "dist/$name/LINUX-先读我-无桌面壳.txt"
+          fi
           cd dist && tar -czf "${name}.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
         with:

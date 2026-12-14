@@ -78,6 +78,17 @@ if grep -q "Windows 上 daemon 尚未实现" README.md; then
   fi
 fi
 
+# 同理：README 声明 Linux 无桌面壳时，Linux 包必须附带「怎么用」的说明。
+if grep -q "Linux 上没有桌面壳" README.md; then
+  if ! grep -q "LINUX-NO-DESKTOP" .github/workflows/release.yml; then
+    echo "FAIL README 声明 Linux 无桌面壳，但 release 打包未附带说明文件"; fail=1
+  elif [ ! -f docs/LINUX-NO-DESKTOP.txt ]; then
+    echo "FAIL 缺少 docs/LINUX-NO-DESKTOP.txt"; fail=1
+  else
+    echo "ok   Linux 无桌面壳已随包附带说明"
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then

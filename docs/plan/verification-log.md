@@ -6298,6 +6298,21 @@ rn）
   中文文件名与内容在 tar 里均正常。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.66
 
+## V-2026-12-14-500 · Linux 包没有桌面壳，README 和包内都没说
+
+- 上轮给 Windows 包加了说明，这轮检查**其他平台是否也有同类问题**。
+- 下载 Linux 包发现：只有 daemon / cli / tui 三个可执行文件，**没有桌面壳**。
+  而 README 只在标题写了「桌面壳（macOS）」，**已知限制里完全没有提 Linux**。
+  用户下载 Linux 包会疑惑「GUI 呢」。
+- 补两处：
+  1. **README 已知限制**加一段：Linux 无桌面壳（xattr 0.2.3 编译失败，ADR 0013），
+     但 daemon / CLI / TUI / Web 四件完整可用
+  2. **Linux 包内**附 `LINUX-先读我-无桌面壳.txt` —— 关键是**给出「怎么用」**：
+     TUI 的启动命令、Web 壳的启动命令与 token 说明，而不是只说「没有」
+- 门禁扩展：README 声明 Linux 无桌面壳时，Linux 包必须附带该说明。
+  反向验证：移走模板 → `FAIL 缺少 docs/LINUX-NO-DESKTOP.txt`。
+- 顺带确认：ADR 0013 上一轮已如实记录该限制，缺的只是**用户可见的说明**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
