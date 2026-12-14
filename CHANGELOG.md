@@ -5,6 +5,35 @@
 
 ## [Unreleased]
 
+## [0.9.52] - 2026-12-14
+
+### Fixed
+- **daemon 的两个 vault 迁移命令在 CLI 里没有入口**。CLI 的 `vault-export` /
+  `vault-import` 被**离线文件模式**分支无条件截获（强制要求 `--dir`），
+  永远不会走到 daemon 分支：
+  ```
+  $ chorus-cli vault-export --to <pubkey>
+  chorus-cli: vault-export 需要 --dir      ← 能力存在但用户用不到
+  ```
+  直接调 daemon 命令是好的（返回 276 字符密封数据）。
+  修复：两个分支改为仅在给了 `--dir` 时走离线模式。
+
+### Added
+- **多设备配对首次端到端验证**（`scripts/e2e-pairing.sh`）。
+  用两个独立 daemon + loopback TCP 模拟两台设备，加密与短码校验走真实路径。
+
+### Verified
+| 断言 | 结果 |
+| --- | --- |
+| 双方公钥不同 | ✓ |
+| **双方算出同一短码**（防中间人依据） | ✓ `191190` |
+| 配对后互相记录对方公钥 | ✓ |
+| **配对后凭据可跨设备迁移** | ✓ `hello-from-a` A → B |
+
+### Note
+- 同一个 shell 坑**第 5 次**：`echo "…（${code_a}）"` 里中文括号紧邻变量名，
+  不写花括号会报 `unbound variable`。
+
 ## [0.9.51] - 2026-12-14
 
 ### Added
