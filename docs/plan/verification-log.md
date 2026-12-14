@@ -6772,6 +6772,21 @@ rn）
   e2e-daemon-flags ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.82
 
+## V-2026-12-14-528 · 把「没 rebuild 就测」也交给机器
+
+- 统计验证日志里自己反复犯的错：中文变量名（已在上轮做成检查）、
+  **「改完没 rebuild 就测，读到旧实现」3 次**。
+- 上轮只给 3 个新写的 E2E 加了 `_ensure_fresh`，覆盖不全。这轮补齐并做成门禁。
+- 核对现状：
+  - 89 个 E2E 里 88 个自己 `cargo build`（且都有 `set -euo pipefail`，build 失败会中断）
+  - 唯一例外 `e2e-desktop-bundle.sh` 走 `build-macos-app.sh` 间接构建，已补显式 `_ensure_fresh`
+  - 现在**全部 E2E 都有构建或新鲜度保护**
+- 新增门禁：任何 `scripts/e2e-*.sh` 必须包含 `_ensure_fresh` / `cargo build` /
+  `build-macos-app` 之一。反向验证：造一个只有 `chorus-cli --help` 的脚本 →
+  `FAIL 这些 E2E 脚本既不自建也不检查二进制新鲜度`。
+- 又一次确认「偶发测试失败是并发干扰」：`cargo test --workspace` 报 1 失败，
+  但重跑 219 全过、且无 FAILED 明细。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

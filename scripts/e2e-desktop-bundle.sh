@@ -7,6 +7,18 @@ if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 
+# 二进制必须比源码新：本项目多次出现「改完没 rebuild 就测，读到旧二进制」（3 次）。
+# 该脚本自己调用 build-macos-app.sh 会重新构建，这里仅做一次显式确认。
+_ensure_fresh() {
+  local bin=$1
+  [ -e "$bin" ] || return 0   # 尚未构建时交给后面的 build 处理
+  if [ -n "$(find crates -name '*.rs' -newer "$bin" -print -quit 2>/dev/null)" ]; then
+    echo "二进制 $bin 比源码旧，请先 cargo build（避免读到旧实现）"
+    exit 1
+  fi
+}
+_ensure_fresh ./target/debug/chorus-desktop
+
 out="$(mktemp -d /tmp/chorus-bundle.XXXXXX)"
 cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null || true; rm -rf "$out"; }
 trap cleanup EXIT

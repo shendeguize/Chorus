@@ -181,6 +181,18 @@ if [ -f clients/vscode/package.json ] && [ -f clients/vscode/package-lock.json ]
   fi
 fi
 
+# E2E 脚本必须自己构建或检查二进制新鲜度：
+# 本项目「改完没 rebuild 就测，读到旧实现」犯过 3 次，每次都要重排半天。
+missing_fresh=""
+for f in scripts/e2e-*.sh; do
+  grep -q "_ensure_fresh\|cargo build\|build-macos-app" "$f" || missing_fresh="$missing_fresh $(basename "$f")"
+done
+if [ -n "$missing_fresh" ]; then
+  echo "FAIL 这些 E2E 脚本既不自建也不检查二进制新鲜度:$missing_fresh"; fail=1
+else
+  echo "ok   E2E 脚本的二进制新鲜度均有保障"
+fi
+
 # Shell 变量写法：`$var` 紧邻中文会被当成变量名的一部分（踩过 10 次）
 if [ -x scripts/audit-shell-vars.sh ]; then
   if ! ./scripts/audit-shell-vars.sh >/tmp/chorus-shvars.log 2>&1; then
