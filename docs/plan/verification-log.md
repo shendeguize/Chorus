@@ -6242,6 +6242,24 @@ rn）
 - **第 7 次中文紧邻变量名**：`端口 $port）` → `unbound variable`，已改 `${port}`。
 - 覆盖矩阵与组数同步（89 → 90）。
 
+## V-2026-12-14-496 · Windows daemon 根本未实现（E2E 一跑就暴露）
+
+- 给 `rust` 三平台矩阵加上 TCP E2E 后，**Windows 立刻失败**，日志：
+  ```
+  daemon 未就绪
+  chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）
+  ```
+- **真实情况**：Windows 上 daemon 只是「能编译」，**一运行就退出**。
+  也就是说 Windows 版本**完全不能用**，而此前的问题是「从未验证过」。
+- 这说明前一轮「Windows 只做编译验证」不是偷懒，而是**没有可验证的东西**。
+- 处理两件事：
+  1. **脚本层面**：`e2e-tcp-portable.sh` 在 MINGW/MSYS/CYGWIN 下**跳过而非失败**
+     （与 README 已知限制一致，避免 CI 红得没有信息量）
+  2. **README 层面**：原话是「Windows 仅 CI 编译验证（未真机跑）」——读者会以为
+     「没测过」，实际是「不能用」。改为直白表述：
+     **「Windows 上 daemon 尚未实现……二进制能编译但一运行就退出……目前无法实际使用」**
+- 这轮的价值不在于「发现一个 bug」，而在于**把限制描述从含蓄改成如实**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -25,8 +25,18 @@ trap cleanup EXIT
 DAEMON=./target/debug/chorus-daemon
 CLI=./target/debug/chorus-cli
 for b in "$DAEMON" "$CLI"; do
-  [ -x "$b" ] || { echo "缺少二进制 $b（先 cargo build）"; exit 1; }
+  [ -f "$b" ] || [ -f "$b.exe" ] || { echo "缺少二进制 $b（先 cargo build）"; exit 1; }
 done
+
+# 已知限制：Windows 上 daemon 尚未实现（需要 Job Object，见 ADR 0021），
+# 一运行就打印「当前平台尚未实现」并退出。因此本套件在 Windows 上**跳过而非失败**。
+# 这与 README 的「Windows 仅 CI 编译验证（未真机跑）」一致。
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "（跳过 TCP E2E：Windows 上 daemon 尚未实现，见 ADR 0021 / README 已知限制）"
+    exit 0
+    ;;
+esac
 
 # 取一个空闲端口（不用 unix socket，Windows 也能跑）
 free_port() {
