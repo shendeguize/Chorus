@@ -7048,6 +7048,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.92
 
+## V-2026-12-14-548 · 「daemon 尚未启动」是错的：它其实在别的 socket 上跑
+
+- 继续扮演新用户，这轮测「用错 socket 路径」。
+- **查出真实缺陷**：daemon 监听 `/tmp/d1/real.sock` 时，用 `/tmp/wrong.sock` 的 CLI 说
+  ```
+  daemon 尚未启动。
+  ```
+  **它明明在跑。** 用户照这句话会再起一个 daemon，越搞越乱。
+- 修复：连接失败时扫描本机常见 socket 位置（`/tmp`、`$TMPDIR` 及其一层子目录、
+  `~/.chorus`），逐个探测，找到就**直接告诉用户「它在那边，改用这个路径」**。
+- **探测必须验协议，不能只看 connect 成功** —— 实测 `/tmp` 下有别的工具的
+  `rpc.sock` 也能 connect，最初版本把它也列了出来，且排在第一位。
+  改为真的发一次 `doctor` 请求，要求返回带 `proto` 与 `checks` 才算 Chorus。
+- 实测结果：
+  | 场景 | 修复后输出 |
+  | --- | --- |
+  | daemon 在别处 | `这个路径上没有 daemon，但本机有正在运行的：/tmp/d1/real.sock` + `改用：…` |
+  | 确实没有 daemon | 仍是 `daemon 尚未启动。` + 启动命令 |
+- 223 测试全过；fmt / clippy 干净。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

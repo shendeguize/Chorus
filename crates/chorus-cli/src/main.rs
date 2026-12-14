@@ -21,6 +21,65 @@ macro_rules! outln {
     }};
 }
 
+/// 扫描本机常见的 daemon socket 位置，返回可连上的路径。
+///
+/// 用途：用户忘了 `--socket`（或路径写错）时，能直接指出「daemon 其实在那边」，
+/// 而不是让人以为没启动、再起一个。
+fn find_running_daemons() -> Vec<String> {
+    let mut candidates: Vec<String> = vec!["/tmp/chorus.sock".to_string()];
+    if let Ok(dir) = std::env::var("TMPDIR") {
+        candidates.push(format!("{}/chorus.sock", dir.trim_end_matches('/')));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        candidates.push(format!("{home}/.chorus/chorus.sock"));
+    }
+    // 扫描 /tmp 与 TMPDIR 下形如 *.sock 的文件（限深度，避免遍历整个磁盘）
+    let mut dirs: Vec<std::path::PathBuf> = vec![std::path::PathBuf::from("/tmp")];
+    if let Ok(dir) = std::env::var("TMPDIR") {
+        dirs.push(std::path::PathBuf::from(dir));
+    }
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().is_some_and(|e| e == "sock") {
+                candidates.push(p.display().to_string());
+            }
+            // /tmp/d1/real.sock 这类一层子目录也扫
+            if p.is_dir() {
+                if let Ok(inner) = std::fs::read_dir(&p) {
+                    for e2 in inner.flatten() {
+                        let p2 = e2.path();
+                        if p2.extension().is_some_and(|e| e == "sock") {
+                            candidates.push(p2.display().to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    // 只靠 connect 成功不够：任意一个 unix socket 都能 connect。
+    // 必须真的问一句 hello，确认对面是 Chorus（实测：/tmp 下别的工具的 rpc.sock
+    // 也能 connect，会被误列为「正在运行的 daemon」）。
+    candidates
+        .into_iter()
+        .filter(|c| match DaemonClient::connect_unix(c) {
+            Ok(mut client) => client
+                .call(serde_json::json!({"cmd": "doctor"}))
+                .map(|v| {
+                    // Chorus daemon 的 doctor 一定带 proto 与 checks
+                    v.get("proto").is_some() && v.get("checks").is_some()
+                })
+                .unwrap_or(false),
+            Err(_) => false,
+        })
+        .collect()
+}
+
 fn main() {
     if let Err(err) = run() {
         eprintln!("chorus-cli: {err}");
@@ -178,7 +237,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                              先删除它再启动：rm -f {path}"
                         )
                     } else {
-                        "daemon 尚未启动。".to_string()
+                        // 不能断言「daemon 尚未启动」：它可能正在别的 socket 上跑。
+                        // 实测：daemon 监听 /tmp/d1/real.sock 时，用错路径的 CLI
+                        // 会说「尚未启动」，用户会再起一个 daemon，越搞越乱。
+                        match find_running_daemons() {
+                            ref found if !found.is_empty() => format!(
+                                "这个路径上没有 daemon，但本机有正在运行的：\n  {}\n\
+                                 改用：chorus-cli --socket {} <子命令>",
+                                found.join("\n  "),
+                                found[0]
+                            ),
+                            _ => "daemon 尚未启动。".to_string(),
+                        }
                     };
                     format!(
                         "连接 daemon 失败（{path}）：{err}\n{hint}\n\
