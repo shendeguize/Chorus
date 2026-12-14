@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.9.80] - 2026-12-14
+
+### Fixed（照抄 getting-started 的 10 个代码块，查出两处不符）
+- **`diagnostics --to diag.zip` 其实写出的是 JSON 文本**（`file` 确认 `JSON data`）。
+  用户按 zip 解压会失败。改为 `diag.json` 并标注「JSON 文本，非 zip」。
+- **「可 Ctrl+C 中断」写死了 Ctrl+C**，而实现早在 v0.9.32 就改成
+  **按 agent 屏幕内容判断**（claude 提示 `esc to interrupt` 时是 `Esc`，多数 CLI 是 `Ctrl+C`）。
+  改为「显示 `<按键> 中断`，按键按屏幕判断，别照抄文档」。
+
+### Added
+- `check-claims` 第 7 项：文档里 `--to <文件>` 的**扩展名必须与真实输出格式一致**
+  （`diagnostics`→json、`export-html`→html）。
+  反向验证：改回 `.zip` → `FAIL 扩展名 .zip 与真实格式 json 不符`。
+
+### Note
+写检查时踩坑：正则 `--to\s+(\S+)` 会把反引号和中文括号一起吞进文件名
+（`diag.json`（**JSON`）。收紧为只匹配「字母数字/斜杠/点/横线」的路径段。
+
 ## [0.9.79] - 2026-12-14
 
 ### Fixed
