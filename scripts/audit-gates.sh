@@ -26,11 +26,15 @@ probe() { # $1=名称 $2=门禁脚本 $3=破坏命令 $4=恢复命令
   eval "$restore" >/dev/null 2>&1
 }
 
-# 工作树不干净时拒绝运行：本脚本会临时改文件，虽然都会恢复，
-# 但与未提交改动混在一起时排错很痛苦。用完也可以手动 git status 确认。
-if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+# 工作树不干净时默认拒绝运行：本脚本会临时改文件，虽然都会恢复，
+# 但与未提交改动混在一起时排错很痛苦。
+#
+# 例外：在 CI 里（设置 CHORUS_CI=1）必须能跑 —— CI checkout 后工作树是干净的，
+# 但某些 runner 会留下构建产物；此时允许运行，因为 CI 里不存在「丢用户改动」的风险。
+if [ "${CHORUS_CI:-0}" != "1" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
   echo "工作树有未提交改动，拒绝运行（本脚本会临时修改文件）。"
   echo "请先提交或 stash，再运行 ./scripts/audit-gates.sh"
+  echo "（CI 环境设置 CHORUS_CI=1 可跳过此检查）"
   exit 2
 fi
 

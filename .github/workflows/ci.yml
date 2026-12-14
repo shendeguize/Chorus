@@ -123,6 +123,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # 构建走 CI：把本地那套门禁（文档事实 / 跨端对齐 / 提示一致 /
+      # 交互可达 / ADR 一致性 / CHANGELOG 引用 / shellcheck）在 CI 上跑一遍。
+      # 此前 docs job 只查 ADR 文件存在性与绝对路径，9 道门禁在 CI 上是敞开的。
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+      - name: 门禁（check-docs 汇总）
+        run: |
+          # 需要一个可运行的 CLI 二进制来核对 help 里的子命令
+          cargo build --quiet -p chorus-cli
+          ./scripts/check-docs.sh
+      - name: 门禁自审计
+        env:
+          CHORUS_CI: "1"
+        run: ./scripts/audit-gates.sh
+      # 跨端 E2E：只跑不依赖 macOS 专属能力（pbcopy / 桌面壳 / OpenGL）的那几个，
+      # 覆盖启动参数生效性、多设备配对、跨壳一致性、doctor 自检。
+      - name: E2E（跨端可跑部分）
+        env:
+          CHORUS_CI: "1"
+        run: |
+          cargo build --quiet -p chorus-daemon -p chorus-cli
+          ./scripts/e2e-daemon-flags.sh
+          ./scripts/e2e-pairing.sh
+          ./scripts/e2e-cross-shell-health.sh
       - name: ADR 编号连续性
         run: |
           set -e

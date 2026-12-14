@@ -6071,6 +6071,27 @@ rn）
 - 本版：`ci.sh` 在 target ≥8GB 时提示清理（不自动删）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.62
 
+## V-2026-12-14-485 · CI 的 docs job 只查文件存在性，9 道门禁从未在 CI 上跑
+
+- 用户要求「构建走 CI」，核对后发现一个严重缺口：
+  **`.github/workflows/ci.yml` 的 docs job 只做两件事** ——
+  查 ADR 文件是否存在、禁止个人绝对路径。
+  而 `check-docs.sh`（含 9 道门禁：文档事实/跨端对齐/提示一致/交互可达/
+  ADR 一致性/CHANGELOG 引用/shellcheck 等）**一次都没在 CI 上运行过**。
+  也就是说：门禁只在本地跑，CI 上是敞开的。
+- 修复：docs job 增加三步 ——
+  1. `check-docs.sh`（汇总 9 道门禁）
+  2. `audit-gates.sh`（门禁自审计，证明每道门禁在该红时会红）
+  3. E2E（只跑**不依赖 macOS 专属能力**的三个）：
+     `e2e-daemon-flags` / `e2e-pairing` / `e2e-cross-shell-health`
+- **顺带修 `audit-gates.sh` 的 CI 适配**：它原本在工作树不干净时直接拒绝运行（退出码 2），
+  CI 里会因此失败。改为 `CHORUS_CI=1` 时跳过该检查（CI 不存在丢用户改动的风险）。
+- 实测（本地模拟 CI docs job）：
+  - `check-docs` ✓
+  - `audit-gates`（CHORUS_CI=1）✓ 7/7 有效
+  - 三个 E2E 分别 15s / 1s / 19s 全部通过
+- YAML 用 ruby 校验有效（4 个 job，docs 7 个 step）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
