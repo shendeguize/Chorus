@@ -5734,6 +5734,24 @@ rn）
 - 本版：分享相对路径补说明；修掉一个检查了错误名字（`share-create`）的门禁
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.47
 
+## V-2026-12-14-455 · 门禁自身有效性审计：7 个全部有效
+
+- 上一轮发现 `check-parity` 检查了错误的名字（`share-create` vs `share`），
+  这轮系统性验证**所有门禁是否真的会在该红的时候变红**。
+- 写了 `scripts/audit-gates.sh`：对每个门禁执行「故意破坏 → 必须变红 → 恢复」。
+- **审计结果：7 个门禁全部有效**（有效 7 / 假绿 0）：
+  ```
+  ✓ check-dead-code      ✓ check-parity      ✓ check-reachability
+  ✓ check-hints          ✓ check-interactive ✓ check-docs
+  ✓ check-claims
+  ```
+- **审计脚本可选**（不进 check-docs，因为它在仓库里制造临时改动），
+  用法：`./scripts/audit-gates.sh`。审计后 `git status` 干净、无残留。
+- **我自己的审计探针错了一次**：初版用 `sed` 把文档里的 `list` 改成不存在的命令，
+  但 getting-started 里**根本没有 `list` 示例**，改动等于没做 → 误报「check-claims 假绿」。
+  换成真实存在的 `agents` 后立刻报 `FAIL 上手文档引用了不存在的 CLI 命令:bogus-cmd-xyz`。
+  —— **反向验证本身也可能写错**，这是本轮最值得记的一点。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
