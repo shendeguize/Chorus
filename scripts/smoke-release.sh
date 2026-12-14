@@ -23,6 +23,10 @@ run() {
 echo "=== 发布前冒烟（端到端）"
 run "daemon 启动参数" "e2e-daemon-flags.sh"
 run "跨壳健康" "e2e-cross-shell-health.sh"
+# worktree 的 ACP 段依赖上游模型可用性。冒烟的目的是「核心链路是否通」，
+# 不是验 ACP 协议细节（那个由 CI 的完整 E2E 覆盖）—— 所以这里跳过 ACP，
+# 避免上游抖动把发布卡住。
+CHORUS_SKIP_ACP=1
 run "worktree 全流程" "e2e-worktree.sh"
 
 if [ "$fail" -ne 0 ]; then

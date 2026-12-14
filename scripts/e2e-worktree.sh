@@ -304,7 +304,12 @@ kill "$r_daemon2" 2>/dev/null || true
 echo "worktree-resume-ok: daemon 重启后 resume 回到同一 worktree"
 
 # 7) ACP 会话重启后 resume 必须能真正对话（不能是「running 但无输出」的空会话）
-if command -v claude-agent-acp >/dev/null 2>&1; then
+# ACP 段依赖上游模型可用性（session/new 会去确认模型）。
+# 上游抖动时它会红，但那是外部服务问题、不是本项目回归。
+# 默认仍然跑（CI 里能验证 ACP 链路），只在明确知道上游不可用时用 CHORUS_SKIP_ACP=1 跳过。
+if [ "${CHORUS_SKIP_ACP:-0}" = "1" ]; then
+  echo "（跳过 ACP 验证：CHORUS_SKIP_ACP=1）"
+elif command -v claude-agent-acp >/dev/null 2>&1; then
   ./target/debug/chorus-daemon --socket "$tmp/a.sock" --data-dir "$tmp/adata" >"$tmp/ad1.log" 2>&1 &
   a_daemon=$!
   for _ in $(seq 1 100); do grep -q READY "$tmp/ad1.log" 2>/dev/null && break; sleep 0.1; done
@@ -576,4 +581,9 @@ grep -q "校验通过" "$tmp/verify-ok.log" \
   || { echo "校验通过后改动丢失"; exit 1; }
 echo "worktree-merge-verify-ok: 合并后校验通过则保留改动"
 
-echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 冲突隔离 / 冲突覆盖 / 合并后校验"
+# 跳过 ACP 时不能声称验证过 ACP（否则是在报告没做的事）
+if [ "${CHORUS_SKIP_ACP:-0}" = "1" ]; then
+  echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / worktree 合并 / 连续合并 / 冲突隔离 / 冲突覆盖 / 合并后校验（ACP 段已跳过）"
+else
+  echo "e2e-worktree OK: 并行隔离 / 非仓库报错 / prune 回收 / Web 与 TUI 入口 / 重启后 resume 复用 / ACP resume / ACP 上下文恢复 / ACP 审批 / worktree 合并 / 连续合并 / 冲突隔离 / 冲突覆盖 / 合并后校验"
+fi

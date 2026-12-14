@@ -266,6 +266,42 @@ pub fn block_matches(block: &Block, query: &str) -> bool {
 }
 
 /// 从对话块中汇总「成果」清单（用于右侧成果面板）。
+/// 从会话说 tail 文本里提取成果（**统一入口**）。
+///
+/// 为什么必须统一：成果有三处消费方 —— 导出、搜索、侧栏徽章计数。
+/// 三处各自实现过一遍，于是同一个缺陷（只扫 40 行终端屏幕）分别发作了三次：
+/// v0.9.97 导出只出 10 条、v0.9.98 搜索只报 39 处、v0.9.99 徽章数字偏小。
+/// 收敛成一个函数，"改对一处"就等于"三处都对"。
+///
+/// 做法：屏幕还原（负责被光标控制序列打散的排版）+ 原始文本（补回滚出屏幕的部分），
+/// 按 `title + detail` 去重合并。
+pub fn results_from_tail(tail: &str) -> Vec<(usize, String, bool)> {
+    let mut emulator = chorus_term::Emulator::new(40, 200);
+    let _ = emulator.feed(tail.as_bytes());
+    let mut blocks = parse_blocks(&emulator.screen_text());
+    let mut seen: std::collections::HashSet<String> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Result { title, detail, .. } => Some(format!("{title}\u{1}{detail}")),
+            _ => None,
+        })
+        .collect();
+    for block in parse_blocks(tail) {
+        if let Block::Result {
+            ref title,
+            ref detail,
+            ..
+        } = block
+        {
+            let key = format!("{title}\u{1}{detail}");
+            if seen.insert(key) {
+                blocks.push(block);
+            }
+        }
+    }
+    collect_results(&blocks)
+}
+
 pub fn collect_results(blocks: &[Block]) -> Vec<(usize, String, bool)> {
     blocks
         .iter()

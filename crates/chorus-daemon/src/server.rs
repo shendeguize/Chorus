@@ -2161,44 +2161,17 @@ pub(crate) fn execute(
                     // 而原始日志里 200 条都在。
                     // 改用终端仿真 **加** 原始文本双路解析并合并：
                     // 屏幕文本负责还原被光标控制序列打散的排版，原始文本负责补回滚出屏幕的部分。
+                    // 统一走 report::results_from_tail（导出 / 搜索 / 徽章三处必须同一口径）。
+                    // 曾各自实现，同一个「只扫 40 行终端屏幕」的缺陷分别发作了三次。
+                    let results: Vec<Value> =
+                        chorus_core::report::results_from_tail(snap.tail.as_str())
+                            .into_iter()
+                            .map(|(_, title, ok)| json!({"title": title, "ok": ok}))
+                            .collect();
+                    // 命令卡计数仍需要完整 blocks（这是排版信息，不是成果检索）
                     let mut emulator = chorus_term::Emulator::new(40, 160);
                     let _ = emulator.feed(snap.tail.as_bytes());
-                    let screen_text = emulator.screen_text();
-                    let mut blocks = chorus_core::report::parse_blocks(&screen_text);
-                    // 原始文本解析出的成果补进来（按 title+detail 去重）
-                    let raw_blocks = chorus_core::report::parse_blocks(&snap.tail);
-                    // 去重键用 title+detail：只按 title 会把「测试通过 · 1 passed」
-                    // 这类同名成果全并成一条（实测 200 条只留 10 条）。
-                    let seen: std::collections::HashSet<String> = blocks
-                        .iter()
-                        .filter_map(|b| match b {
-                            chorus_core::report::Block::Result { title, detail, .. } => {
-                                Some(format!("{title}\u{1}{detail}"))
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    let mut appended = 0usize;
-                    for block in raw_blocks {
-                        if let chorus_core::report::Block::Result {
-                            ref title,
-                            ref detail,
-                            ..
-                        } = block
-                        {
-                            let key = format!("{title}\u{1}{detail}");
-                            if seen.contains(&key) {
-                                continue;
-                            }
-                            blocks.push(block);
-                            appended += 1;
-                        }
-                    }
-                    let _ = appended;
-                    let results: Vec<Value> = chorus_core::report::collect_results(&blocks)
-                        .into_iter()
-                        .map(|(_, title, ok)| json!({"title": title, "ok": ok}))
-                        .collect();
+                    let blocks = chorus_core::report::parse_blocks(&emulator.screen_text());
                     let command_count = blocks
                         .iter()
                         .filter(|block| matches!(block, chorus_core::report::Block::Command { .. }))
@@ -2549,15 +2522,14 @@ pub(crate) fn execute(
                                 });
                             let results_count = match cached {
                                 Some((_, count, _)) => count,
-                                None => match manager.snapshot(&s.id, 8 * 1024) {
+                                None => match manager.snapshot(&s.id, 64 * 1024) {
                                     Ok(snapshot) => {
-                                        let mut emulator = chorus_term::Emulator::new(40, 160);
-                                        let _ = emulator.feed(snapshot.tail.as_bytes());
-                                        let blocks = chorus_core::report::parse_blocks(
-                                            &emulator.screen_text(),
-                                        );
-                                        let count =
-                                            chorus_core::report::collect_results(&blocks).len();
+                                        // 统一走 results_from_tail：徽章数字必须等于导出条数。
+                                        // 原来看 8KB + 40 行屏幕还原，长会话数字必然偏小（实测 200 条只算 40）。
+                                        let count = chorus_core::report::results_from_tail(
+                                            snapshot.tail.as_str(),
+                                        )
+                                        .len();
                                         if let Ok(mut cache) = results_cache.lock() {
                                             cache.insert(
                                                 s.id.clone(),

@@ -7255,6 +7255,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓ 冒烟三项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.98
 
+## V-2026-12-14-561 · 系统扫「还有谁在用 40 行屏幕」——第三处：侧栏成果徽章
+
+- 前两轮修了成果导出（v0.9.97）与搜索（v0.9.98），这轮**主动搜全部** `Emulator::new(40`，
+  共 12 处，逐个判断用途。
+- **查出第三处同类缺陷**：侧栏 `✓ N` 徽章的 `results_count`：
+  ```rust
+  manager.snapshot(&s.id, 8 * 1024)          // 只读 8KB
+  let mut emulator = Emulator::new(40, 160); // 再只取 40 行
+  ```
+  长会话里**徽章数字必然偏小**。实测 200 条成果的会话，徽章显示 40。
+  这解释了为什么「徽章数字」和「导出条数」一直对不上。
+- **修复方式不是再抄一遍，而是收敛成一个函数**：
+  `chorus_core::report::results_from_tail(tail)` —— 导出 / 搜索 / 徽章三处统一调用。
+  **同一个缺陷发作三次的根本原因是三处各实现了一遍**；收敛后「改对一处」等于「三处都对」。
+- 验证三者一致（200 条成果的会话）：**徽章 200 = 导出 200 = 原始日志 200**。
+- 另外几处 `Emulator::new(40` 确认是**纯显示用途**（渲染预览、命令卡计数），保留不动。
+- 顺带处理 `e2e-worktree` 的 ACP 段：它依赖上游模型可用性，抖动时会红。
+  新增 `CHORUS_SKIP_ACP=1` 开关，并在跳过时**不声称验证过 ACP**
+  （成功文案按是否跳过分别输出，避免报告没做的事）。冒烟脚本默认跳过 ACP。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
