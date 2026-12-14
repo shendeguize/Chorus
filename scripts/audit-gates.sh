@@ -26,11 +26,21 @@ probe() { # $1=名称 $2=门禁脚本 $3=破坏命令 $4=恢复命令
   eval "$restore" >/dev/null 2>&1
 }
 
+# 工作树不干净时拒绝运行：本脚本会临时改文件，虽然都会恢复，
+# 但与未提交改动混在一起时排错很痛苦。用完也可以手动 git status 确认。
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  echo "工作树有未提交改动，拒绝运行（本脚本会临时修改文件）。"
+  echo "请先提交或 stash，再运行 ./scripts/audit-gates.sh"
+  exit 2
+fi
+
 echo "=== 门禁有效性审计（每项都是「破坏 → 应变红」）"
 
+# 注意：用 cp 备份而不是 git checkout —— 后者会丢弃该文件**未提交的改动**，
+# 在有 in-progress 工作时运行会把用户的工作一起清掉。
 probe "check-dead-code" "scripts/check-dead-code.sh" \
-  "printf '\n/// audit probe\npub fn audit_probe_never_called() -> u32 { 42 }\n' >> crates/chorus-client/src/lib.rs" \
-  "git checkout crates/chorus-client/src/lib.rs"
+  "cp crates/chorus-client/src/lib.rs /tmp/audit-deadcode.bak && printf '\n/// audit probe\npub fn audit_probe_never_called() -> u32 { 42 }\n' >> crates/chorus-client/src/lib.rs" \
+  "mv -f /tmp/audit-deadcode.bak crates/chorus-client/src/lib.rs"
 
 probe "check-parity" "scripts/check-parity.sh" \
   "sed -i.bak 's/|\${DESK}:WorktreeMerge/|\${DESK}:nonexistent/' scripts/check-parity.sh" \
