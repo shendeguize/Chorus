@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.61] - 2026-12-14
+
+### Added
+- **缓存清理脚本** `scripts/clean-cache.sh`（三档：`--dry-run` / 默认 / `--aggressive`）。
+  Cargo 会为依赖的每个构建脚本保留**历史哈希目录**，反复构建/切分支后累积。
+  本项目曾累积到 **77 GB 并写满磁盘**，导致 daemon 静默失败、E2E 报出无关错误。
+  - 默认档：每个 crate 的 `build/<hash>` 只保留最新一个 + 删 `incremental`，
+    **不影响已构建产物**
+  - 实测：`target` **11 GB → 2.8 GB**（释放 8 GB），清理后增量构建仍只需 **9s**
+
+### Changed
+- **本地 CI 默认不再重复 CI 的工作**。`scripts/ci.sh` 明确「跨平台构建以
+  GitHub Actions 为准」，本地默认只跑 fmt/clippy/test/docs：
+
+  | 模式 | 耗时 |
+  | --- | --- |
+  | 本地默认 | **137s** |
+  | `--cross --spikes --e2e`（等价全量） | **15min+** |
+
+### Fixed
+- **macOS 自带 bash 3.2 没有 `mapfile`** —— 写清理脚本时踩到，改用 `for h in $(ls ...)`。
+
+### Note
+构建与本地存储策略已写入 `docs/plan/quality-report.md` 第七节，作为长期约定。
+
 ## [0.9.60] - 2026-12-14
 
 ### Changed
