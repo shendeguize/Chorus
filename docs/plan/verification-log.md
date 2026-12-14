@@ -6092,6 +6092,21 @@ rn）
   - 三个 E2E 分别 15s / 1s / 19s 全部通过
 - YAML 用 ruby 校验有效（4 个 job，docs 7 个 step）。
 
+## V-2026-12-14-486 · 门禁进 CI 后立刻失败：真实缺陷（本地跑得出、CI 跑不出）
+
+- 上轮把 9 道门禁接进 CI 的 docs job，**真实 CI 上立刻失败**：
+  ```
+  FAIL 单元/集成测试数: 文档=219 实际=0
+  ```
+- 根因：`check-docs.sh` 用 `cargo test --workspace -- --list` 数测试，
+  而 docs job 只 `cargo build` 了 CLI，**测试没有被编译** → 取到 0 个。
+  本地之所以「一直通过」，是因为本地早就编译过测试。
+- **这正是本轮把门禁接进 CI 的价值**：这个缺陷在本地永远暴露不出来。
+- 修复两处：
+  1. CI docs job 增加 `cargo test --workspace --no-run --quiet`（只编译不执行）
+  2. `check-docs.sh` 在取不到测试列表时**明确提示「测试可能未编译」**，
+     而不是静默按「实际 0 个」判定 —— 后者会给出误导性的失败信息
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -15,7 +15,13 @@ report() {
   fi
 }
 
+# 测试可能尚未编译（CI 的 docs job 只 build 二进制时就会这样）。
+# 取不到任何测试说明**环境没准备好**，而不是「实际 0 个测试」——
+# 后者会让文档核对给出误导性的失败（CI 上实测踩到）。
 tests_actual=$(cargo test --workspace -- --list 2>/dev/null | grep -c ": test$" || true)
+if [ "${tests_actual:-0}" -eq 0 ]; then
+  echo "提示：未取到测试列表（测试可能未编译）。先跑 cargo test --workspace --no-run"
+fi
 e2e_actual=$(grep -cE '^  .*\./scripts/e2e-.*\.sh' scripts/ci.sh || true)
 adr_last=$(ls docs/adr/ | grep -oE '^0[0-9]{3}' | grep -v '^0000$' | sort | tail -1)
 adr_count=$(ls docs/adr/ | grep -E '^0[0-9]{3}-' | grep -v '^0000' | wc -l | tr -d ' ')
