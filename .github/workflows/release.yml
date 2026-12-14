@@ -96,6 +96,10 @@ jobs:
             cp docs/LINUX-NO-DESKTOP.txt "dist/$name/LINUX-先读我-无桌面壳.txt"
           fi
           cd dist && tar -czf "${name}.tar.gz" "$name"
+          # 就近体检产物：解包后实际运行（各平台上真跑自己那份），
+          # 并检查 glibc 下限 / 平台说明文件。不合格则整个发布失败。
+          cd ..
+          ./scripts/verify-artifact.sh "dist/${name}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: chorus-${{ matrix.target }}

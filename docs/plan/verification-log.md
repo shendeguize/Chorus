@@ -6412,6 +6412,28 @@ rn）
 - README 的「各平台运行前提」表已写明 glibc ≥ 2.35。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.69
 
+## V-2026-12-14-507 · 把「产物体检」自动化：`verify-artifact.sh` 进构建 job
+
+- 前五轮（105–109）发现的打包问题全靠人工下载检查，不可持续。
+  写成 `scripts/verify-artifact.sh`，在**每个平台的构建 job 里就地跑**。
+- 检查五项：
+  1. 三个可执行文件在（Windows 带 `.exe`）
+  2. 四份文档在
+  3. 平台专属说明文件在（Windows / Linux）
+  4. **Linux 的 glibc 下限 ≤ 2.35**（用 `strings` 查符号版本）
+  5. **真的跑一次**：从包内二进制起 daemon（TCP）→ 建会话 → 收到输出
+     （仅当本机能执行该平台二进制时；否则明确打印跳过）
+- **写这个脚本时连踩三个自己的坑，全部当场修掉**：
+  1. 架构匹配写成 `aarch64-*`，而包名是 `chorus-aarch64-...` → 漏了前导 `*`
+  2. glibc 比较方向写反（`sort -V | head -1 == ver`），把 2.39 判成 ok
+  3. **第 8、9 次中文紧邻变量名**：`TCP $port）`、`要求 $top，` → `unbound variable`
+- **双向验证**：
+  | 产物 | 结果 |
+  | --- | --- |
+  | v0.9.68 Linux（GLIBC 2.39） | `体检未通过` ✓ 被拦住 |
+  | v0.9.69 Linux（GLIBC 2.34） | `体检通过` ✓ |
+  | v0.9.69 aarch64 macOS | `体检通过`，且**实际启动 daemon 并拿到会话输出** ✓ |
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
