@@ -77,7 +77,9 @@ TUI 里 `i` 输入、回车发送；`j/k` 切换会话；`q` 退出。
 
 - 有输出时正常滚动
 - 超过 20 秒无输出 → 显示「已静默 Ns」
-- 超过 3 分钟 → 显示「可能已卡住，可 Ctrl+C 中断」
+- 超过 3 分钟 → 显示「可能已卡住，可 <按键> 中断」
+  —— 按键**按 agent 屏幕内容判断**：claude 提示 `esc to interrupt` 时显示 `Esc`，
+  多数 CLI 显示 `Ctrl+C`。别照抄文档，看状态栏写的是哪个。
 
 如果 agent 要执行工具（写文件/跑命令），会弹出**审批**：`y` 批准、`n` 拒绝、
 `d` 展开看具体会改哪些行。
@@ -142,9 +144,9 @@ chorus-daemon --http 127.0.0.1:8080 --ws 127.0.0.1:8081 --token mytoken &
 | --- | --- |
 | `Connection refused` | socket 残留：`rm -f /tmp/chorus.sock` 后重启 daemon |
 | `agent 未安装` | 先在该终端装好 agent 并登录，再 `chorus-cli agents --refresh` |
-| 状态栏「可能已卡住」 | `Ctrl+C` 中断，问 agent 换个思路 |
+| 状态栏「可能已卡住」 | 按状态栏给出的键中断（Esc 或 Ctrl+C，按 agent 而定），再问 agent 换个思路 |
 | 审批弹窗看不懂 | 按 `d` 展开 diff，看清具体改哪些行再决定 |
-| 想收集问题现场 | `chorus-cli diagnostics --to diag.zip` |
+| 想收集问题现场 | `chorus-cli --socket /tmp/chorus.sock diagnostics --to diag.json`（**JSON 文本**，非 zip） |
 
 ## 下一步
 

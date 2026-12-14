@@ -132,4 +132,39 @@ if missing:
 print(f"ok   CHANGELOG 引用的文件均存在（{len(paths)} 个路径）")
 PY
 
+# 7) 文档里的 `--to <文件>` 扩展名必须与真实输出格式一致。
+#    实测踩到：getting-started 写 `diagnostics --to diag.zip`，
+#    而该命令写入的是 JSON 文本，用户按 zip 解压会失败。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+issues = []
+# 命令 → 真实输出格式
+FORMATS = {
+    "diagnostics": ("json", {"json"}),
+    "export-html": ("html", {"html", "htm"}),
+}
+for doc in ("docs/getting-started.md", "docs/RELEASE-NOTES-HEADER.md"):
+    path = pathlib.Path(doc)
+    if not path.exists():
+        continue
+    for line in path.read_text().split("\n"):
+        for cmd, (fmt, ok_ext) in FORMATS.items():
+            if cmd not in line or "--to" not in line:
+                continue
+            # 只取「像文件路径」的那一段：允许字母数字/斜杠/点/横线，
+            # 避免把反引号、中文括号、加粗标记一起吞进来（实测踩到）。
+            m = re.search(r"--to\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)", line)
+            if not m:
+                continue
+            target = m.group(1)
+            ext = target.rsplit(".", 1)[-1].lower() if "." in target else ""
+            if ext and ext not in ok_ext:
+                issues.append(f"{doc}: `{cmd} --to {target}` 扩展名 .{ext} 与真实格式 {fmt} 不符")
+if issues:
+    for i in issues:
+        print("FAIL " + i)
+    sys.exit(1)
+print("ok   文档中 --to 的文件扩展名与输出格式一致")
+PY
+
 exit "$fail"

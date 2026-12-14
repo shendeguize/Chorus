@@ -6689,6 +6689,23 @@ rn）
 - 新增的 `check-quickstart.sh` 在 CI 三平台运行，五项断言全过。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.79
 
+## V-2026-12-14-522 · 照抄 getting-started 的每一步：查出两处文档与实现不符
+
+- 上轮验了发布页，这轮把 **docs/getting-started.md 的 10 个代码块逐个照抄执行**。
+- 走通的：daemon 启动 / `doctor` 10 项 / 建会话 / `tail --screen` / `export-results` /
+  `export-html` / `agents --refresh`。
+- **查出两处不一致**：
+  1. **`diagnostics --to diag.zip` 其实写出的是 JSON 文本**（`file` 命令确认
+     `JSON data`，13 KB）。用户按 zip 解压会失败。改为 `diag.json` 并标注「JSON 文本，非 zip」。
+  2. **「可 Ctrl+C 中断」写死了 Ctrl+C**，而实现早在 v0.9.32 就改成
+     **按 agent 屏幕内容判断**（claude 是 `Esc`，多数 CLI 是 `Ctrl+C`）。
+     改为「显示 `<按键> 中断`，按键按屏幕判断，别照抄文档」。
+- 新增门禁（`check-claims` 第 7 项）：文档里 `--to <文件>` 的**扩展名必须与真实输出格式一致**
+  （`diagnostics`→json、`export-html`→html）。
+  反向验证：改回 `.zip` → `FAIL 扩展名 .zip 与真实格式 json 不符`。
+- 写检查时踩了一个坑：正则 `--to\s+(\S+)` 会把反引号和中文括号一起吞进文件名
+  （`diag.json`（**JSON`）。收紧为只匹配「字母数字/斜杠/点/横线」的路径段。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
