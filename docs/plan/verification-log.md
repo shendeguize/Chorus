@@ -5813,6 +5813,12 @@ rn）
 - 可达性门禁新增「配置查看」行，反向验证有效；门禁审计 7/7 仍有效。
 - **这项没有查到缺陷** —— 纯补齐。桌面此前只是没有入口，能力本身在 daemon 侧正常。
 
+## V-2026-12-14-462 · v0.9.51 发布（桌面配置查看）
+
+- tag `v0.9.51` → release workflow 全绿，5 个产物
+- 本版：桌面 `A` 面板显示已设置的环境变量与非法值
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.51
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
