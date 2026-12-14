@@ -5964,6 +5964,21 @@ rn）
 - 本版：修正 README 两处面向用户的夸大（凭据存储 / chorus-server），并加门禁
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.57
 
+## V-2026-12-14-475 · CHANGELOG 承诺核对：三个角度都没查出问题
+
+- 连续三轮查「文档与实现一致」（ADR → README），这轮查 CHANGELOG。
+  三个角度：
+  1. **引用的文件是否存在**：34 个路径里只有 `meta.json` 找不到 ——
+     但它是运行时产物（`<session>.meta.json`），不是仓库文件。**全部准确**。
+  2. **脚本是否被引用**：`scripts/*.sh` 全部在某处被调用，**无孤立脚本**。
+  3. **E2E 断言名是否存在于脚本**：57 个名字里只有 `acp-rejected-ok` 找不到，
+     而 CHANGELOG 原文写的是「`acp-dialog-ok`（替换上轮的 `acp-rejected-ok`）」
+     —— **是被替换掉的旧断言，历史记录本该保留**，不是缺陷。
+- 结论：**CHANGELOG 是可靠的**，这轮如实记录「没查出问题」，不编造。
+- 仍把角度 1 做成检查（`check-claims.sh` 第 6 项）：CHANGELOG 引用的仓库文件必须存在
+  （裸文件名允许在 scripts/crates/docs 内解析；`.json` 视为运行时产物跳过）。
+  反向验证：插入 `scripts/nonexistent-script-xyz.sh` → 立刻 FAIL。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

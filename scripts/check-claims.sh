@@ -105,4 +105,31 @@ PY
   fi
 fi
 
+# 6) CHANGELOG 里引用的仓库文件必须存在（裸文件名允许在标准目录内解析）。
+#    CHANGELOG 是公开承诺，引用一个不存在的脚本会让人以为有那个能力。
+python3 - <<'PY' || fail=1
+import pathlib, re, subprocess, sys
+text = pathlib.Path('CHANGELOG.md').read_text()
+paths = set(re.findall(r'`([a-zA-Z0-9_./-]+\.(?:sh|rs|md|toml|html|yml))`', text))
+def resolve(p):
+    if pathlib.Path(p).exists():
+        return True
+    if '/' in p:
+        return False
+    for d in ('scripts', 'crates', 'docs', 'docs/plan', 'docs/adr', '.github/workflows'):
+        out = subprocess.run(['find', d, '-name', p, '-print', '-quit'],
+                             capture_output=True, text=True).stdout.strip()
+        if out:
+            return True
+    return False
+# meta.json / *.json 属于运行时产物，不是仓库文件
+missing = sorted(p for p in paths
+                 if not p.startswith('/') and '*' not in p
+                 and not p.endswith('.json') and not resolve(p))
+if missing:
+    print(f"FAIL CHANGELOG 引用了不存在的文件: {' '.join(missing)}")
+    sys.exit(1)
+print(f"ok   CHANGELOG 引用的文件均存在（{len(paths)} 个路径）")
+PY
+
 exit "$fail"
