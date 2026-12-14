@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.82] - 2026-12-14
+
+### Fixed
+- **README 里同样的坏示例没跟着改**。上轮修了 `getting-started` 的
+  `--verify "cargo test"`，但 README 第 68 行的同一个问题还在
+  —— 修一处漏一处的老毛病。现改为「`<你的测试命令>`」并列出各语言写法。
+- **`clients/vscode` 版本漂移**：`package.json` 是 `0.4.0`，而 `package-lock.json`
+  一直是 `0.0.0`（自实现扩展那次就漂移了）。虽不导致 `npm ci` 失败，但会误导排查的人。
+  已提交同步后的 lock，并加门禁。
+
+### Added
+- **把「踩了 10 次的老毛病」做成自动检查**：`scripts/audit-shell-vars.sh` 扫描
+  「`$var` 紧邻非 ASCII 字符」的写法（`echo "…（$var）"` 会被解析成变量 `var）`）。
+  - 第一次运行就查出 **14 处**（含 7 处尚未触发的隐患），全部修正为 `${var}`
+  - 接入 `check-docs`，这个错误类型从此不会再出现
+
+### Verified
+README 的 bash 代码块逐个验证：`build-macos-app.sh --install`、
+mobile-core 的 uniffi-bindgen（生成 .swift/.h/.modulemap）、
+VSCode 扩展 `npm install && npm run compile` 均通过。
+
 ## [0.9.81] - 2026-12-14
 
 ### Fixed
