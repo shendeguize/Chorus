@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.78] - 2026-12-14
+
+### Added
+- **CI 环境前提门禁**：凡是 job 里用到 `git describe/tag/log`，该 job 的 checkout
+  必须 `fetch-depth: 0`（默认浅克隆既无父提交也无历史 tag）。
+  这条来自 v0.9.72–v0.9.77 连续五轮的排查 —— 前四轮都在改逻辑，真因是浅克隆。
+  **把教训变成机制，而不是只写在文档里。**
+
+### Verified
+- 反向验证：删掉 `fetch-depth: 0` → `FAIL 发布 job 的 checkout 未设 fetch-depth: 0`
+- 顺带核对其余 3 个 checkout（verify / build-cli / build-macos-app）：
+  都只跑测试与构建，版本号从 `Cargo.toml` 读，**确实不需要完整历史**
+- 全量验证：fmt ✓ clippy ✓ 219 tests ✓ 门禁审计 7/7 ✓ 产物体检审计 5/5 ✓
+
+### Note
+写这个检查时踩了一个坑：**不能在 bash heredoc 里的 Python 正则中直接写 `\n`** ——
+会被外层 shell 吃掉转义，报 `SyntaxError: unterminated string literal`。
+改用 `chr(10)` / `chr(92)` 拼接才通过。
+
 ## [0.9.77] - 2026-12-14
 
 ### Fixed
