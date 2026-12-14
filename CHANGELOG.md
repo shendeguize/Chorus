@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.81] - 2026-12-14
+
+### Fixed
+- **上手文档的 worktree 示例是「必然失败」的命令**。原文写：
+  ```bash
+  --verify "cargo test"
+  ```
+  在**非 Rust 项目**里 `cargo test` 直接报「找不到 Cargo.toml」→ 每次合并都被回滚，
+  读者会以为 Chorus 的合并功能坏了。
+  - 示例改为 `make test`，并列出 Rust/Node/Python 各自该写什么
+  - 补充建议：「先不带 `--verify` 合并一次，确认无误，再逐步加上校验」
+- **「校验命令不存在」与「校验真的失败」提示完全相同**：
+  ```
+  命令不存在: 合并后校验失败，已回滚主仓库：校验命令返回非 0
+  真的失败:   合并后校验失败，已回滚主仓库：校验命令返回非 0
+  ```
+  用户无法区分「我命令写错了」和「我的代码坏了」。
+  - 修复：用退出码 127 / `command not found` 判定，前者提示
+    「校验命令无法执行（命令不存在或不在 PATH 中）：<cmd>」
+
+### Added
+- E2E `verify-missing-cmd-ok`：断言两种情况的提示不同，且真失败不被误报成「无法执行」。
+
+### Verified
+照抄 worktree 段走通的：`worktree-status`（改动文件数 + shortstat）、
+`worktree-merge --verify`、校验失败自动回滚主仓库。
+
 ## [0.9.80] - 2026-12-14
 
 ### Fixed（照抄 getting-started 的 10 个代码块，查出两处不符）
