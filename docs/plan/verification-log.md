@@ -6810,6 +6810,14 @@ rn）
 - 反向验证：把 README 改回那行多命令 → `FAIL README.md:217: 一条命令里塞了多条（用 / 分隔）`。
 - `check-quickstart` 已在三平台 CI 中运行，因此两层检查都会自动执行。
 
+## V-2026-12-14-531 · v0.9.84 发布（检查必须真的读文档）
+
+- tag `v0.9.84` → 发布成功。
+- 本版：修 README 里用 `/` 拼接 4 条命令的写法；
+  `check-quickstart` 补上真正从文档提取的结构层。
+- 全量验证：fmt ✓ 219 tests ✓ check-docs ✓；两层检查在三平台 CI 中运行。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.84
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
