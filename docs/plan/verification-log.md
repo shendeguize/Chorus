@@ -7182,6 +7182,24 @@ rn）
 - 修复 2：`e2e-worktree` 的 ACP 段在创建失败时整段跳过（与 v0.9.86 修的同类问题一致），
   并把 `acp-resume-ok` 的打印收进 `if` 内（否则跳过时仍会打印成功）。
 
+## V-2026-12-14-556 · v0.9.96 发布（发版前先跑真实链路）— CI 侧证据
+
+- tag `v0.9.96` → 7/7 job 成功。
+- **从 CI 日志确认冒烟在发布前真实执行**：
+  ```
+  发布前冒烟（端到端）
+    daemon 启动参数        ok   (15s)
+    跨壳健康               ok   (16s)
+    worktree 全流程         ok   (40s)
+  冒烟通过：三个端到端链路均正常
+  ```
+- 发版闸门现在的完整顺序：
+  ```
+  测试 → 14 道门禁 → 门禁自审计 → 产物体检自审计 → **发布前冒烟（3 个 E2E）**
+  → 四平台构建（每个构建后体检自己那份产物）→ 发布
+  ```
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.96
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
