@@ -6746,6 +6746,23 @@ rn）
   重试后 push 成功。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.81
 
+## V-2026-12-14-526 · 上轮只改了一半：README 里同样的坏示例还在
+
+- 上轮把 getting-started 的 `--verify "cargo test"` 改掉了，**README 第 68 行的同一个问题没改**
+  —— 修一处漏一处的老毛病。
+- 本轮把 README 的 bash 代码块也逐个验证：
+  - `build-macos-app.sh --install`：参数与「装到 `~/Applications`」的说法一致 ✓
+  - `cargo build -p chorus-mobile-core` + uniffi-bindgen：生成 `.swift/.h/.modulemap` ✓
+  - `cd clients/vscode && npm install && npm run compile`：编译通过 ✓
+  - README 的 `--verify "cargo test"` → 改为 `"<你的测试命令>"` 并列出各语言写法
+- **顺带发现一个数据不一致**：`clients/vscode/package.json` 是 `0.4.0`，
+  而 `package-lock.json` 一直是 `0.0.0`（自实现扩展那次就漂移了）。
+  虽不导致 `npm ci` 失败，但会误导排查的人。已提交同步后的 lock，并加门禁。
+- **本轮最重要的产出：把「踩了 10 次的老毛病」做成自动检查**
+  `scripts/audit-shell-vars.sh` 扫描「`$var` 紧邻非 ASCII 字符」的写法。
+  第一次运行就查出 **14 处**（含 7 处尚未触发的隐患），全部修正。
+  接入 check-docs 后，这个错误类型从此不会再出现。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

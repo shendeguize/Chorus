@@ -122,7 +122,7 @@ if [ -x "/Applications/Cursor.app/Contents/Resources/app/bin/cursor" ]; then
   sleep 8
   cexit=$($CLI --socket "$tmp/d.sock" list | grep "$csid" | awk -F'\t' '{print $4}')
   [ "$cexit" = "running" ] \
-    || { echo "cursor 会话秒退（state=$cexit）——默认参数可能未生效"; $CLI --socket "$tmp/d.sock" snapshot "$csid" | head -c 200; exit 1; }
+    || { echo "cursor 会话秒退（state=${cexit}）——默认参数可能未生效"; $CLI --socket "$tmp/d.sock" snapshot "$csid" | head -c 200; exit 1; }
   echo "adapter-default-args-ok: cursor 不传 args 也能进入交互模式（默认带 agent 子命令）"
 else
   echo "（跳过 cursor 默认参数验证：未安装 Cursor）"

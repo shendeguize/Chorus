@@ -65,8 +65,10 @@ E2E 覆盖清单见 [E2E 覆盖矩阵](docs/plan/e2e-coverage.md)（81 个脚本
 
 同一仓库开多个 agent 会话时，加 `--worktree` 让每个会话在自己的 `git worktree` 里工作。
 改完之后用 `worktree-status` 预览、`worktree-merge` 合并回主仓库（冲突会完全回滚，
-主仓库不干净时会拒绝合并）。加 `--verify "cargo test"` 可在合并后跑校验，
-**失败自动回滚** —— 这是 git 抓不到的语义冲突的最后防线：
+主仓库不干净时会拒绝合并）。加 `--verify "<你的测试命令>"` 可在合并后跑校验，
+**失败自动回滚** —— 这是 git 抓不到的语义冲突的最后防线。
+命令按项目来：Rust 用 `cargo test`、Node 用 `npm test`、Python 用 `python -m pytest`；
+**写成该项目里不存在的命令会导致每次合并都被回滚**。
 
 ```bash
 ./target/release/chorus-cli --socket /tmp/chorus.sock \

@@ -21,7 +21,7 @@ DAEMON=./target/debug/chorus-daemon
 CLI=./target/debug/chorus-cli
 TUI=./target/debug/chorus-tui
 for b in "$DAEMON" "$CLI" "$TUI"; do
-  [ -x "$b" ] || { echo "缺少 $b（先 cargo build）"; exit 1; }
+  [ -x "$b" ] || { echo "缺少 ${b}（先 cargo build）"; exit 1; }
 done
 
 fail=0

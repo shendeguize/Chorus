@@ -168,6 +168,28 @@ if problems:
 print('ok   CI 环境前提：用到 git 历史的 job 均已 fetch-depth: 0')
 PY
 
+# VSCode 扩展的 package.json 与 package-lock.json 版本必须一致。
+# 实测漂移过一次（package.json 0.4.0 / lock 0.0.0），
+# 虽不导致 npm ci 失败，但会误导排查的人。
+if [ -f clients/vscode/package.json ] && [ -f clients/vscode/package-lock.json ]; then
+  pkg_ver=$(grep -m1 '"version"' clients/vscode/package.json | sed 's/.*: *"//;s/".*//')
+  lock_ver=$(grep -m1 '"version"' clients/vscode/package-lock.json | sed 's/.*: *"//;s/".*//')
+  if [ "$pkg_ver" != "$lock_ver" ]; then
+    echo "FAIL clients/vscode 版本不一致：package.json=$pkg_ver lock=${lock_ver}（跑一次 npm install 同步）"; fail=1
+  else
+    echo "ok   VSCode 扩展版本一致（${pkg_ver}）"
+  fi
+fi
+
+# Shell 变量写法：`$var` 紧邻中文会被当成变量名的一部分（踩过 10 次）
+if [ -x scripts/audit-shell-vars.sh ]; then
+  if ! ./scripts/audit-shell-vars.sh >/tmp/chorus-shvars.log 2>&1; then
+    echo "FAIL Shell 变量写法:"; head -6 /tmp/chorus-shvars.log; fail=1
+  else
+    tail -1 /tmp/chorus-shvars.log
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then

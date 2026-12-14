@@ -25,7 +25,7 @@ trap cleanup EXIT
 DAEMON=./target/debug/chorus-daemon
 CLI=./target/debug/chorus-cli
 for b in "$DAEMON" "$CLI"; do
-  [ -f "$b" ] || [ -f "$b.exe" ] || { echo "缺少二进制 $b（先 cargo build）"; exit 1; }
+  [ -f "$b" ] || [ -f "$b.exe" ] || { echo "缺少二进制 ${b}（先 cargo build）"; exit 1; }
 done
 
 # 已知限制：Windows 上 daemon 尚未实现（需要 Job Object，见 ADR 0021），

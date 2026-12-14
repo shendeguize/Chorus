@@ -14,7 +14,7 @@ trap 'chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work" 2>/dev/null' EXIT
 
 BIN_D=./target/debug
 for b in chorus-daemon chorus-cli chorus-tui; do
-  [ -x "$BIN_D/$b" ] || { echo "缺少 $BIN_D/$b（先 cargo build）"; exit 1; }
+  [ -x "$BIN_D/$b" ] || { echo "缺少 $BIN_D/${b}（先 cargo build）"; exit 1; }
 done
 
 pass=0; fail=0

@@ -299,7 +299,7 @@ r_w2=$($CLI --socket "$tmp/r.sock" --json list | python3 -c "
 import json,sys
 rows=json.load(sys.stdin)
 print(next((r['workspace'] for r in rows if r['id']=='$r_new'), '?'))")
-[ "$r_w1" = "$r_w2" ] || { echo "resume 未复用 worktree（$r_w1 vs $r_w2）"; exit 1; }
+[ "$r_w1" = "$r_w2" ] || { echo "resume 未复用 worktree（$r_w1 vs ${r_w2}）"; exit 1; }
 kill "$r_daemon2" 2>/dev/null || true
 echo "worktree-resume-ok: daemon 重启后 resume 回到同一 worktree"
 

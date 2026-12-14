@@ -280,7 +280,7 @@ if [ "$rc_before" != "exit=0" ]; then
   echo "重启前状态异常：$rc_before"; exit 1
 fi
 if [ "$rc_after" != "exit=0" ]; then
-  echo "重启后已退出会话被误标（应为 exit=0，实际 $rc_after）"; exit 1
+  echo "重启后已退出会话被误标（应为 exit=0，实际 ${rc_after}）"; exit 1
 fi
 echo "restart-recovery-ok: 重启后已退出会话保持 exit=0 且 --all 可见"
 

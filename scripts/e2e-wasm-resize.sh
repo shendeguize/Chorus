@@ -57,5 +57,5 @@ rows=$(sed -n 's/.*rows=\([0-9]*\).*/\1/p' "$tmp/cdp.out" | head -1)
 [ -n "$rows" ] || { echo "未解析到页面尺寸"; cat "$tmp/cdp.out"; exit 1; }
 
 snapshot=$($CLI --socket "$tmp/d.sock" snapshot "$session")
-echo "$snapshot" | grep -q "\"rows\": ${rows}" || { echo "snapshot rows 与页面不一致（$rows）: $snapshot"; exit 1; }
+echo "$snapshot" | grep -q "\"rows\": ${rows}" || { echo "snapshot rows 与页面不一致（${rows}）: $snapshot"; exit 1; }
 echo "e2e-wasm-resize OK: WASM 按窗口同步 PTY（rows=${rows}），快照尺寸一致"

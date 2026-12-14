@@ -24,7 +24,7 @@ $CLI --socket "$tmp/d.sock" policy deny /tmp/nonexistent >/dev/null
 
 audit=$($CLI --socket "$tmp/d.sock" policy-audit)
 lines=$(printf '%s\n' "$audit" | grep -c '"action"' || true)
-[ "$lines" -eq 3 ] || { echo "审计条数不符（期望 3，实际 $lines）: $audit"; exit 1; }
+[ "$lines" -eq 3 ] || { echo "审计条数不符（期望 3，实际 ${lines}）: $audit"; exit 1; }
 echo "$audit" | grep '"allow"' | grep -q '/tmp/beta' || { echo "缺少 allow beta: $audit"; exit 1; }
 echo "$audit" | grep '"deny"' | grep -q '/tmp/alpha' || { echo "缺少 deny alpha: $audit"; exit 1; }
 echo "$audit" | grep -q '/tmp/nonexistent' && { echo "撤回不存在的规则不应留痕"; exit 1; }

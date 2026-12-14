@@ -350,7 +350,7 @@ PY
   scroll_line=$(grep -oE "scroll-demo sessions=[0-9]+ selected=[0-9]+" "$tmp/gui-scroll.log" | head -1)
   [ -n "$scroll_line" ] || { echo "侧栏滚动未执行"; tail -4 "$tmp/gui-scroll.log"; exit 1; }
   scroll_n=$(printf '%s' "$scroll_line" | sed -n 's/.*sessions=\([0-9]*\).*/\1/p')
-  [ "${scroll_n:-0}" -ge 6 ] || { echo "会话数不足（$scroll_line）"; exit 1; }
+  [ "${scroll_n:-0}" -ge 6 ] || { echo "会话数不足（${scroll_line}）"; exit 1; }
   echo "sidebar-scroll-ok: 多会话侧栏可滚动并跟随切换"
 
   # 2a18) 日志压缩提示：大输出触发压缩后，桌面应知道「早期成果可能缺失」

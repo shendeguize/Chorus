@@ -18,7 +18,7 @@ trap cleanup EXIT
 # （3 次，含一次 daemon 比源码早 13 分钟）。这里做一次轻量检查，比每次全量 build 便宜。
 _ensure_fresh() {
   local bin=$1
-  [ -x "$bin" ] || { echo "缺少二进制: $bin（先 cargo build）"; exit 1; }
+  [ -x "$bin" ] || { echo "缺少二进制: ${bin}（先 cargo build）"; exit 1; }
   if [ -n "$(find crates -name '*.rs' -newer "$bin" -print -quit 2>/dev/null)" ]; then
     echo "二进制 $bin 比源码旧，请先 cargo build（避免读到旧实现）"
     exit 1
@@ -131,7 +131,7 @@ for n in $(seq 1 5); do
 done
 sleep 4
 left=$($CLI --socket "$tmp/sm.sock" list --all 2>/dev/null | wc -l | tr -d ' ')
-[ "$left" = "0" ] || { echo "CHORUS_STORAGE_MAX_BYTES 未触发清理（剩余 $left）"; exit 1; }
+[ "$left" = "0" ] || { echo "CHORUS_STORAGE_MAX_BYTES 未触发清理（剩余 ${left}）"; exit 1; }
 echo "storage-max-ok: 超过字节上限时自动清理"
 
 # 8) 超限但已达保留下限时，doctor 必须说明「无法再清」而不是光报超限
