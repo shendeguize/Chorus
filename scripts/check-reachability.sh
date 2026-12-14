@@ -46,6 +46,7 @@ workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:works
 resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
 分享链接|${CLI}:share"|${DESK}:Request::Share|${WEB}:share-create|${TUI}:share-create
 分享列表|${CLI}:share-list|${DESK}:ShareList|${WEB}:share-list|${TUI}:share-list
+凭据管理|${CLI}:vault-set|${DESK}:VaultStatus|${WEB}:vault-save|${TUI}:vault
 分享撤销|${CLI}:share-revoke|${DESK}:ShareRevoke|${WEB}:share-revoke|${TUI}:share-revoke
 自检doctor|${CLI}:doctor|${DESK}:Request::Doctor|${WEB}:cmd: "doctor"|${TUI}:doctor
 诊断包|${CLI}:diagnostics|${DESK}:Diagnostics|${WEB}:cmd: "diagnostics"|${TUI}:diagnostics

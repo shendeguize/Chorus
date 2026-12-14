@@ -5784,6 +5784,19 @@ rn）
 - 本版：桌面 `A` 面板显示有效分享并支持数字键撤销；TUI 加 `L`/`X`
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.49
 
+## V-2026-12-14-459 · 桌面完全没有凭据管理（vault）
+
+- 对比各端 vault 覆盖：Web 21 处引用（6 个控件）、TUI 5 处、**桌面 0 处**。
+- 补：`Request::VaultStatus`，`A` 面板显示
+  `[vault] version=2 count=2 epoch=0` 与凭据名列表。
+  **只列名字不取值** —— 值可能是敏感凭据，不应在运维面板里平铺。
+- 实测：存两个 key 后桌面启动 341ms、`vault-status` 显示 `count=2`。
+- 可达性门禁新增「凭据管理」行，反向验证有效。
+- **我的探针第 4 次出错**：`vault-set` 取**位置参数** `vault-set <name> <value>`，
+  我传成 `--name X --value Y` → 键名被存成字面量 `--name`，
+  `vault-get` 便报「凭据不存在」。一度以为是存了取不出来的真缺陷，
+  用正确用法后 存/list/get/status 全部正常。**又一次「工具用错伪装成产品缺陷」。**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

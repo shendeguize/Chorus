@@ -503,6 +503,8 @@ struct Snapshot {
     plugin_lines: Vec<String>,
     /// 当前有效的分享链接（每行「[share] token · session · 剩余」）。
     share_lines: Vec<String>,
+    /// 保险库状态与凭据名（每行「[vault] …」）。
+    vault_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -567,6 +569,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         doctor_lines: Vec::new(),
         plugin_lines: Vec::new(),
         share_lines: Vec::new(),
+        vault_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -778,6 +781,8 @@ enum Request {
     Diagnostics,
     /// 插件与会话设备（插件列表 / 已配对设备）。
     PluginsAndDevices,
+    /// 保险库状态与密钥名列表（Web 有完整面板，桌面此前完全空白）。
+    VaultStatus,
     /// 列出当前有效的分享链接。
     ShareList,
     /// 撤销某个分享（token 或前 8 位）。
@@ -856,6 +861,7 @@ fn spawn_worker(
             doctor_lines: Vec::new(),
             plugin_lines: Vec::new(),
             share_lines: Vec::new(),
+            vault_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1227,6 +1233,40 @@ fn spawn_worker(
                             }
                             Err(err) => eprintln!("desktop worker doctor failed: {err}"),
                         }
+                    }
+                }
+                Ok(Request::VaultStatus) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let mut lines: Vec<String> = Vec::new();
+                        match active_client.call(serde_json::json!({"cmd": "vault-status"})) {
+                            Ok(status) => lines.push(format!(
+                                "[vault] version={} count={} epoch={}",
+                                status["version"].as_u64().unwrap_or(0),
+                                status["count"].as_u64().unwrap_or(0),
+                                status["key_epoch"].as_u64().unwrap_or(0)
+                            )),
+                            Err(err) => lines.push(format!("[vault] 状态读取失败: {err}")),
+                        }
+                        // 只列名字，不取值：值可能很敏感，不应在运维面板里平铺
+                        match active_client.call(serde_json::json!({"cmd": "vault-list"})) {
+                            Ok(value) => {
+                                let names = value["names"].as_array().cloned().unwrap_or_default();
+                                if names.is_empty() {
+                                    lines.push("[vault] （没有已存凭据）".to_string());
+                                } else {
+                                    let list: Vec<String> = names
+                                        .iter()
+                                        .filter_map(|n| n.as_str())
+                                        .take(10)
+                                        .map(str::to_string)
+                                        .collect();
+                                    lines.push(format!("[vault] 凭据: {}", list.join(" · ")));
+                                }
+                            }
+                            Err(err) => lines.push(format!("[vault] 列表读取失败: {err}")),
+                        }
+                        last_snapshot.vault_lines = lines;
+                        publish(&last_snapshot);
                     }
                 }
                 Ok(Request::ShareList) => {
@@ -1884,6 +1924,8 @@ pub struct Desktop {
     plugin_lines: Vec<String>,
     /// 当前有效的分享链接（每行「[share] token · session · 剩余」）。
     share_lines: Vec<String>,
+    /// 保险库状态与凭据名（每行「[vault] …」）。
+    vault_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -3044,6 +3086,7 @@ impl Desktop {
                     let _ = self.requests.send(Request::Doctor);
                     let _ = self.requests.send(Request::PluginsAndDevices);
                     let _ = self.requests.send(Request::ShareList);
+                    let _ = self.requests.send(Request::VaultStatus);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -4002,6 +4045,25 @@ impl gpui::Render for Desktop {
                                             theme::FAINT
                                         } else {
                                             theme::WARN
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
+                        .when(!self.vault_lines.is_empty(), |this| {
+                            let rows = self.vault_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(rows.into_iter().take(4).map(|line| {
+                                        let color = if line.contains("失败") {
+                                            theme::DANGER
+                                        } else if line.contains("（") {
+                                            theme::FAINT
+                                        } else {
+                                            theme::MUTED
                                         };
                                         div().text_xs().text_color(c(color)).child(line)
                                     })),
@@ -5142,6 +5204,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 doctor_lines: Vec::new(),
                 plugin_lines: Vec::new(),
                 share_lines: Vec::new(),
+                vault_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -5222,6 +5285,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         doctor_lines: Vec::new(),
         plugin_lines: Vec::new(),
         share_lines: Vec::new(),
+        vault_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),
