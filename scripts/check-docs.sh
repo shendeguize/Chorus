@@ -101,6 +101,19 @@ if [ -f scripts/build-macos-app.sh ]; then
   fi
 fi
 
+# Linux 发布产物的 glibc 下限：构建机版本会写进二进制。
+# ubuntu-latest（24.04）产出的二进制要求 GLIBC_2.39，Ubuntu 22.04 / Debian 12 跑不了（实测）。
+# 因此构建必须用 ubuntu-22.04，且 README 必须写明前提。
+if grep -q "x86_64-unknown-linux-gnu" .github/workflows/release.yml; then
+  if ! grep -q "ubuntu-22.04" .github/workflows/release.yml; then
+    echo "FAIL Linux 发布构建未固定在 ubuntu-22.04（会抬高 glibc 下限）"; fail=1
+  elif ! grep -q "glibc" README.md; then
+    echo "FAIL README 未写明 Linux 产物的 glibc 前提"; fail=1
+  else
+    echo "ok   Linux 产物 glibc 下限受控且已写明前提"
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then

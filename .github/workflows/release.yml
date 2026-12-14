@@ -56,7 +56,10 @@ jobs:
         include:
           - { os: macos-latest, target: aarch64-apple-darwin }
           - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          # 用 22.04 而不是 latest：产物会带上构建机的 glibc 版本下限。
+          # ubuntu-latest（24.04）产出的二进制要求 GLIBC_2.39，
+          # Ubuntu 22.04 / Debian 12 都无法运行（实测 strings 查得）。
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4

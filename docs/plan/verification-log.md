@@ -6372,6 +6372,30 @@ rn）
   | Linux | daemon/CLI/TUI/Web 可用，无桌面壳 | 启动命令 + Web token 说明 |
   | Windows | daemon 未实现 | 现状 / 原因 / 为何仍发布 |
 
+## V-2026-12-14-505 · 五个产物逐一体检：Linux 包要求 GLIBC 2.39，老发行版跑不了
+
+- 下载 v0.9.68 全部 5 个产物逐项检查（上轮只验了 macOS）。
+- 通过的：
+  - aarch64 / x86_64 macOS 包：架构正确（`Mach-O arm64` / `x86_64`）
+  - **aarch64 包实测完整可用**：daemon 启动、建会话、`snapshot` 见输出、`doctor` 10 项 ok
+  - Windows 包：`PE32+ x86-64`，含 `先读我-WINDOWS-NOT-READY.txt`
+  - Linux 包：`ELF 64-bit`，含 `LINUX-先读我-无桌面壳.txt`
+- **查出真实兼容性缺陷：Linux 产物要求 `GLIBC_2.39`**（用 `strings` 查符号版本）：
+  | 二进制 | 最高 GLIBC |
+  | --- | --- |
+  | chorus-daemon | 2.39 |
+  | chorus-cli | 2.34 |
+  | chorus-tui | 2.39 |
+  → Ubuntu 22.04（2.35）与 Debian 12（2.36）**都跑不了**，而 README 完全没写系统要求。
+- 根因：release 用 `ubuntu-latest`（= 24.04，glibc 2.39）构建，版本下限被写进产物。
+- 修两处：
+  1. Linux 构建固定 `ubuntu-22.04`（glibc 2.35，覆盖 Ubuntu 22.04+ / Debian 12+）
+  2. README 补「各平台运行前提」表（含 glibc ≥ 2.35、Rosetta、Windows 不可用）
+- 新增门禁：Linux 产物构建必须固定 22.04 且 README 必须写明 glibc 前提。
+  反向验证：改回 `ubuntu-latest` → `FAIL Linux 发布构建未固定在 ubuntu-22.04`。
+- 注：x86_64 macOS 包在本机**无法实测**（未装 Rosetta，`Bad CPU type`）——
+  这是环境限制，不是产品问题，已在 README 注明需要 Rosetta 2。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

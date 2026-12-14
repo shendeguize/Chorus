@@ -183,6 +183,16 @@ TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出
 - `Chorus-macos-app.zip`：macOS 桌面壳（解压后拖入「应用程序」；未签名版本首次打开需右键 → 打开）
 - `chorus-<target>.tar.gz`：daemon + CLI + TUI 三件套（macOS arm64/intel、Linux x86_64、Windows x86_64）
 
+**各平台运行前提**：
+
+| 包 | 前提 |
+| --- | --- |
+| `Chorus-macos-app.zip` | macOS 13+；未签名，首次打开需右键 → 打开（包内有说明） |
+| `chorus-aarch64-apple-darwin` | Apple Silicon |
+| `chorus-x86_64-apple-darwin` | Intel Mac，或 Apple Silicon + Rosetta 2 |
+| `chorus-x86_64-unknown-linux-gnu` | **glibc ≥ 2.35**（Ubuntu 22.04+ / Debian 12+）；更老的发行版需自行从源码构建 |
+| `chorus-x86_64-pc-windows-msvc` | **当前不可用**（daemon 未实现，包内有说明） |
+
 从源码：
 
 ```bash
