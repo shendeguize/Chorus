@@ -15,10 +15,24 @@ broken=()
 
 probe() { # $1=名称 $2=门禁脚本 $3=破坏命令 $4=恢复命令
   local name=$1 gate=$2 breakcmd=$3 restore=$4
+  # 先记录「未破坏时门禁是否通过」：若它本来就不通过，后面的失败不能算作「有效」。
+  local before_ok=0
+  eval "./$gate" >/dev/null 2>&1 && before_ok=1
   eval "$breakcmd" >/dev/null 2>&1
+  local break_rc=$?
   if eval "./$gate" >/tmp/gate-audit.log 2>&1; then
-    echo "  ✗ 假绿: ${name} —— 破坏后仍通过"
-    fail=$((fail+1)); broken+=("$name")
+    # 破坏后仍通过：可能是门禁真的没用，也可能破坏命令本身没生效。
+    # 后者会让我们误以为门禁坏了（实测：把破坏命令换成 true 时就是这样）。
+    if [ "$break_rc" -ne 0 ]; then
+      echo "  ? ${name} —— 破坏命令执行失败（rc=${break_rc}），无法判定"
+      fail=$((fail+1)); broken+=("${name}(破坏命令失败)")
+    elif [ "$before_ok" != "1" ]; then
+      echo "  ? ${name} —— 破坏前门禁就已不通过，无法判定"
+      fail=$((fail+1)); broken+=("${name}(前置不通过)")
+    else
+      echo "  ✗ 假绿: ${name} —— 破坏后仍通过"
+      fail=$((fail+1)); broken+=("${name}")
+    fi
   else
     echo "  ✓ 有效: ${name}"
     pass=$((pass+1))

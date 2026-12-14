@@ -6874,6 +6874,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 219 tests ✓ check-docs ✓ 门禁审计 10/10 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.86
 
+## V-2026-12-14-536 · 审计脚本自己会把「破坏失败」误报成「门禁无效」
+
+- 继续审检查自身可信度，这次看 `audit-gates.sh` 的 `probe()`。
+- **查出真实缺陷**：`probe()` 执行破坏命令后**不检查它是否成功**：
+  ```bash
+  eval "$breakcmd" >/dev/null 2>&1
+  if eval "./$gate" ...; then echo "✗ 假绿: ..."   # 破坏没生效也会走到这里
+  ```
+  实测：把一个破坏命令改成 `true`（什么都不做）后，
+  审计报 `✗ 假绿: check-parity —— 破坏后仍通过` —— **门禁明明是好的，被误判成无效**。
+  这会让我以后误以为门禁坏了，去改本来正确的代码。
+- 修复：`probe()` 增加两道前置判定 ——
+  1. 破坏命令退出码非 0 → 报「破坏命令执行失败，无法判定」
+  2. 破坏前门禁本来就通过不了 → 报「前置不通过，无法判定」
+  只有「破坏前通过 + 破坏成功 + 破坏后失败」才算 `✓ 有效`。
+- 验证：把破坏命令改成 `false` → 输出 `? check-parity —— 破坏命令执行失败（rc=1），无法判定`；
+  正常路径仍是 `有效 10 / 假绿 0`。
+- **教训**：一个验证脚本如果连「我有没有真的破坏成功」都不检查，
+  它给出的「有效/无效」结论同样不可信。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
