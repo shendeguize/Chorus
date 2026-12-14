@@ -6189,6 +6189,12 @@ rn）
   - 清理脚本用了 macOS bash 3.2 不支持的 `mapfile`
 - 最终状态：`gh run view` → `conclusion: success`（9/9 job）。
 
+## V-2026-12-14-492 · v0.9.63 发布（门禁全部进 CI 并跑通）
+
+- tag `v0.9.63` → release workflow 全绿，5 个产物
+- 本版：9 道门禁 + 自审计 + 3 个跨端 E2E 由 CI 执行；修 5 个「本地通过、CI 失败」缺陷
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.63
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
