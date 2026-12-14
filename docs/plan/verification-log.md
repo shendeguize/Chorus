@@ -5797,6 +5797,12 @@ rn）
   `vault-get` 便报「凭据不存在」。一度以为是存了取不出来的真缺陷，
   用正确用法后 存/list/get/status 全部正常。**又一次「工具用错伪装成产品缺陷」。**
 
+## V-2026-12-14-460 · v0.9.50 发布（桌面凭据管理）
+
+- tag `v0.9.50` → release workflow 全绿，5 个产物
+- 本版：桌面 `A` 面板显示 vault 状态与凭据名（只列名不取值）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.50
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
