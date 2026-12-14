@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.9.57] - 2026-12-14
+
+### Fixed（README 面向用户的两处夸大）
+| README 原文 | 实际 | 性质 |
+| --- | --- | --- |
+| 「凭据**只存 OS Keychain**」 | 本地 `master.key` + `vault.enc` 加密文件，**无 keychain 依赖** | 说法与实际相反 |
+| 架构图画 `chorus-server（可选控制面）` | **无此 crate**，也未标注未实现 | 读者会以为有控制面 |
+
+- 凭据改为「加密存于本地数据目录（`master.key` + `vault.enc`）」
+- 架构图下加「↑ 尚未实现（ADR 0006 的规划）」；顶部要点同步注明
+
+### Added
+- **README 技术断言检查**（`scripts/check-claims-readme.sh`，接入 `check-docs`）：
+  README 里的技术名词（keychain/sqlite/postgres/chorus-server）必须有实现，
+  或在**附近 ±5 行**标注未实现/规划 —— 架构图这类排版标注不会与名词同行。
+  另禁止「只存 OS Keychain」这类绝对表述而没有实现。
+
+### Verified
+反向验证：删掉架构图的「尚未实现」标注 → 立刻 FAIL。门禁数 8 → 9。
+
+### Note
+README 比 ADR 更容易误导人 —— 用户第一眼就看它，而 ADR 只有维护者会翻。
+
 ## [0.9.56] - 2026-12-14
 
 ### Fixed（ADR 审计：三处文档与实现不符）
