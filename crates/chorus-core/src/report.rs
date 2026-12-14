@@ -26,6 +26,20 @@ pub enum Block {
 
 /// 从一段 agent 文本中识别「最终成果」：只在短段落且含明确结果关键词时升级为成果卡。
 pub fn classify_result(lines: &[String]) -> Option<(String, String, bool)> {
+    // 先在「段落内单行」上试匹配：命令输出常把 `$ 命令`、空行、结论放在同一段落，
+    // 整段匹配会因为行数超限或开头是 `$ cmd` 而漏掉结论。
+    // 实测：`$ npm test` + `✓ 12 passing` 同段时，`✓ 12 passing` 不会被识别为成果。
+    if lines.len() > 1 {
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(found) = classify_result(&[trimmed.to_string()]) {
+                return Some(found);
+            }
+        }
+    }
     if lines.len() > 3 {
         return None;
     }
@@ -62,7 +76,9 @@ pub fn classify_result(lines: &[String]) -> Option<(String, String, bool)> {
     if joined.contains("全部通过") || joined.starts_with("✓") {
         return Some(("全部通过".into(), joined, true));
     }
-    if joined.contains("error:") && joined.len() < 160 {
+    // Rust 编译器几乎总是输出 `error[E0599]: …` 这种带错误码的形式，
+    // 只匹配 `error:` 会把绝大多数编译错误漏掉（实测：cargo build 失败未被识别为成果）。
+    if (joined.contains("error:") || joined.contains("error[")) && joined.len() < 160 {
         return Some(("执行失败".into(), joined, false));
     }
     None
@@ -459,7 +475,7 @@ h2{border-color:#30363d}.block{background:#161b22}.block.user{background:#1c2634
 
 #[cfg(test)]
 mod tests {
-    use super::{Block, SessionMeta, escape_html, parse_blocks, results_html};
+    use super::{Block, SessionMeta, classify_result, escape_html, parse_blocks, results_html};
 
     #[test]
     fn escape_html_neutralizes_markup() {
@@ -656,5 +672,20 @@ mod tests {
     fn empty_text_has_no_blocks() {
         assert!(parse_blocks("").is_empty());
         assert!(parse_blocks("   \n\n").is_empty());
+    }
+
+    /// Rust 编译错误几乎都带错误码（`error[E0599]:`），只匹配 `error:` 会全漏。
+    #[test]
+    fn rust_error_code_is_recognised() {
+        let r = classify_result(&["error[E0599]: no method named `foo`".to_string()]);
+        assert!(r.is_some(), "带错误码的编译错误必须被识别为成果");
+        assert!(!r.unwrap().2, "应当是失败成果");
+    }
+
+    /// 纯 `error:` 形式仍然识别（回归保护）。
+    #[test]
+    fn plain_error_is_still_recognised() {
+        let r = classify_result(&["error: missing toolchain".to_string()]);
+        assert!(r.is_some());
     }
 }

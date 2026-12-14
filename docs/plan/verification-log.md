@@ -6953,6 +6953,21 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ 门禁审计 14/14 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.89
 
+## V-2026-12-14-542 · Rust 编译错误全部漏检：只认 `error:` 不认 `error[E0599]:`
+
+- 继续核对「成果展示」的质量：造了三种输出（Rust 测试通过 / Rust 编译失败 / npm 测试通过），
+  看成果面板能提取到几条。
+- **查出真实缺陷**：只提取到 **2 条**，`cargo build` 的失败没进成果。
+  根因：识别规则是 `joined.contains("error:")`，
+  而 **Rust 编译错误几乎总是 `error[E0599]:` 这种带错误码的形式** ——
+  实测 `'error:' in 'error[E0599]: …'` 为 **False**，于是绝大多数编译错误被漏掉。
+- 修复：改为 `contains("error:") || contains("error[")`。
+- 修复后实测：**2 条 → 3 条**，第三条正确显示为 `❌ 执行失败`。
+- 单测 +2（带错误码识别、纯 `error:` 回归保护），测试数 219 → **221**。
+- **过程中的一次自我修正**：我最初以为漏的是 `npm test` 的 `✓ 12 passing`，
+  还花时间改了 `classify_result` 做逐行匹配 —— 实测后才发现那条本来就被识别了
+  （标题是「全部通过」），真正漏的是 Rust 错误码。**先验证是哪一条，再改代码。**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
