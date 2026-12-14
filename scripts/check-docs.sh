@@ -190,6 +190,27 @@ if [ -x scripts/check-design-intent.sh ]; then
   fi
 fi
 
+# E2E 自动运行覆盖：ci.sh 覆盖数 + 文档声明的「不在默认路径」数必须自洽。
+# 新增脚本漏接、文档数字漂移，二者都是静默的。
+total_e2e=$(ls scripts/e2e-*.sh 2>/dev/null | wc -l | tr -d ' ')
+ran_e2e=$(for f in scripts/e2e-*.sh; do b=$(basename "$f"); grep -q "$b" scripts/ci.sh && echo x; done | wc -l | tr -d ' ')
+ci_only=$(for f in scripts/e2e-*.sh; do
+  b=$(basename "$f")
+  grep -q "$b" scripts/ci.sh && continue
+  grep -q "$b" .github/workflows/ci.yml && echo x
+done | wc -l | tr -d ' ')
+declared=$(grep -oE "另外 [0-9]+ 个不在本地默认路径上" docs/plan/e2e-coverage.md | grep -oE '[0-9]+' | head -1)
+if [ -n "$declared" ]; then
+  not_in_ci_sh=$(( total_e2e - ran_e2e ))
+  if [ "$not_in_ci_sh" -ne "$declared" ]; then
+    echo "FAIL E2E 自动运行覆盖：ci.sh 覆盖 ${ran_e2e}/${total_e2e}，即 ${not_in_ci_sh} 个不在默认路径，但文档声明 ${declared} 个"
+    fail=1
+  else
+    manual=$(( not_in_ci_sh - ci_only ))
+    echo "ok   E2E 自动运行覆盖（总 ${total_e2e} = 本地 ${ran_e2e} + 仅CI ${ci_only} + 手动 ${manual}）"
+  fi
+fi
+
 # 每个 check-*.sh 都必须在 audit-gates.sh 里有对应的 probe。
 # 否则新加的门禁永远不会被反向验证，也就不知道它到底拦不拦得住。
 unaudited=""

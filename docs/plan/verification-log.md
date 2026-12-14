@@ -7122,6 +7122,35 @@ rn）
 - 本地实测：`有效 14 / 假绿 0`，`check-docs OK`。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.94
 
+## V-2026-12-14-553 · E2E 覆盖文档写 87 个，实际 90 个
+
+- 继续查「数字与实际不符」。这轮看 E2E 覆盖矩阵的头行：
+  ```
+  共 87 个 E2E 脚本：常规 CI 运行 79 个（另有 1 个需显式开关的真实 prompt 流程），
+  按需（--real-agent / --gpui）6 个
+  ```
+- 实际核对：
+  | 项 | 数字 |
+  | --- | --- |
+  | 仓库脚本总数 | **90** |
+  | 矩阵表格条目 | 90（完整，一一对应） |
+  | `ci.sh --e2e` 覆盖 | 87 |
+  | CI `docs` job 覆盖 | 1（`e2e-daemon-flags`） |
+  | 手动触发 | 2（`e2e-perf`、`e2e-real-agent-prompt`） |
+  **头行写的 87 与 79/6 都对不上任何真实数字。**
+- 修复：头行改为「共 90 个，`--e2e` 运行 87 个；另外 3 个不在本地默认路径上（1 仅 CI + 2 手动）」，
+  并在文末补「未自动运行的脚本」逐条说明原因（性能测量需手动、真实 prompt 消耗额度）。
+- 新增门禁：**`ci.sh` 覆盖数 + 文档声明的「不在默认路径」数必须自洽**。
+  ```
+  ok   E2E 自动运行覆盖（总 90 = 本地 87 + 仅CI 1 + 手动 2）
+  ```
+  反向验证：从 `ci.sh` 摘掉一个脚本 → `FAIL ci.sh 覆盖 86/90，即 4 个不在默认路径，但文档声明 3 个`。
+- **修这个门禁本身踩了两个坑**：
+  1. 用 `grep -q "$b"` 子串匹配，`e2e-approval-policy.sh` 会被
+     `e2e-approval-policy-ui.sh` 的存在误判为已覆盖
+  2. 文档措辞从「另有」改成「另外」后，正则不再匹配 → `declared` 为空 → 门禁静默不生效
+     （若不反向验证就发现不了）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
