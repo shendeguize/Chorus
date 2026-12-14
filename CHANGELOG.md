@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.85] - 2026-12-14
+
+### Fixed
+- **门禁自己声称的项数与实际不符**。`check-reachability.sh` 输出「**12 项** × 4 端」，
+  而矩阵里实际有 **22 条** —— 扩充矩阵后忘了改输出文字，
+  **覆盖率被低估近一半，而且没人会发现**。
+  - 三个门禁（parity / reachability / hints）的项数改为**从矩阵动态统计**
+  - 现分别输出 9 / 22 / 9，与实际一致
+
+### Added
+- `audit-gates.sh` 第 6 项：**门禁声称的项数必须与实际矩阵条目一致**。
+  审计从 7 项增至 10 项（7 道门禁 + 3 项自洽检查）。
+
+### Note
+- 写这个新检查时，**被上轮刚做的 `audit-shell-vars.sh` 当场抓到**：
+  `FAIL ... audit-gates.sh:90: $gate 后紧跟非 ASCII 字符`。
+  这是那个检查第一次在真实场景里立即生效 —— 说明「把错误交给机器」确实有用。
+- 顺带踩了三个平台兼容坑（都已修）：
+  1. macOS bash 3.2 **没有 `declare -A`**
+  2. macOS awk 对正则里的 `\|` 处理不同（`illegal primary in regular expression`）
+  3. **管道会让 `while` 在子 shell 里跑**，`pass/fail` 自增丢失（显示 10 个 ✓ 却只记 7）
+
 ## [0.9.84] - 2026-12-14
 
 ### Fixed
