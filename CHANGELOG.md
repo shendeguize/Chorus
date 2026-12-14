@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.48] - 2026-12-14
+
+### Added
+- **门禁自审计**（`scripts/audit-gates.sh`）。上一版发现 `check-parity` 检查了
+  错误的名字（`share-create` vs `share`）—— **绿色不代表检查有效**。
+  这个脚本对每个门禁做「故意破坏 → 必须变红 → 恢复」的验证。
+
+### Verified
+**7 个门禁全部有效**（有效 7 / 假绿 0）：
+```
+✓ check-dead-code      ✓ check-parity      ✓ check-reachability
+✓ check-hints          ✓ check-interactive ✓ check-docs
+✓ check-claims
+```
+审计后 `git status` 干净、无残留改动。用法：`./scripts/audit-gates.sh`
+（不进 `check-docs`，因为它在仓库里制造临时改动）。
+
+### Note（反向验证本身也会写错）
+初版审计用 `sed` 把文档里的 `list` 改成不存在的命令，但 getting-started 里
+**根本没有 `list` 示例**，改动等于没做 → 误报「check-claims 假绿」。
+换成真实存在的 `agents` 后立刻报
+`FAIL 上手文档引用了不存在的 CLI 命令:bogus-cmd-xyz`。
+—— 这是本轮最值得记的一点。
+
 ## [0.9.47] - 2026-12-14
 
 ### Fixed
