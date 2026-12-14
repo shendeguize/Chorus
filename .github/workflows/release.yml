@@ -45,6 +45,12 @@ jobs:
         env:
           CHORUS_CI: "1"
         run: ./scripts/audit-gates.sh
+      # 产物体检本身也必须被反向验证：它绿了就意味着「包没问题」，
+      # 一旦它自己有 bug（比较写反、模式漏星号），坏包就会被发出去。
+      - name: 产物体检自审计
+        run: |
+          cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
+          ./scripts/audit-verify-artifact.sh
 
   build-cli:
     needs: verify

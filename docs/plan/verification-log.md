@@ -6449,6 +6449,26 @@ rn）
   发现问题（105–109 人工查）→ 修复 → **自动化校验（110）**。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.70
 
+## V-2026-12-14-509 · 产物体检本身也必须被反向验证
+
+- 上轮把 `verify-artifact.sh` 接进构建 job。这轮补它自己的有效性审计
+  `scripts/audit-verify-artifact.sh`：**故意造坏包，确认会红**。
+- 五个破坏场景全部被拦住（有效 5 / 假绿 0）：
+  | 坏包 | 结果 |
+  | --- | --- |
+  | 缺 `chorus-tui` | ✓ FAIL 缺少 chorus-tui |
+  | 缺 `CHANGELOG.md` | ✓ FAIL 缺少 CHANGELOG.md |
+  | Linux 包缺说明 | ✓ FAIL 缺少 Linux 说明 |
+  | Windows 包缺说明 | ✓ FAIL |
+  | 空包（无顶层目录） | ✓ FAIL |
+- 另做了**真实回归验证**：下载 v0.9.68 的 Linux 包（GLIBC 2.39），
+  脚本输出 `FAIL chorus-daemon 要求 GLIBC_2.39，高于 2.35` ×2（daemon 与 tui）→ 体检未通过。
+  说明它能拦住**真实发生过的**那个回归，不只是人造坏包。
+- 已接入 release 的 `verify` job（跟在门禁自审计之后）。
+- **为什么值得单独做**：产物体检绿了就意味着「包没问题」。
+  一旦它自己有 bug（本轮写脚本时就踩过比较写反、模式漏星号的坑），
+  坏包就会被直接发出去 —— 它是最后一道闸门，必须被证明有效。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
