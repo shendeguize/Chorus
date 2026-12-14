@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.49] - 2026-12-14
+
+### Added
+- **分享链接的列表与撤销**（此前只有创建 —— 能发不能收）。
+  - **桌面**：`A` 运维面板显示 `[share] token · session · 剩余`，
+    **数字键 1-9 撤销对应序号**（`Request::ShareList` / `ShareRevoke`）
+  - **TUI**：`L` 列出有效分享与剩余时间，`X` 撤销最近一个
+
+### Fixed
+- **字段名错配**：`share-list` 返回的是 `token_prefix` 不是 `token`，
+  桌面和 TUI 一开始都显示 `-`。实测响应后修正。
+
+### Verified
+```
+CLI：share 3 个 → share-list 3 → share-revoke → 2
+TUI：按 L 显示「有效分享1 个: 0af54d26(86398s)」
+```
+- E2E：`tui-share-list-ok`
+- 门禁审计：7/7 仍有效
+
+### Note
+- **门禁同时查出 TUI 也缺这两项**（`分享列表：TUI 没有入口`）——
+  说明加能力时「另一端怎么办」已经形成条件反射。
+
 ## [0.9.48] - 2026-12-14
 
 ### Added
