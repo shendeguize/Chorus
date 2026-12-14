@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.69] - 2026-12-14
+
+### Fixed
+- **Linux 产物要求 `GLIBC_2.39`，Ubuntu 22.04 / Debian 12 都跑不了**。
+  逐项体检 5 个发布产物时用 `strings` 查出符号版本：
+
+  | 二进制 | 最高 GLIBC |
+  | --- | --- |
+  | chorus-daemon | 2.39 |
+  | chorus-cli | 2.34 |
+  | chorus-tui | 2.39 |
+
+  - 根因：release 用 `ubuntu-latest`（= 24.04，glibc 2.39）构建，
+    版本下限被写进产物
+  - 修复：Linux 构建固定 `ubuntu-22.04`（glibc 2.35，覆盖 Ubuntu 22.04+ / Debian 12+）
+- **README 完全没写系统要求**。现补「各平台运行前提」表：
+  macOS 13+ / Rosetta 2 / **glibc ≥ 2.35** / Windows 不可用。
+
+### Added
+- 门禁：Linux 产物构建必须固定在 `ubuntu-22.04`，且 README 必须写明 glibc 前提。
+  反向验证：改回 `ubuntu-latest` → `FAIL Linux 发布构建未固定在 ubuntu-22.04`。
+
+### Verified（5 个产物逐个体检）
+- aarch64 macOS 包**实测完整可用**：daemon 启动、建会话、`snapshot` 见输出、`doctor` 10 项 ok
+- Windows 包 `PE32+ x86-64`，含说明文件；Linux 包 `ELF 64-bit`，含说明文件
+- x86_64 macOS 包在本机**无法实测**（未装 Rosetta，`Bad CPU type`）—— 环境限制，已在 README 注明
+
 ## [0.9.68] - 2026-12-14
 
 ### Fixed
