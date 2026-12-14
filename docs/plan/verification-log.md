@@ -6539,6 +6539,23 @@ rn）
 - 这类「在 tag 上下文中算 tag 范围」的坑，只有真正读一遍**发布页正文**才能发现 ——
   又一次印证「看产物本身，而不是看流程日志」。
 
+## V-2026-12-14-514 · 变更列表仍为空：GITHUB_REF_NAME 在某些触发下为空
+
+- 上轮改成「按版本排序找上一个 tag」后，v0.9.73 的发布页「本次变更」**仍然是空的**。
+- 排查发现：`GITHUB_REF_NAME` 在该发布 job 的上下文里**为空**。
+  于是 `cur=""`，`grep -v "^${cur}$"` 实际匹配不到任何行（`^$` 只匹配空行），
+  `prev` 取到了 **v0.9.73 自己** → 范围 `v0.9.73..HEAD` 为空。
+- 本地两种场景复现确认：
+  | GITHUB_REF_NAME | prev | 提交数 |
+  | --- | --- | --- |
+  | 空 | v0.9.73（自己） | 0 |
+  | v0.9.73 | v0.9.72 | 3 |
+- 修复：`cur="${GITHUB_REF_NAME:-$(git describe --tags --abbrev=0)}"` ——
+  为空时回退到当前 checkout 的 tag。
+- **教训**：连续两轮都在这一处出错（先是 describe HEAD^，再是空变量）。
+  原因是我每次都只验证「逻辑对不对」，没有验证「变量在真实上下文里有没有值」。
+- 注意：这类问题**只能在发布后读发布页正文发现** —— workflow 全绿。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
