@@ -5,7 +5,7 @@
 //   node cdp-drive.mjs session <page-url>
 // 输出：PASS 行，失败则非零退出。
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,30 @@ if (!mode || !pageUrl) {
   process.exit(2);
 }
 
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+// 多平台查找 Chrome/Chromium：CI（Linux）与其它机器上路径不同。
+// 找不到时给出清晰错误，让调用方决定跳过而不是报「Web 一致性失败」。
+function findChrome() {
+  const candidates = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/snap/bin/chromium",
+  ];
+  for (const p of candidates) {
+    try { if (existsSync(p)) return p; } catch {}
+  }
+  return process.env.CHROME_PATH || null;
+}
+// CHORUS_NO_CHROME=1 可强制模拟「没有浏览器」，
+// 用于验证调用方在 CI（无 Chrome）时的跳过逻辑是否正确。
+const CHROME = process.env.CHORUS_NO_CHROME === "1" ? null : findChrome();
+if (!CHROME) {
+  console.error("找不到 Chrome/Chromium（可用 CHROME_PATH 指定）。需要浏览器交互的检查请跳过。");
+  process.exit(3);   // 专用退出码：表示「环境缺浏览器」，调用方据此跳过
+}
 const port = 9333 + Math.floor(Math.random() * 400);
 const profile = mkdtempSync(join(tmpdir(), "chorus-cdp-"));
 // 下载一律落到临时 profile，绝不污染系统 ~/Downloads

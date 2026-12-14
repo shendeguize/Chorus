@@ -133,9 +133,18 @@ web_script="(async () => {
   if (gsRows.length < 1) return 'FAIL global-search-rows:' + JSON.stringify(gsRows);
   return 'step-web-health,step-web-search';
 })()"
+# cdp-drive 在找不到 Chrome 时以退出码 3 结束 —— 那是「环境缺浏览器」，
+# 应跳过 Web 检查而不是判定为一致性失败（CI 的 ubuntu 镜像默认没有 Chrome）。
+set +e
 node scripts/cdp-drive.mjs script "http://${http}/?token=web-token&session=${session}" \
-  "$web_script" "" "!!document.getElementById('sessions')" >"$tmp/web.out" 2>"$tmp/web.err" \
-  || { echo "Web 健康一致性失败"; tail -8 "$tmp/web.err"; exit 1; }
+  "$web_script" "" "!!document.getElementById('sessions')" >"$tmp/web.out" 2>"$tmp/web.err"
+cdp_rc=$?
+set -e
+if [ "$cdp_rc" -eq 3 ]; then
+  echo "（跳过 Web 一致性检查：本机无 Chrome/Chromium）"
+elif [ "$cdp_rc" -ne 0 ]; then
+  echo "Web 健康一致性失败"; tail -8 "$tmp/web.err"; exit 1
+fi
 grep -o "CDP-PASS.*" "$tmp/web.out" | tail -1
 
 # 5) WASM：会话行 ✓2 / 成果摘要 / 审批提示

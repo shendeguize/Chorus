@@ -6138,6 +6138,21 @@ rn）
 - **这是接进 CI 后连续暴露的第三个本地看不见的缺陷**，
   且三次都是同一个根因的不同表现：**Linux 上没有桌面壳**。
 
+## V-2026-12-14-489 · 门禁进 CI 的第四轮：无 Chrome 被当成一致性失败
+
+- 第四轮失败：desktop probe 已正确跳过，但接着报 `Web 健康一致性失败`。
+  根因：`cdp-drive.mjs` **硬编码 macOS 的 Chrome 路径**，
+  CI 的 ubuntu 镜像没有 Chrome → 启动失败 → E2E 判定为「Web 不一致」。
+- 修复三处：
+  1. `cdp-drive.mjs` 改为**多平台查找** Chrome/Chromium（mac / usr-bin / snap），
+     找不到时以**专用退出码 3** 结束，表示「环境缺浏览器」而非失败
+  2. `e2e-cross-shell-health.sh` 识别退出码 3 → 打印「（跳过 Web 一致性检查：本机无 Chrome/Chromium）」
+  3. 新增 `CHORUS_NO_CHROME=1` 开关，可在任何机器上验证跳过逻辑（否则本机永远测不到这条分支）
+- **过程中的自身 bug**：初版在 ESM 模块里用 `require("node:fs")`，
+  而该文件已 `import` 过 `node:fs` —— 报错被后续逻辑掩盖，退出码一直不对。
+  改用已导入的 `existsSync`。
+- 实测：有 Chrome 时完整执行；`CHORUS_NO_CHROME=1` 时正确跳过且不失败。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
