@@ -5778,6 +5778,12 @@ rn）
   桌面/TUI 一开始都显示 `-`；实测响应后修正。
 - E2E：`tui-share-list-ok`。
 
+## V-2026-12-14-458 · v0.9.49 发布（分享能发也能收）
+
+- tag `v0.9.49` → release workflow 全绿，5 个产物
+- 本版：桌面 `A` 面板显示有效分享并支持数字键撤销；TUI 加 `L`/`X`
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.49
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
