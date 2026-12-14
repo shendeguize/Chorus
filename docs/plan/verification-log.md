@@ -6505,6 +6505,24 @@ rn）
   （防止有人改回 `generate_release_notes` 让发布页退化）。
 - 门禁：release workflow 必须使用该模板且模板含对照表。反向验证：移走模板 → FAIL。
 
+## V-2026-12-14-512 · v0.9.72 发布（发布页告诉用户下哪个）— 真实页面验证
+
+- tag `v0.9.72` → 发布成功。
+- **用 `gh release view` 读真实发布页验证**（不是看 workflow）：
+  ```
+  ## 下载哪个？
+  | 你的机器 | 下载这个 | 说明 |
+  | macOS | Chorus-macos-app.zip | 桌面 App，双击即用，已自带 daemon |
+  | Linux x86_64 | chorus-x86_64-unknown-linux-gnu.tar.gz | 无桌面壳，用 TUI 或 Web |
+  | macOS 命令行 | chorus-aarch64-... / chorus-x86_64-... | daemon + CLI + TUI |
+  | Windows | ⚠️ ... | 当前不可用：daemon 尚未实现 |
+  ```
+  正文 29 行，下载指引在最顶部。
+- **已知小瑕疵**：`## 本次变更` 下的列表只有 3 条 —— `git log` 范围用的是
+  `$(git describe --tags --abbrev=0 HEAD^)..HEAD`，在 tag 刚打上的上下文里算得不准。
+  不影响「下哪个」这个主要目的，但值得下一轮修正。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.72
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
