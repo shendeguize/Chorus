@@ -6894,6 +6894,13 @@ rn）
 - **教训**：一个验证脚本如果连「我有没有真的破坏成功」都不检查，
   它给出的「有效/无效」结论同样不可信。
 
+## V-2026-12-14-537 · v0.9.87 发布（审计自己不再误判）
+
+- tag `v0.9.87` → 发布成功。
+- 本版：`audit-gates.sh` 的 `probe()` 增加前置判定，区分「门禁坏了」与「破坏命令没生效」。
+- 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ 门禁审计 10/10 ✓ 产物体检 5/5 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.87
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
