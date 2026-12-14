@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## [0.9.55] - 2026-12-14
+
+### Added
+- **门禁自审计进 CI**（`scripts/ci.sh --cross`）。上一版质量报告的第 1 条建议：
+  每轮确认门禁没有退化。
+
+### Fixed
+- **`audit-gates.sh` 会用 `git checkout` 丢弃未提交改动**。它恢复 dead-code 探针时
+  用 `git checkout <file>`，会清掉该文件里 in-progress 的工作。
+  - 改为 `cp` 备份恢复
+  - 工作树不干净时直接拒绝运行（退出码 2）
+- **4 个新 E2E 脚本没有二进制新鲜度检查**。89 个脚本里 85 个自己 `cargo build`，
+  但我最近 10 轮写的 4 个没有 —— 正是"改完没 rebuild 就测"的复发条件（已犯 3 次）。
+  给 3 个加了 `_ensure_fresh`：二进制比任何 `crates/**/*.rs` 都新才继续。
+
+### Verified
+```
+touch crates/chorus-core/src/lib.rs
+→ 二进制比源码旧，请先 cargo build    （被拒绝）
+cargo build 后 → 正常通过
+```
+
+### Note
+这一版的三件事都不是"修产品功能"，而是**防止我自己的流程性错误**。
+
+
 ## [0.9.54] - 2026-12-14
 
 ### Added
