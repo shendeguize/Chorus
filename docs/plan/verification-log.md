@@ -6847,6 +6847,25 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ audit-shell-vars ✓ 门禁审计 10/10 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.85
 
+## V-2026-12-14-534 · 反复出现的测试失败不是并发，是依赖外部 API
+
+- 前几轮我把「`cargo test --workspace` 偶尔报 1 个失败」归因为并发干扰，重跑就过。
+  这轮**不再接受这个解释**，连跑 5 次抓到了真实报错：
+  ```
+  test resume_preserves_acp_backend ... FAILED
+  ACP session/new 未返回 sessionId:
+    {"error":{"code":-32603,"message":"Internal error",
+      "data":{"details":"Couldn't confirm model "deepseek-v4-pro" with the API. Try again…"}}}
+  ```
+- **根因**：这个测试只跳过「agent 未安装」的情况，一旦装了 `claude-agent-acp`，
+  它就会**真的去调上游 API** 完成 `session/new` 握手。API 抖动 → 测试随机红。
+  实测失败率约 **1/3**。
+- 修复：测试目的是「验证 resume 按 meta 里的协议选后端」，不需要模型可用。
+  把「ACP 握手失败」当作**跳过**（打印原因），而不是失败。
+- 验证：连跑 6 次全过。
+- **教训**：不能把「重跑就过」当成「并发干扰」了事 —— 那会掩盖真实的脆弱测试。
+  这次如果不是坚持抓一次真实报错，这个 1/3 概率的随机红会一直带进 CI。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

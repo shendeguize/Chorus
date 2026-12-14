@@ -181,6 +181,14 @@ if [ -f clients/vscode/package.json ] && [ -f clients/vscode/package-lock.json ]
   fi
 fi
 
+# 死代码扫描必须覆盖所有 .rs：`crates/*/src/**/*.rs` 在 bash 3.2 未开 globstar 时
+# 只匹配一层，实测只覆盖 40/56 个文件（漏掉 tests/examples）。
+if ! grep -q "find crates -name '\*.rs'" scripts/check-dead-code.sh; then
+  echo "FAIL 死代码扫描未用 find 覆盖所有深度"; fail=1
+else
+  echo "ok   死代码扫描覆盖所有 .rs"
+fi
+
 # E2E 脚本必须自己构建或检查二进制新鲜度：
 # 本项目「改完没 rebuild 就测，读到旧实现」犯过 3 次，每次都要重排半天。
 missing_fresh=""

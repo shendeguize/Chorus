@@ -11,7 +11,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dead=""
-for src in crates/*/src/*.rs crates/*/src/**/*.rs; do
+# 用 find 覆盖所有深度：`crates/*/src/**/*.rs` 在 bash 3.2（macOS 自带）
+# 且未开 globstar 时只匹配一层，实测只覆盖 40/56 个文件。
+# 当前漏掉的都是 tests/examples（恰好没有 pub fn），但将来会漏。
+for src in $(find crates -name '*.rs' -not -path '*/target/*' | sort); do
   [ -f "$src" ] || continue
   # mobile-core 的 pub fn 由 Swift/Kotlin 经 uniffi 调用，仓内没有调用点是正常的
   case "$src" in crates/chorus-mobile-core/*) continue ;; esac
