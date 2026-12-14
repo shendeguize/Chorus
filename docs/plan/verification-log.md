@@ -7040,6 +7040,14 @@ rn）
   核实按键后发现有误 —— `s` 是 ping，不是建会话。**差点给出错误指引。**
 - 验证：`env -i` 环境下实测输出如上；223 测试全过；fmt / clippy 干净。
 
+## V-2026-12-14-547 · v0.9.92 发布（卡住时告诉用户怎么办）
+
+- tag `v0.9.92` → 发布成功。
+- 本版：agent 未安装的报错改为三条可执行建议 + 运行时探测的已安装列表 + shell 兜底示例；
+  TUI 状态栏指向 agent 面板。
+- 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.92
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
