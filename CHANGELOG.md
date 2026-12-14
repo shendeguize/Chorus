@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.46] - 2026-12-14
+
+### Fixed
+- **存储超限提示会误导用户**。`CHORUS_STORAGE_MAX_BYTES=1024` + `CHORUS_STORAGE_KEEP=2`
+  时会话清到 2 个就停住（保留下限优先，逻辑正确），但 doctor 一直报
+  `[warn] storage: … 超过上限 1024`，**不说明已经无法再清**。
+  用户看到 warn 会以为系统坏了，实际是设计如此。
+  - 现在补一句：「但已退出会话数（2）未超过保留下限 2，需调小
+    CHORUS_STORAGE_KEEP 或手动 prune」
+
+### Verified（存储阈值变量对照结果）
+| 变量 | 对照实验 | 结果 |
+| --- | --- | --- |
+| `CHORUS_STORAGE_MAX_BYTES` + `KEEP=0` | 造 5 个大会话 | ✓ 自动清空到 0 |
+| `CHORUS_DISK_MIN_FREE_MB=9999999` | 必然低于阈值 | ✓ 立即触发清理 |
+| `CHORUS_STORAGE_INTERVAL_MS=200` | 观察清理时机 | ✓ 生效 |
+| `CHORUS_WORKTREE_REPO` | 查调用点 | 仅桌面演示辅助，非用户配置 |
+
+- E2E 新增 `storage-max-ok` / `storage-warn-explain-ok`（共 8 条断言）。
+
+### Note
+- `CHORUS_WORKTREE_REPO` 曾让我误以为是用户配置，核对后确认是桌面 E2E 演示的辅助变量
+  —— **变量名看不出作用域，必须看调用点**。
+
 ## [0.9.45] - 2026-12-14
 
 ### Fixed
