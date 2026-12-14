@@ -6286,6 +6286,18 @@ rn）
   反向验证：移走模板 → `FAIL 缺少 docs/WINDOWS-NOT-READY.txt`。
 - 本地模拟打包确认：包内含中文文件名、内容可读。
 
+## V-2026-12-14-499 · v0.9.66 发布（Windows 包不再让人误会）— 下载实物验证
+
+- tag `v0.9.66` → 发布前校验 + 4 平台构建 + 发布，**整体 success**。
+- **用真实发布包验证**（不是看 workflow 日志）：
+  ```
+  gh release download v0.9.66 --pattern "*windows*"
+  tar -tzf → chorus-x86_64-pc-windows-msvc/先读我-WINDOWS-NOT-READY.txt
+  tar -O    → 内容开头即「Chorus — Windows 版本目前不可用」
+  ```
+  中文文件名与内容在 tar 里均正常。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.66
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
