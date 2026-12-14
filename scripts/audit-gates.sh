@@ -76,8 +76,12 @@ probe "check-interactive" "scripts/check-interactive.sh" \
   "sed -i.bak 's/\$(\"prune-btn\").onclick = () => {/(\"x\").onclick = () => {/' crates/chorus-daemon/web/index.html" \
   "mv -f crates/chorus-daemon/web/index.html.bak crates/chorus-daemon/web/index.html"
 
+# 破坏方式不能写死具体数字：测试数从 219 涨到 223 后，
+# 原来的 `s/219 个测试/999 个测试/` 匹配不到任何内容，破坏失效，
+# 于是把本来正常的 check-docs 误报成「假绿」（实测踩到）。
+# 改成通用写法：把文档里的「N 个测试」整体替换成一个大到不可能的数字。
 probe "check-docs" "scripts/check-docs.sh" \
-  "sed -i.bak 's/219 个测试/999 个测试/' README.md" \
+  "sed -i.bak -E 's/[0-9]+ 个测试/99999 个测试/' README.md" \
   "mv -f README.md.bak README.md"
 
 # README 技术断言：塞一句「本项目使用 Keychain」但没有实现，必须被拦下

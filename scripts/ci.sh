@@ -46,14 +46,6 @@ echo "==> cargo test"
 cargo test --workspace
 
 if [ "$with_cross" = 1 ]; then
-  echo "==> docs facts"
-  ./scripts/check-docs.sh
-
-  # 门禁自审计：证明每道门禁在它该红的时候确实会红。
-  # v0.9.47 曾发现某道门禁检查了错误的名字却一直绿着 —— 绿色不代表检查有效。
-  echo "==> gate self-audit"
-  ./scripts/audit-gates.sh
-
   echo "==> cross-target check"
   # wasmtime（plugin-host 及依赖它的 daemon）交叉编译需要目标平台 C 工具链。
   # 本机对四个目标检查不依赖 wasm 的 crates；含 wasm 的 daemon/plugin-host 只检查
@@ -283,6 +275,16 @@ target_gb=$((target_kb / 1024 / 1024))
 if [ "$target_gb" -ge 8 ]; then
   echo "提示：target 已占 ${target_gb} GB，建议运行 ./scripts/clean-cache.sh 回收（不影响产物）"
 fi
+
+# 门禁（默认就跑）：此前这两项只在 --cross 分支里，
+# 导致本地 `./scripts/ci.sh` 根本不跑 14 道门禁 —— 文档不一致要等 CI 才暴露。
+# 它们各只需几秒，没有理由放在开关后面。
+echo "==> docs facts"
+./scripts/check-docs.sh
+# 门禁自审计：证明每道门禁在它该红的时候确实会红。
+# v0.9.47 曾发现某道门禁检查了错误的名字却一直绿着 —— 绿色不代表检查有效。
+echo "==> gate self-audit"
+CHORUS_CI=1 ./scripts/audit-gates.sh
 
 # Windows 目标检查（默认就跑，不等 --cross）：
 # 本地 macOS 编译通过 ≠ 全平台通过。v0.9.93 在 unix-only 的 API 上调 connect_unix，
