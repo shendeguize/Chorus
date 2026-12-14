@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.96] - 2026-12-15
+
+### Added
+- **发布前冒烟（端到端）**。`release.yml` 的 `verify` job 此前只有
+  「单测 + 门禁 + 两项自审计」，**一个 E2E 都没有** —— 单测全绿、门禁全绿，
+  但跨壳协同坏了、启动参数失效了，包照样会发出去。
+  - 新增 `scripts/smoke-release.sh`，挑三个最快且覆盖「用户拿到包会立刻走到」的链路：
+
+    | 链路 | 覆盖 | 耗时 |
+    | --- | --- | --- |
+    | `e2e-daemon-flags` | 每个启动参数必须能观测到真实差异 | 15s |
+    | `e2e-cross-shell-health` | CLI / TUI / Web 三端都能连上 | 62s |
+    | `e2e-worktree` | worktree 合并闭环（含冲突回滚） | 106s |
+
+  - 接入 release 的 `verify` job；反向验证：把某个 E2E 改成 `exit 1` → 冒烟红
+
+### Fixed
+- **`e2e-worktree` 的 ACP 段在 API 抖动时会随机失败**（`-32603 Couldn't confirm model`）。
+  改为创建失败时整段跳过（与 v0.9.86 修的同类问题一致），
+  并把 `acp-resume-ok` 的成功打印收进 `if` 内（否则跳过时仍会打印成功）。
+
+### Note
+冒烟脚本第一次运行就抓到两个真问题（二进制过旧、ACP 抖动未处理）——
+这恰好说明了它要防的是什么。
+
 ## [0.9.95] - 2026-12-15
 
 ### Fixed
