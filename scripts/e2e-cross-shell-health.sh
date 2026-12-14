@@ -196,10 +196,16 @@ PY
 
 # 6) agent 探测：CLI 能列出本机适配器（已安装/版本）
 ./target/debug/chorus-cli --socket "$tmp/d.sock" agents >"$tmp/agents.txt"
-grep -qE "claude-code\t(installed|missing)" "$tmp/agents.txt" \
-  || { echo "agents 命令缺少 claude-code"; cat "$tmp/agents.txt"; exit 1; }
-grep -qE "codex\t(installed|missing)" "$tmp/agents.txt" \
-  || { echo "agents 命令缺少 codex"; cat "$tmp/agents.txt"; exit 1; }
+# 断言的是「CLI 能列出全部 8 个适配器及其状态」，**不依赖本机是否真的装了某个 agent**
+# —— CI runner 上一个 agent 都没装，但 missing 状态同样是有效输出。
+# 用 [[:space:]] 而不是 \t：BSD/GNU grep 对 \t 转义的处理不一致，曾导致 CI 误判缺失。
+agent_lines=$(grep -cE "[[:space:]](installed|missing)[[:space:]]" "$tmp/agents.txt" || true)
+[ "${agent_lines:-0}" -ge 8 ] \
+  || { echo "agents 输出不完整（应列出 8 个适配器，实际 ${agent_lines:-0} 行）"; cat "$tmp/agents.txt"; exit 1; }
+for a in claude-code codex claude-acp cursor-cli opencode gemini-cli crush goose; do
+  grep -qE "^${a}[[:space:]]+(installed|missing)" "$tmp/agents.txt" \
+    || { echo "agents 命令缺少 $a"; cat "$tmp/agents.txt"; exit 1; }
+done
 echo "agents-ok: $(tr '\n' ';' <"$tmp/agents.txt")"
 
 # list health 缓存正确性：新增成果后计数必须更新（缓存按内存事件序号失效）

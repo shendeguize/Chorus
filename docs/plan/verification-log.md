@@ -6153,6 +6153,22 @@ rn）
   改用已导入的 `existsSync`。
 - 实测：有 Chrome 时完整执行；`CHORUS_NO_CHROME=1` 时正确跳过且不失败。
 
+## V-2026-12-14-490 · 门禁进 CI 的第五轮：断言写死了「本机装了哪些 agent」
+
+- 第五轮：**门禁（check-docs）与门禁自审计已在 CI 上通过**，
+  daemon-flags（8 项）与 pairing（3 项）也通过，卡在 `e2e-cross-shell-health` 的 agents 断言。
+- 根因：断言用 `grep -qE "claude-code\t(installed|missing)"`，
+  而 CI runner 上**一个 agent 都没装**（全部 `missing`）。
+  虽然断言本意允许 missing，但：
+  1. `\t` 转义在 BSD/GNU grep 间行为不一致（本地能过、CI 不过）
+  2. 只盯 `claude-code`/`codex` 两个名字，换机器就可能全 missing 而判失败
+- 修复：断言改为**语义正确**的版本 ——
+  - 必须有 **8 行**「名字 + (installed|missing)」输出
+  - 逐个校验 8 个适配器名都存在
+  - 用 `[[:space:]]` 取代 `\t`
+  - **不要求任何 agent 真的被安装**（CI 上一个都没有也是有效输出）
+- 实测：本机（3 installed + 5 missing）与「全 missing」两种输入都通过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
