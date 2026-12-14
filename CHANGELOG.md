@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## [0.9.86] - 2026-12-15
+
+### Fixed
+- **一个单元测试依赖了上游模型 API**。`resume_preserves_acp_backend` 只跳过
+  「agent 未安装」的情况；一旦装了 `claude-agent-acp`，它就会**真的调上游 API**
+  完成 `session/new` 握手 —— API 抖动时随机失败（**实测失败率约 1/3**）：
+  ```
+  ACP session/new 未返回 sessionId:
+    -32603 Internal error: Couldn't confirm model "deepseek-v4-pro" with the API
+  ```
+  - 测试目的是「验证 resume 按 meta 里的协议选后端」，不需要模型可用
+  - 修复：ACP 握手失败改为**跳过并打印原因**，而不是失败
+  - 验证：连跑 6 次全过
+
+### Fixed（死代码扫描覆盖不全）
+- `check-dead-code.sh` 用 `crates/*/src/**/*.rs`，而 **bash 3.2（macOS 自带）未开
+  globstar 时 `**` 只匹配一层** —— 实测只覆盖 **40/56** 个文件，漏掉 `tests/` 与 `examples/`。
+  - 当前漏掉的文件恰好没有 `pub fn`（核实过 0 个），所以结论没错
+  - 但这是隐患：将来有人在 tests 里写 pub fn 就会漏。已改用 `find` 覆盖所有深度
+  - 反向验证：在 `tests/` 里塞一个未调用的 `pub fn` → 现在能被抓到（此前漏）
+  - 门禁：扫描必须使用 `find crates -name '*.rs'`
+
+### Note
+前几轮我把「`cargo test` 偶尔报 1 个失败」归因为并发干扰、重跑就过 ——
+**那会掩盖真实的脆弱测试**。这轮连跑 5 次抓到真实报错才看清根因。
+
 ## [0.9.85] - 2026-12-14
 
 ### Fixed
