@@ -7003,6 +7003,14 @@ rn）
 - 一次细节修正：go 的 `ok` 行最初按 `"ok  \t"` 匹配，但实测输出里是空格不是 tab，
   改为「以 `ok ` 开头且后面含 `/` 或 `.`」的判定。
 
+## V-2026-12-14-545 · v0.9.91 发布（成果不再只认 Rust）
+
+- tag `v0.9.91` → 发布成功。
+- 本版：成果识别覆盖 pytest / jest / mocha / tsc / maven-gradle / go / eslint；
+  实测三种非 Rust 输出从 **0 条 → 3 条**。
+- 全量验证：fmt ✓ clippy ✓ **223 tests** ✓ check-docs ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.91
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
