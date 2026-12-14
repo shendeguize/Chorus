@@ -7151,6 +7151,15 @@ rn）
   2. 文档措辞从「另有」改成「另外」后，正则不再匹配 → `declared` 为空 → 门禁静默不生效
      （若不反向验证就发现不了）
 
+## V-2026-12-14-554 · v0.9.95 发布（E2E 覆盖数字自洽）
+
+- tag `v0.9.95` → 发布成功。
+- 本版：E2E 覆盖矩阵头行从「87 个 / 79+6」改为实际可核对的
+  「90 = 87 本地 + 1 仅CI + 2 手动」，并逐条说明未自动运行的原因；
+  新增门禁保证这个等式永远自洽。
+- 默认 `ci.sh` 7 步全过，`有效 14 / 假绿 0`。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.95
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
