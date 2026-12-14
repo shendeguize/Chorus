@@ -7011,6 +7011,35 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **223 tests** ✓ check-docs ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.91
 
+## V-2026-12-14-546 · 新用户最常见的第一次失败，提示里没有任何出路
+
+- 延续上轮「自己的技术栈盲区」的思路，这轮模拟**全新用户**：
+  用 `env -i` 清空环境变量，构造「本机没有装任何 agent」的首次启动。
+- **查出真实缺陷**：此时创建 claude 会话只得到一行
+  ```
+  chorus-cli: agent 未安装: claude-code（program=claude）
+  ```
+  **没有告诉用户：怎么装、还有哪些可用、能不能先不装就跑通。**
+  而 `getting-started` 里明确写了「没装也能用 shell 会话先跑通」——
+  **这句引导在错误发生的那一刻反而不出现。**
+- 修复（daemon 侧）：错误信息改成可直接执行的下一步
+  ```
+  agent 未安装: claude-code（program=claude）
+  建议：
+  1) 先装好该 CLI 并登录，再运行 chorus-cli agents --refresh 重新探测
+  2) 换一个已安装的 agent（见下）
+  3) 只想先验证链路，用 shell 会话（不需要任何 agent）
+
+  本机已安装: cursor-cli
+  shell 会话示例：
+    chorus-cli create --program sh --arg -c --arg "echo ok" --agent shell --workspace /tmp
+  ```
+  已安装列表是**运行时探测**出来的，不是写死的。
+- 修复（TUI 侧）状态栏改为「按 a 看本机已装哪些；或用 CLI 建 shell 会话」。
+- **一次自我纠正**：我最初在 TUI 提示里写「按 s 用 shell 会话」，
+  核实按键后发现有误 —— `s` 是 ping，不是建会话。**差点给出错误指引。**
+- 验证：`env -i` 环境下实测输出如上；223 测试全过；fmt / clippy 干净。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

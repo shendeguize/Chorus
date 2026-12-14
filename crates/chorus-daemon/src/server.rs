@@ -1347,9 +1347,34 @@ pub(crate) fn execute(
                         .find(|adapter| adapter.id() == agent_id);
                     if let Some(adapter) = known {
                         if !adapter.detect().installed {
+                            // 错误提示必须能直接指导下一步。新用户第一次用最常见的失败就是
+                            // 「agent 没装」，只回一句「未安装」等于把人挡在门外：
+                            // 不知道该装什么、还有哪些可选、能不能先不装就验证链路。
+                            let installed: Vec<String> = chorus_plugins_official::agents::catalog()
+                                .into_iter()
+                                .filter(|a| a.detect().installed)
+                                .map(|a| a.id().to_string())
+                                .collect();
+                            let available = if installed.is_empty() {
+                                "（本机当前没有任何 agent 视为已安装）".to_string()
+                            } else {
+                                installed.join(" / ")
+                            };
                             return Outcome::Reply(json!({
                                 "ok": false,
-                                "error": format!("agent 未安装: {}（program={}）", agent_id, adapter.program()),
+                                "error": format!(
+                                    "agent 未安装: {agent}（program={program}）\n\
+                                     建议：\n\
+                                     1) 先装好该 CLI 并登录，再运行 chorus-cli agents --refresh 重新探测\n\
+                                     2) 换一个已安装的 agent（见下）\n\
+                                     3) 只想先验证链路，用 shell 会话（不需要任何 agent）\n\
+                                     \n\
+                                     本机已安装: {available}\n\
+                                     shell 会话示例：\n\
+                                       chorus-cli create --program sh --arg -c --arg \"echo ok\" --agent shell --workspace /tmp",
+                                    agent = agent_id,
+                                    program = adapter.program(),
+                                ),
                             }));
                         }
                     }

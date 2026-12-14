@@ -1169,7 +1169,12 @@ fn run_interactive(
                                 Err(err) => app.status = format!("创建失败: {err}"),
                             }
                         } else {
-                            app.status = "该 agent 未安装".into();
+                            // 状态栏空间有限，但至少要指出下一步：按 a 打开 agent 面板，
+                            // 能看到全部适配器与安装情况。（`s` 是 ping，不是建 shell 会话，
+                            // 不要在这里提 —— 曾差点给出错误指引。）
+                            app.status =
+                                "该 agent 未安装（按 a 看本机已装哪些；或用 CLI 建 shell 会话）"
+                                    .into();
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
