@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.72] - 2026-12-14
+
+### Fixed
+- **发布页正文只有一行 changelog 链接**。打开 Releases 页看到的是 5 个名字相似的
+  压缩包 + 一行 `Full Changelog` 链接：
+  ```
+  Chorus-macos-app.zip / chorus-aarch64-apple-darwin.tar.gz /
+  chorus_x86_64-apple-darwin.tar.gz / chorus-x86_64-unknown-linux-gnu.tar.gz /
+  chorus-x86_64-pc-windows-msvc.tar.gz
+  ```
+  **用户不知道该下哪个，也不知道 Windows 那个不能用。**
+  - 根因：`generate_release_notes: true` 只生成变更列表，不含任何指引
+  - 修复：新增 `docs/RELEASE-NOTES-HEADER.md`，发布页正文 =
+    **下载指引 + 变更列表**，含「下载哪个」对照表、三分钟上手、各平台前提
+
+### Added
+- 发布步骤自检：正文必须含「下载哪个」，否则发布失败
+  （防止有人改回 `generate_release_notes` 让发布页退化）
+- 门禁：release workflow 必须使用该模板且模板含对照表。反向验证：移走模板 → FAIL
+
 ## [0.9.71] - 2026-12-14
 
 ### Added
