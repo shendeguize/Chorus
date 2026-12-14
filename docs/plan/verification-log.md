@@ -6208,6 +6208,22 @@ rn）
   校验不过则后续全部跳过。
 - 本地模拟 verify job：175 tests 全过、check-docs OK、审计 7/7。
 
+## V-2026-12-14-494 · v0.9.64 发布（发布前必须过门禁）— 真实链路验证
+
+- tag `v0.9.64` → release workflow **6 个 job 全部成功**，产物 5 个。
+- **依赖链在真实 CI 上验证有效**：
+  ```
+  发布前校验: success        ← 先跑，门禁 + 测试 + 自审计
+  → build (×4) / macOS .app  ← 全部等 verify 通过才开始
+  → 发布 Release: success
+  ```
+  也就是说：**门禁不过，构建和发布都不会开始**。此前这条链根本不存在。
+- 至此「构建走 CI」完整成立：
+  | 触发 | 做什么 | 结果 |
+  | --- | --- | --- |
+  | push main | 9 job（fmt/clippy/test×3 平台 + 交叉检查×3 + spikes×2 + docs 门禁） | 9/9 |
+  | push tag | 发布前校验（测试 + 9 道门禁 + 审计）→ 4 平台构建 → 发布 | 6/6 |
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
