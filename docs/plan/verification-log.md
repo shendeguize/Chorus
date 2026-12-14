@@ -6901,6 +6901,23 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ 门禁审计 10/10 ✓ 产物体检 5/5 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.87
 
+## V-2026-12-14-538 · 审计只覆盖了 7/10 个门禁
+
+- 继续审「检查自身可信度」，这次看**审计的完整性**：
+  仓库里有 10 个 `check-*.sh`，`audit-gates.sh` 只 probe 了 7 个。
+- 漏掉的 3 个都是后来新增的：`check-adr`（v0.9.56）、`check-claims-readme`（v0.9.57）、
+  `check-quickstart`（v0.9.79）。**新加门禁时没同步补审计** —— 又一次「修一处漏一处」。
+- 补齐三个 probe（各自用最小破坏验证能否拦住）：
+  | 门禁 | 破坏方式 | 结果 |
+  | --- | --- | --- |
+  | check-adr | 往 ADR 塞「本项目使用 SQLite 做持久化」 | ✓ 被拦 |
+  | check-quickstart | 往 README 塞「chorus-cli doctor / config / storage」 | ✓ 被拦 |
+  | check-claims-readme | 往 README 塞「凭据只存 OS Keychain」 | ✓ 被拦 |
+  审计从 7 项增至 **13 项**（10 个门禁 + 3 项自洽检查）。
+- 新增门禁：**每个 `check-*.sh` 都必须在 `audit-gates.sh` 里有对应 probe**。
+  反向验证：造一个未审计的 check 脚本 → `FAIL 这些门禁未被反向验证`。
+- `audit-*.sh` 三个脚本属自审类（审计自己会循环），不纳入该要求。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

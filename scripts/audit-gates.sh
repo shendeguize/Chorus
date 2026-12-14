@@ -80,6 +80,21 @@ probe "check-docs" "scripts/check-docs.sh" \
   "sed -i.bak 's/219 个测试/999 个测试/' README.md" \
   "mv -f README.md.bak README.md"
 
+# README 技术断言：塞一句「本项目使用 Keychain」但没有实现，必须被拦下
+probe "check-claims-readme" "scripts/check-claims-readme.sh" \
+  "printf '\n本项目凭据只存 OS Keychain。\n' >> README.md" \
+  "git checkout -- README.md 2>/dev/null || true"
+
+# 上手命令：在 README 里塞一行「用 / 拼接多条命令」，必须被结构层拦下
+probe "check-quickstart" "scripts/check-quickstart.sh" \
+  "printf 'chorus-cli doctor / config / storage\n' >> README.md" \
+  "git checkout -- README.md 2>/dev/null || true"
+
+# ADR 一致性：在 ADR 里塞一句「本项目使用 SQLite」的肯定断言，必须被拦下
+probe "check-adr" "scripts/check-adr.sh" \
+  "printf '\n本项目使用 SQLite 做持久化。\n' >> docs/adr/0009-event-log-and-snapshot.md" \
+  "git checkout -- docs/adr/0009-event-log-and-snapshot.md 2>/dev/null || true"
+
 probe "check-claims" "scripts/check-claims.sh" \
   "sed -i.bak 's/chorus-cli agents/chorus-cli bogus-cmd-xyz/' docs/getting-started.md" \
   "mv -f docs/getting-started.md.bak docs/getting-started.md"

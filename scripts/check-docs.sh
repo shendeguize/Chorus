@@ -181,6 +181,18 @@ if [ -f clients/vscode/package.json ] && [ -f clients/vscode/package-lock.json ]
   fi
 fi
 
+# 每个 check-*.sh 都必须在 audit-gates.sh 里有对应的 probe。
+# 否则新加的门禁永远不会被反向验证，也就不知道它到底拦不拦得住。
+unaudited=""
+for f in scripts/check-*.sh; do
+  grep -q "$(basename "$f")" scripts/audit-gates.sh || unaudited="$unaudited $(basename "$f")"
+done
+if [ -n "$unaudited" ]; then
+  echo "FAIL 这些门禁未被反向验证（audit-gates.sh 缺少 probe）:$unaudited"; fail=1
+else
+  echo "ok   每个 check 脚本都被反向验证"
+fi
+
 # 死代码扫描必须覆盖所有 .rs：`crates/*/src/**/*.rs` 在 bash 3.2 未开 globstar 时
 # 只匹配一层，实测只覆盖 40/56 个文件（漏掉 tests/examples）。
 if ! grep -q "find crates -name '\*.rs'" scripts/check-dead-code.sh; then
