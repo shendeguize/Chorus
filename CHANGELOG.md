@@ -5,6 +5,34 @@
 
 ## [Unreleased]
 
+## [0.9.63] - 2026-12-14
+
+### Changed
+- **9 道门禁 + 门禁自审计 + 3 个跨端 E2E 现在都在 CI 上运行**。
+  此前 `docs` job 只查 ADR 文件存在性与个人绝对路径 —— 门禁只在本地跑，
+  CI 上是敞开的。
+
+### Fixed（连续 5 个「本地通过、CI 失败」的缺陷）
+| 现象 | 根因 |
+| --- | --- |
+| `FAIL 单元/集成测试数: 实际=0` | docs job 只 build，测试未编译 |
+| `could not compile chorus-desktop (test)` | `--workspace` 会编 desktop，Linux 无 gpui |
+| E2E 步骤报 `unresolved crate gpui` | 脚本无条件 build desktop |
+| `Web 健康一致性失败` | cdp-drive 硬编码 macOS Chrome 路径 |
+| `agents 命令缺少 claude-code` | 断言写死 `\t` 与本机 agent 名，CI 上全 missing |
+
+- 每个都是「本地一定通过、CI 一定失败」——**这正是把门禁接入真实 CI 的价值**。
+- 顺带修两个自身 bug：`cdp-drive.mjs` 在 ESM 里用 `require`；
+  清理脚本用了 macOS bash 3.2 不支持的 `mapfile`。
+
+### Verified
+`gh run view` → **`conclusion: success`（9/9 job）**。
+
+### Added
+- `CHORUS_NO_CHROME=1` 开关（可在任何机器上验证「无浏览器」跳过逻辑）；
+  `CHORUS_SKIP_DESKTOP_TESTS=1`（在编不了桌面壳的平台跳过测试数核对）；
+  `CHORUS_CI=1`（允许门禁自审计在 CI 上运行）。
+
 ## [0.9.62] - 2026-12-14
 
 ### Added
