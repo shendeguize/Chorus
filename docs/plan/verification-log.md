@@ -5979,6 +5979,13 @@ rn）
   （裸文件名允许在 scripts/crates/docs 内解析；`.json` 视为运行时产物跳过）。
   反向验证：插入 `scripts/nonexistent-script-xyz.sh` → 立刻 FAIL。
 
+## V-2026-12-14-476 · v0.9.58 发布（CHANGELOG 引用可验证）
+
+- tag `v0.9.58` → release workflow 全绿，5 个产物
+- 本版：`check-claims.sh` 第 6 项（CHANGELOG 引用文件必须存在）
+- 三轮文档核对完成：ADR（查出 3 处）→ README（查出 2 处）→ CHANGELOG（0 处）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.58
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
