@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.9.83] - 2026-12-14
+
+### Added
+- **「没 rebuild 就测」的机器防范**。这个错误犯过 3 次（读到旧二进制后误判修复无效，
+  每次都要重排半天）。上版只给 3 个新写的 E2E 加了保护，覆盖不全。
+  - 核对：89 个 E2E 里 88 个自己 `cargo build`（均有 `set -euo pipefail`，
+    build 失败会中断，安全）
+  - 唯一例外 `e2e-desktop-bundle.sh` 走 `build-macos-app.sh` 间接构建，已补显式 `_ensure_fresh`
+  - 门禁：任何 `scripts/e2e-*.sh` 必须包含 `_ensure_fresh` / `cargo build` /
+    `build-macos-app` 之一
+  - 反向验证：造一个只有 `chorus-cli --help` 的脚本 →
+    `FAIL 这些 E2E 脚本既不自建也不检查二进制新鲜度`
+
+### Verified
+89 个 E2E 现全部有构建或新鲜度保护。`cargo test --workspace` 219 全过。
+
 ## [0.9.82] - 2026-12-14
 
 ### Fixed
