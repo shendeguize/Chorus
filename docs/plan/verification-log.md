@@ -5862,6 +5862,12 @@ rn）
   换新连接后字段完全正确。**这类错误已经出现过 5 次，必须固定做法：
   一个命令一个连接。**
 
+## V-2026-12-14-466 · v0.9.53 发布（桌面配对信息）
+
+- tag `v0.9.53` → release workflow 全绿，5 个产物
+- 本版：桌面 `A` 面板显示本机公钥与已配对设备；可达性门禁新增配对行
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.53
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
