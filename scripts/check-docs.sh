@@ -18,9 +18,17 @@ report() {
 # 测试可能尚未编译（CI 的 docs job 只 build 二进制时就会这样）。
 # 取不到任何测试说明**环境没准备好**，而不是「实际 0 个测试」——
 # 后者会让文档核对给出误导性的失败（CI 上实测踩到）。
-tests_actual=$(cargo test --workspace -- --list 2>/dev/null | grep -c ": test$" || true)
-if [ "${tests_actual:-0}" -eq 0 ]; then
-  echo "提示：未取到测试列表（测试可能未编译）。先跑 cargo test --workspace --no-run"
+#
+# Linux 上 chorus-desktop 编译不过（gpui 依赖，见 ADR 0013），
+# 所以在那些平台设置 CHORUS_SKIP_DESKTOP_TESTS=1，让本项跳过而不是误报。
+if [ "${CHORUS_SKIP_DESKTOP_TESTS:-0}" = "1" ]; then
+  tests_actual=""
+  echo "提示：CHORUS_SKIP_DESKTOP_TESTS=1，跳过单元/集成测试数核对"
+else
+  tests_actual=$(cargo test --workspace -- --list 2>/dev/null | grep -c ": test$" || true)
+  if [ "${tests_actual:-0}" -eq 0 ]; then
+    echo "提示：未取到测试列表（测试可能未编译）。先跑 cargo test --workspace --no-run"
+  fi
 fi
 e2e_actual=$(grep -cE '^  .*\./scripts/e2e-.*\.sh' scripts/ci.sh || true)
 adr_last=$(ls docs/adr/ | grep -oE '^0[0-9]{3}' | grep -v '^0000$' | sort | tail -1)
@@ -34,7 +42,7 @@ decisions_doc=$(grep -oE '[0-9]+ 项已确认决策' docs/plan/chorus-solution.m
 e2e_scripts_actual=$(ls scripts/e2e-*.sh | wc -l | tr -d ' ')
 e2e_scripts_doc=$(grep -cE '^\| `e2e-[a-z0-9-]+\.sh`' docs/plan/e2e-coverage.md || true)
 
-report "单元/集成测试数" "${tests_doc:-?}" "$tests_actual"
+[ -n "${tests_actual:-}" ] && report "单元/集成测试数" "${tests_doc:-?}" "$tests_actual"
 report "E2E 覆盖矩阵条目" "${e2e_scripts_doc:-?}" "$e2e_scripts_actual"
 report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"

@@ -6107,6 +6107,24 @@ rn）
   2. `check-docs.sh` 在取不到测试列表时**明确提示「测试可能未编译」**，
      而不是静默按「实际 0 个」判定 —— 后者会给出误导性的失败信息
 
+## V-2026-12-14-487 · 门禁进 CI 的第二轮失败：Linux 编不了 desktop 测试
+
+- 修完「测试未编译」后 CI 仍失败，日志显示：
+  ```
+  error[E0433]: use of unresolved module or unlinked crate `gpui`
+  error: could not compile `chorus-desktop` (bin "chorus-desktop" test)
+  ```
+- 根因：`cargo test --workspace --no-run` 会尝试编译 **chorus-desktop 的测试**，
+  而它依赖 gpui，**在 Linux 上编译不过**（上游 xattr，ADR 0013 已记录）。
+- 数字核对：desktop 有 44 个测试，219 − 44 = 175，正好是排除后能数到的数量。
+- 修复：`check-docs.sh` 支持 `CHORUS_SKIP_DESKTOP_TESTS=1` ——
+  **在编不了 desktop 的平台跳过「测试数核对」这一项并明确打印提示**，
+  而不是把它变成「实际 0」的误报。本地仍按 219 严格核对。
+- 实测两种模式：
+  - 本地默认：`ok 单元/集成测试数: 文档=219 实际=219`
+  - CI 模式：`提示：CHORUS_SKIP_DESKTOP_TESTS=1，跳过单元/集成测试数核对` + 其余门禁照跑
+- **这是把门禁接进 CI 后连续暴露的第二个本地看不见的缺陷。**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
