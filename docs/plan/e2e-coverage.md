@@ -93,6 +93,7 @@
 | `e2e-web-session-browser.sh` | 会话生命周期 | 浏览器内真实会话交互：CDP 点击新建演示会话 → 看到输出 → 输入并看到 PTY 回显 → 保存凭据并验证脱敏。 | 是 |
 | `e2e-web-sync-panel-browser.sh` | 界面与搜索 | Web 壳同步状态面板：显示版本/条数/epoch，点击「轮换密钥」后 epoch 递增。 | 是 |
 | `e2e-web.sh` | 界面与搜索 | Web 壳端到端：静态页面可访问 + WebSocket 控制面（认证/列表/创建/订阅/输入）。 | 是 |
+| `e2e-tcp-portable.sh` | 跨平台 | **不依赖 Unix socket**，Linux/macOS/Windows 都跑：TCP daemon 启动、token 校验、建会话收输出、日志落盘、重启恢复。这是唯一覆盖 Windows 运行期行为的检查。 | 是 |
 
 ## 类别统计
 

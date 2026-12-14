@@ -103,6 +103,8 @@ if [ "$with_e2e" = 1 ]; then
   ./scripts/e2e-exit-latency.sh
   echo "==> e2e: cross-shell health consistency"
   ./scripts/e2e-cross-shell-health.sh
+  echo "==> e2e: tcp transport (cross-platform)"
+  ./scripts/e2e-tcp-portable.sh
   echo "==> e2e: wasm approval"
   ./scripts/e2e-wasm-approval.sh
   echo "==> e2e: shell results (web+wasm)"

@@ -6224,6 +6224,24 @@ rn）
   | push main | 9 job（fmt/clippy/test×3 平台 + 交叉检查×3 + spikes×2 + docs 门禁） | 9/9 |
   | push tag | 发布前校验（测试 + 9 道门禁 + 审计）→ 4 平台构建 → 发布 | 6/6 |
 
+## V-2026-12-14-495 · Windows 运行期行为从未被验证
+
+- 核对 CI 的平台覆盖，发现：`rust` job 在三个平台只做 `fmt/clippy/test`，
+  **一个 E2E 都没有**。而 90 个 E2E 里没有一个能在 Windows 跑 ——
+  它们几乎都依赖 Unix socket，**Windows 没有**（必须用 `--tcp`）。
+  → Windows runner 此前只验证「能编译」，从未验证「跑起来对不对」。
+- 新增 `scripts/e2e-tcp-portable.sh`：**不依赖 Unix socket**，三平台都能跑。
+  覆盖最容易出跨平台问题的路径：
+  1. TCP 模式下 daemon 就绪
+  2. 错误 token 被拒绝
+  3. 建会话并收到输出
+  4. 事件日志落盘
+  5. 重启 daemon 后仍能列出原会话
+- 接入 `rust` job（三平台矩阵），因此 Windows 首次获得运行期验证。
+- Windows 兼容处理：`mktemp -d` 改用手动 `mkdir`，兼容 `TMPDIR`/`TEMP`。
+- **第 7 次中文紧邻变量名**：`端口 $port）` → `unbound variable`，已改 `${port}`。
+- 覆盖矩阵与组数同步（89 → 90）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

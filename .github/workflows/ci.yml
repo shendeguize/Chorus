@@ -52,6 +52,14 @@ jobs:
           else
             cargo test --workspace
           fi
+      # 跨平台 TCP E2E：不依赖 Unix socket，三平台都能跑。
+      # 这是唯一能在 Windows runner 上验证**运行期行为**的检查（此前只做编译）。
+      - name: E2E（TCP 跨平台）
+        if: steps.ws.outputs.exists == 'true'
+        shell: bash
+        run: |
+          cargo build --quiet -p chorus-daemon -p chorus-cli
+          ./scripts/e2e-tcp-portable.sh
       - name: skip
         if: steps.ws.outputs.exists != 'true'
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"
