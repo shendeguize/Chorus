@@ -7087,6 +7087,13 @@ rn）
   同样依赖上游 API，之前只给 `spawn` 加了跳过保护。已补上。
 - 教训：**「本地能过」和「能跨平台编译」是两件事**，而默认验证路径必须覆盖后者。
 
+## V-2026-12-14-550 · v0.9.93 重新发布成功
+
+- 修复 unix-only API 后重打 tag → **7/7 job 全绿**。
+- 本版：用错 socket 路径时会主动找出正在运行的 daemon 并给出正确命令。
+- 本地 `ci.sh` 现在默认包含 Windows 目标检查（不再依赖 `--cross`）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.93
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
