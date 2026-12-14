@@ -6643,6 +6643,21 @@ rn）
   都只跑测试与构建（版本号从 `Cargo.toml` 读，不依赖 tag），**不需要完整历史**，
   现状正确。
 
+## V-2026-12-14-519 · v0.9.78 发布（环境前提也进了门禁）
+
+- tag `v0.9.78` → 7/7 job 成功。
+- **发布页现在完整**（`gh release view` 实测）：
+  ```
+  正文 35 行 / 含下载指引 1
+  ## 本次变更
+  对比 v0.9.77 → v0.9.78：
+  - 2996288 chore(release): bump to 0.9.78
+  - 52aeace test(repo): require full git history in any ci job that reads tags or logs
+  ```
+  连续五轮修的那个问题，现在是**稳定正确**的。
+- 全量验证：fmt ✓ clippy ✓ 219 tests ✓ 门禁审计 7/7 ✓ 产物体检审计 5/5 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.78
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
