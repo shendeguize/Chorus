@@ -6169,6 +6169,26 @@ rn）
   - **不要求任何 agent 真的被安装**（CI 上一个都没有也是有效输出）
 - 实测：本机（3 installed + 5 missing）与「全 missing」两种输入都通过。
 
+## V-2026-12-14-491 · 门禁全部在 CI 上跑通（6 轮修正）
+
+- **完整 CI 全绿**：9 个 job（rust×3 / cross-check×3 / spikes×2 / docs）全部成功，
+  其中 docs job 现在包含 **9 道门禁 + 门禁自审计 + 3 个跨端 E2E**。
+- 从「把门禁接进 CI」到跑通，连续暴露 **5 个本地永远看不见的缺陷**：
+
+  | 轮次 | 缺陷 | 根因 |
+  | --- | --- | --- |
+  | 1 | `FAIL 单元/集成测试数: 实际=0` | docs job 只 build，测试未编译 |
+  | 2 | `could not compile chorus-desktop (test)` | `--workspace` 会编 desktop，Linux 无 gpui |
+  | 3 | E2E 步骤报 `unresolved crate gpui` | 脚本无条件 build desktop |
+  | 4 | `Web 健康一致性失败` | cdp-drive 硬编码 macOS Chrome 路径 |
+  | 5 | `agents 命令缺少 claude-code` | 断言写死 `\t` 与本机 agent 名，CI 全 missing |
+
+- 每一个都是「本地一定通过、CI 一定失败」——**这正是把门禁接入真实 CI 的价值**。
+- 顺带修了两个自己的 bug：
+  - `cdp-drive.mjs` 在 ESM 模块里用 `require("node:fs")`
+  - 清理脚本用了 macOS bash 3.2 不支持的 `mapfile`
+- 最终状态：`gh run view` → `conclusion: success`（9/9 job）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
