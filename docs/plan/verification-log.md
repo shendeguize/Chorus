@@ -5847,6 +5847,21 @@ rn）
   修掉 vault-export/import 被离线模式截获导致 daemon 版无入口
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.52
 
+## V-2026-12-14-465 · 桌面补多设备配对（此前 pair 引用为 0）
+
+- 桌面 `pair` 引用为 0，而 daemon 有 4 个配对命令、Web 与 TUI 都有入口。
+- 补：`Request::PairingStatus`，`A` 面板显示
+  - `[pair] 本机公钥 e5f17ccd…`（发起配对时要把这段给对方）
+  - `[pair] 已配对 1b9c3153…` 或 `（没有已配对设备；用 chorus-cli pair-init 发起）`
+- **用双 daemon 环境实测**：先让两台 daemon 完成配对，再让桌面连上其中一台，
+  确认它能读到「已配对」而不是空列表 —— 桌面启动 318ms，`peers` 返回
+  `["1b9c3153…"]` 与 `detailed` 数组，字段与桌面代码一致。
+- 可达性门禁新增「多设备配对」行，反向验证有效。
+- **同一探针坑第 5 次**：我用一个 socket 连发 `device-pubkey` 和 `peers`，
+  第二条读到了第一条的残留缓冲，误以为 `peers` 不返回数组。
+  换新连接后字段完全正确。**这类错误已经出现过 5 次，必须固定做法：
+  一个命令一个连接。**
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

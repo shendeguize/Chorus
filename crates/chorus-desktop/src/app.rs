@@ -507,6 +507,8 @@ struct Snapshot {
     vault_lines: Vec<String>,
     /// 配置生效情况（每行「[config] …」）。
     config_lines: Vec<String>,
+    /// 多设备配对信息（每行「[pair] …」）。
+    pair_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -573,6 +575,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         share_lines: Vec::new(),
         vault_lines: Vec::new(),
         config_lines: Vec::new(),
+        pair_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -788,6 +791,8 @@ enum Request {
     VaultStatus,
     /// 配置生效情况（哪些环境变量被设了、有没有非法值）。
     ConfigStatus,
+    /// 多设备：本机公钥 + 已配对设备（配对是多步流程，桌面此前完全没有）。
+    PairingStatus,
     /// 列出当前有效的分享链接。
     ShareList,
     /// 撤销某个分享（token 或前 8 位）。
@@ -868,6 +873,7 @@ fn spawn_worker(
             share_lines: Vec::new(),
             vault_lines: Vec::new(),
             config_lines: Vec::new(),
+            pair_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1239,6 +1245,44 @@ fn spawn_worker(
                             }
                             Err(err) => eprintln!("desktop worker doctor failed: {err}"),
                         }
+                    }
+                }
+                Ok(Request::PairingStatus) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let mut lines: Vec<String> = Vec::new();
+                        match active_client.call(serde_json::json!({"cmd": "device-pubkey"})) {
+                            Ok(value) => {
+                                let pk = value["pubkey"].as_str().unwrap_or("");
+                                lines.push(format!("[pair] 本机公钥 {}…", &pk[..pk.len().min(16)]));
+                            }
+                            Err(err) => lines.push(format!("[pair] 公钥读取失败: {err}")),
+                        }
+                        match active_client.call(serde_json::json!({"cmd": "peers"})) {
+                            Ok(value) => {
+                                let peers = value["peers"].as_array().cloned().unwrap_or_default();
+                                if peers.is_empty() {
+                                    lines.push(
+                                        "[pair] （没有已配对设备；用 `chorus-cli pair-init` 发起）"
+                                            .to_string(),
+                                    );
+                                } else {
+                                    for peer in peers.iter().take(5) {
+                                        let key = peer
+                                            .as_str()
+                                            .map(str::to_string)
+                                            .or_else(|| peer["key"].as_str().map(str::to_string))
+                                            .unwrap_or_default();
+                                        lines.push(format!(
+                                            "[pair] 已配对 {}…",
+                                            &key[..key.len().min(16)]
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(err) => lines.push(format!("[pair] 设备列表读取失败: {err}")),
+                        }
+                        last_snapshot.pair_lines = lines;
+                        publish(&last_snapshot);
                     }
                 }
                 Ok(Request::ConfigStatus) => {
@@ -1974,6 +2018,8 @@ pub struct Desktop {
     vault_lines: Vec<String>,
     /// 配置生效情况（每行「[config] …」）。
     config_lines: Vec<String>,
+    /// 多设备配对信息（每行「[pair] …」）。
+    pair_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -3136,6 +3182,7 @@ impl Desktop {
                     let _ = self.requests.send(Request::ShareList);
                     let _ = self.requests.send(Request::VaultStatus);
                     let _ = self.requests.send(Request::ConfigStatus);
+                    let _ = self.requests.send(Request::PairingStatus);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -4130,6 +4177,25 @@ impl gpui::Render for Desktop {
                                             theme::DANGER
                                         } else {
                                             theme::FAINT
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
+                        .when(!self.pair_lines.is_empty(), |this| {
+                            let rows = self.pair_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(rows.into_iter().take(6).map(|line| {
+                                        let color = if line.contains("失败") {
+                                            theme::DANGER
+                                        } else if line.contains("（") {
+                                            theme::FAINT
+                                        } else {
+                                            theme::ACCENT
                                         };
                                         div().text_xs().text_color(c(color)).child(line)
                                     })),
@@ -5272,6 +5338,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 share_lines: Vec::new(),
                 vault_lines: Vec::new(),
                 config_lines: Vec::new(),
+                pair_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -5354,6 +5421,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         share_lines: Vec::new(),
         vault_lines: Vec::new(),
         config_lines: Vec::new(),
+        pair_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),
