@@ -5887,6 +5887,12 @@ rn）
   修复后 error 级归零，并已接入 check-docs（含反向验证）。
 - 门禁审计仍 7/7 有效。
 
+## V-2026-12-14-468 · v0.9.54 发布（质量复盘与门禁自检）
+
+- tag `v0.9.54` → release workflow 全绿，5 个产物
+- 本版：新增质量报告；shellcheck 接入 check-docs，修掉门禁脚本自身 2 处数组下标 bug
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.54
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
