@@ -6674,6 +6674,21 @@ rn）
 - 新增 `scripts/check-quickstart.sh`（接入三平台 CI）：逐字照抄四步 + 检查空状态提示可用。
   实测五项全过。
 
+## V-2026-12-14-521 · v0.9.79 发布（上手命令真的能跑）— 发布页实测
+
+- tag `v0.9.79` → 发布成功。
+- **`gh release view` 确认发布页已改对**：
+  ```
+  **命令行 / Linux**（四步，**第 3 步不能省**）：
+  ./chorus-daemon --socket /tmp/chorus.sock &          # 1. 起内核
+  ./chorus-cli  --socket /tmp/chorus.sock agents       # 2. 看本机有哪些 agent
+  ./chorus-cli  --socket /tmp/chorus.sock create \     # 3. 建一个会话
+  ./chorus-tui  --socket /tmp/chorus.sock              # 4. 打开界面
+  ```
+  并注明 `--demo` 仅在没有任何会话时生效。
+- 新增的 `check-quickstart.sh` 在 CI 三平台运行，五项断言全过。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.79
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
