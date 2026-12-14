@@ -4,6 +4,7 @@ set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+. scripts/lib-e2e.sh
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-desktop
@@ -28,7 +29,10 @@ session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
   --arg "printf 'desktop-marker\n\n'; printf '\$ echo demo-command\n'; printf 'command-output\n'; printf '\n'; printf '\$ cargo test --workspace\n'; printf 'test result: ok. 3 passed; 0 failed\n'; sleep 30" \
   --agent desktop-agent --workspace /tmp)
 [ -n "$session" ] || { echo "创建会话失败"; exit 1; }
-sleep 0.6
+# 等 agent 真的把标记输出写出来，而不是赌 0.6s
+wait_until_sh 15 "会话输出 desktop-marker" \
+  "\"$CLI\" --socket \"$tmp/d.sock\" snapshot \"$session\" 2>/dev/null | grep -q desktop-marker" \
+  || { echo "agent 未在限期内输出标记"; exit 1; }
 
 # 1) probe：会话列表 + 状态 + 末行输出
 $DESKTOP --socket "$tmp/d.sock" --probe >"$tmp/probe.json"

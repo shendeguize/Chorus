@@ -6014,6 +6014,21 @@ rn）
   改造 `e2e-worktree.sh`（98s → 89s）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.59
 
+## V-2026-12-14-479 · 轮询改造推广到 desktop / tui-export（又踩同一个坑）
+
+- 把上轮的 `lib-e2e.sh` 推广到剩下两个 sleep 最多的脚本：
+  - `e2e-desktop.sh`：等 `desktop-marker` 出现（原 `sleep 0.6`）
+  - `e2e-tui-export.sh`：等 `test result: ok. 133 passed`（原 `sleep 1`）
+- **同一个错误又犯了一次**：替换 `cd "$(dirname "$0")/.."` 时把命令截断，
+  变成 `repo="$(cd ... \n. scripts/lib-e2e.sh && pwd)"`。
+  这次的表现是 `wait_until_sh: command not found`（库没被 source），
+  而上一轮 worktree 脚本是静默跑错。**同一个手法，两次都把自己坑了。**
+  教训：给多个脚本批量插入 `source` 时，不能对 `$(...)` 内部的换行做文本替换。
+- **另查出一个真实字段错误**：我用 `$CLI list --json` 取会话 id，
+  但 `list` 的 `--json` 并不输出 JSON 而是 TSV，导致 Python 解析失败、
+  `_tui_sid` 为空、轮询空转到超时。改为 `list | tail -1 | cut -f1`。
+- 最终两个脚本都通过；固定 sleep 从 497 降到 494（这轮只改了 3 处关键等待）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

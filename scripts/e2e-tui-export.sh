@@ -5,6 +5,7 @@ set -euo pipefail
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
+. scripts/lib-e2e.sh
 
 [ "$(uname)" = "Darwin" ] || { echo "e2e-tui-export SKIP（需要 script 伪终端）"; exit 0; }
 
@@ -23,7 +24,12 @@ grep -q READY "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
 $CLI --socket "$tmp/d.sock" create --program sh --arg -c \
   --arg "printf '\$ cargo test --workspace\ntest result: ok. 133 passed; 0 failed\n\n'; printf '\$ ./scripts/check-docs.sh\ncheck-docs OK\n'; sleep 60" \
   --agent claude --workspace /tmp >/dev/null
-sleep 1
+# 等 agent 输出真的出现，而不是赌 1s；导出内容依赖它
+# list 默认输出 TSV（--json 也只对部分命令生效），直接取第一列会话 id
+_tui_sid=$($CLI --socket "$tmp/d.sock" list 2>/dev/null | tail -1 | cut -f1)
+wait_until_sh 15 "agent 输出 test result" \
+  "\"$CLI\" --socket \"$tmp/d.sock\" snapshot \"\$_tui_sid\" 2>/dev/null | grep -q '133 passed'" \
+  || { echo "agent 未在限期内输出测试结果"; exit 1; }
 
 # 1) CLI 导出
 $CLI --socket "$tmp/d.sock" export-results --to "$tmp/cli.md" >/dev/null
