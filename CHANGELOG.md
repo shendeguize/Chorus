@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.91] - 2026-12-15
+
+### Added
+- **成果识别覆盖常见生态**。此前识别规则只认 Rust 与本项目专属输出
+  （`test result: ok` / `check-docs OK` / `build-wasm OK` / `error:`），
+  **用 Python / Go / Node 项目的用户，成果面板永远是空的** ——
+  而产品定位是「强成果展示」。这是功能层面的真缺口。
+
+  | 生态 | 成功 | 失败 |
+  | --- | --- | --- |
+  | pytest | `passed in` | `failed` |
+  | jest | `passed, ` | — |
+  | mocha | `passing` | — |
+  | tsc | `Found 0 errors` | — |
+  | maven / gradle | `BUILD SUCCESS` | `BUILD FAILURE` |
+  | go | `ok  <包路径>` | `FAIL\t` |
+  | eslint | — | `problems (` |
+
+  - 实测：造三种非 Rust 输出（pytest / go build / eslint），**修复前成果 0 条，修复后 3 条**
+  - go 的成功行要求路径里含 `/` 或 `.`，避免普通英文里的 "ok" 被误判
+
+### Test
+- 单测 +2（九种生态的判定方向 + 普通英文不得误判：
+  `looks ok to me`、`I passed by the store` 都必须返回 None）。测试数 221 → **223**。
+
 ## [0.9.90] - 2026-12-15
 
 ### Fixed
