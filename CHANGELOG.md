@@ -5,6 +5,35 @@
 
 ## [Unreleased]
 
+## [0.9.47] - 2026-12-14
+
+### Fixed
+- **分享链接在未开 `--http` 时只给相对路径** `/share/xxx`，用户复制后打不开，
+  而且不知道原因。现在补一句「daemon 未开 --http，此路径需拼到监听地址后」。
+- **门禁漏检 share**：`check-parity` 里 CLI 的标志写的是 `share-create`
+  （那是 **daemon 命令名**），而 CLI 的真实子命令是 `share` ——
+  **门禁一直在检查一个不存在于该端的名字，等于没检查**。
+  `check-reachability` 增加 share 行并使用真实子命令名，反向验证有效。
+
+### Verified（发布包端到端验收 12 步）
+用 `v0.9.46` 的 macOS arm64 包，**只用包里的东西**走完整流程：
+
+| 步骤 | 结果 |
+| --- | --- |
+| daemon `--help` / 启动 | ✓ |
+| `agents` 探测 | ✓ 3 个已装 |
+| `cli --help` | ✓ 24 个子命令 |
+| **真实 claude-acp 改代码** | ✓ **9 秒改好，`AssertionError` → `PASSED`** |
+| Markdown / HTML 导出 | ✓ |
+| `share` / `doctor` / `storage` | ✓ |
+| Web 壳页面 | ✓ HTTP 200 |
+
+### Note（我自己的验收脚本错了两处）
+- `share-create` 报「未知子命令」是我用错（CLI 是 `share`）
+- 分享 URL curl 返回 000 是我把 `http://` 前缀拼了两次
+
+都不是产品缺陷 —— 记下来是因为这类错误很容易被误报成 bug。
+
 ## [0.9.46] - 2026-12-14
 
 ### Fixed
