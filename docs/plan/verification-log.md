@@ -6050,6 +6050,12 @@ rn）
   改用 `for h in $(ls ...)`。
 - 三件事都写进 `docs/plan/quality-report.md` 第七节，作为长期策略。
 
+## V-2026-12-14-482 · v0.9.61 发布（构建走 CI，本地控存储）
+
+- tag `v0.9.61` → release workflow 全绿，5 个产物
+- 本版：新增 `clean-cache.sh`（11GB→2.8GB）；`ci.sh` 明确跨平台构建以 CI 为准
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.61
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
