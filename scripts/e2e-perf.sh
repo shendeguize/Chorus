@@ -40,6 +40,14 @@ for n in 1 2 3; do
 done
 sleep 2
 
+# 先确认负载真的存在：零会话时 list 延迟必然极低，会让下面的门限**空过**。
+idle_sessions=$($CLI --socket "$tmp/d.sock" list --all 2>/dev/null | wc -l | tr -d ' ')
+[ "$idle_sessions" -ge 3 ] \
+  || { echo "负载未建立（只有 ${idle_sessions} 个会话），检查无意义"; exit 1; }
+sample=$($CLI --socket "$tmp/d.sock" list --health 2>/dev/null | head -1)
+printf '%s' "$sample" | grep -qE "running" \
+  || { echo "会话未运行，负载测试无意义: $sample"; exit 1; }
+
 python3 - "$tmp/d.sock" <<'PY'
 import json, socket, sys, time
 c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sys.argv[1])
