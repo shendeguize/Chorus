@@ -6469,6 +6469,21 @@ rn）
   一旦它自己有 bug（本轮写脚本时就踩过比较写反、模式漏星号的坑），
   坏包就会被直接发出去 —— 它是最后一道闸门，必须被证明有效。
 
+## V-2026-12-14-510 · v0.9.71 发布（最后一道闸门也被验证）— CI 侧证据
+
+- tag `v0.9.71` → 7/7 job 成功。
+- **从 CI 日志确认两道自审计都在发布前跑**：
+  ```
+  门禁自审计:       结果: 有效 7 / 假绿 0
+  产物体检自审计:   结果: 有效 5 / 假绿 0
+  ```
+- 至此发布链路有**两层自证**：
+  1. 门禁本身会不会失效 → `audit-gates.sh`（7 项）
+  2. 产物体检会不会失效 → `audit-verify-artifact.sh`（5 项）
+- 发版前的完整闸门顺序：
+  `测试 → 9 道门禁 → 门禁自审计 → 产物体检自审计 → 四平台构建（每个构建后当场体检自己那份产物）→ 发布`
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.71
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
