@@ -168,7 +168,17 @@ jobs:
           {
             cat docs/RELEASE-NOTES-HEADER.md
             echo ""
-            git log --oneline "$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo HEAD~20)..HEAD" 2>/dev/null               | head -40 | sed 's/^/- /' || true
+            # 找「上一个 tag」不能用 describe HEAD^：tag 刚打上时它仍指向当前 tag，
+            # 范围会退化。GITHUB_REF_NAME 在某些触发下也为空，故带回退。
+            cur="${GITHUB_REF_NAME:-$(git describe --tags --abbrev=0 2>/dev/null)}"
+            prev=$(git tag --sort=-v:refname | grep -v "^${cur}$" | head -1)
+            if [ -n "$prev" ]; then
+              echo "对比 ${prev} → ${cur}："
+              echo ""
+              git log --oneline "${prev}..HEAD" | head -40 | sed "s/^/- /"
+            else
+              git log --oneline -20 | sed "s/^/- /"
+            fi
           } > release-body.md
           # 自检：正文必须包含下载指引，否则发布页又会退化成一行链接
           grep -q "下载哪个" release-body.md || { echo "发布说明缺少下载指引"; exit 1; }

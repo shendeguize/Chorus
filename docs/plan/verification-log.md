@@ -6556,6 +6556,30 @@ rn）
   原因是我每次都只验证「逻辑对不对」，没有验证「变量在真实上下文里有没有值」。
 - 注意：这类问题**只能在发布后读发布页正文发现** —— workflow 全绿。
 
+## V-2026-12-14-515 · 前两轮「修复」根本没写进文件（Python 替换静默失败）
+
+- v0.9.74 发布后变更列表**仍为空**（连着第三轮）。这次不再猜测，直接读 CI 日志：
+  ```
+  git log --oneline "$(git describe --tags --abbrev=0 HEAD^ ...)..HEAD"
+  ```
+  **CI 跑的还是旧代码。**
+- 查文件发现：我前两轮用 Python `replace` 改 workflow，**目标文本不匹配 → 静默返回未修改**，
+  而我只看脚本打印的「fixed」就提交了。两次提交（83d2364、7fd2584）实际都没有改动那一段。
+- 修正方式：改为**按行定位**替换（找含 `describe --tags --abbrev=0 HEAD^` 的行整段替换），
+  并**提交前先 `grep` 确认文件内容**与**本地模拟生成正文**：
+  ```
+  对比 v0.9.73 → v0.9.74：
+  - f3c8c2e chore(release): bump to 0.9.74
+  - 83d2364 build(release): fall back ...
+  ```
+- 新增门禁两条（覆盖两个已知坑）：
+  1. 不得再用 `describe --tags --abbrev=0 HEAD^` 找上一个 tag
+  2. `cur` 必须对空 `GITHUB_REF_NAME` 做回退
+  反向验证：写回旧逻辑 → `FAIL 发布说明用 describe HEAD^ 找上一个 tag`。
+- **这是本轮最该记的教训**：`replace` 找不到目标时不会报错。
+  连续三轮「修复」中有两轮是**空操作**，而我以为改好了 ——
+  验证必须看**目标文件的当前内容**，不能看脚本的成功输出。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

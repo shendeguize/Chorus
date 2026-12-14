@@ -125,6 +125,12 @@ if grep -q "action-gh-release" .github/workflows/release.yml; then
     echo "FAIL 下载指引模板缺少「下载哪个」对照表"; fail=1
   else
     echo "ok   发布页含下载指引"
+    # 变更列表的 tag 范围计算：两个已知坑都必须避开
+    if grep -q "describe --tags --abbrev=0 HEAD\^" .github/workflows/release.yml; then
+      echo "FAIL 发布说明用 describe HEAD^ 找上一个 tag（tag 上下文中会退化成当前 tag）"; fail=1
+    elif ! grep -q 'GITHUB_REF_NAME:-' .github/workflows/release.yml; then
+      echo "FAIL 发布说明的 cur 未对空 GITHUB_REF_NAME 做回退"; fail=1
+    fi
   fi
 fi
 
