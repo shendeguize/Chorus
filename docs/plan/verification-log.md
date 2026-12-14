@@ -5803,6 +5803,16 @@ rn）
 - 本版：桌面 `A` 面板显示 vault 状态与凭据名（只列名不取值）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.50
 
+## V-2026-12-14-461 · 桌面补配置查看（config 在桌面为 0）
+
+- 桌面剩余空白里 `config` 最实用（排障第一件事：我到底设了哪些环境变量）。
+- 补：`Request::ConfigStatus`，`A` 面板显示
+  `[config] 已设置: CHORUS_STORAGE_KEEP=5` 与 `[config] 非法值: …`（非法标红）。
+- 实测：设 `CHORUS_STORAGE_KEEP=5` 后 CLI `config` 显示
+  `配置: CHORUS_STORAGE_KEEP=5`，桌面启动 435ms。
+- 可达性门禁新增「配置查看」行，反向验证有效；门禁审计 7/7 仍有效。
+- **这项没有查到缺陷** —— 纯补齐。桌面此前只是没有入口，能力本身在 daemon 侧正常。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

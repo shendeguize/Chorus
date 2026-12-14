@@ -505,6 +505,8 @@ struct Snapshot {
     share_lines: Vec<String>,
     /// 保险库状态与凭据名（每行「[vault] …」）。
     vault_lines: Vec<String>,
+    /// 配置生效情况（每行「[config] …」）。
+    config_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -570,6 +572,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         plugin_lines: Vec::new(),
         share_lines: Vec::new(),
         vault_lines: Vec::new(),
+        config_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -783,6 +786,8 @@ enum Request {
     PluginsAndDevices,
     /// 保险库状态与密钥名列表（Web 有完整面板，桌面此前完全空白）。
     VaultStatus,
+    /// 配置生效情况（哪些环境变量被设了、有没有非法值）。
+    ConfigStatus,
     /// 列出当前有效的分享链接。
     ShareList,
     /// 撤销某个分享（token 或前 8 位）。
@@ -862,6 +867,7 @@ fn spawn_worker(
             plugin_lines: Vec::new(),
             share_lines: Vec::new(),
             vault_lines: Vec::new(),
+            config_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1232,6 +1238,46 @@ fn spawn_worker(
                                 publish(&last_snapshot);
                             }
                             Err(err) => eprintln!("desktop worker doctor failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::ConfigStatus) => {
+                    if let Some(active_client) = client.as_mut() {
+                        let mut lines: Vec<String> = Vec::new();
+                        match active_client.call(serde_json::json!({"cmd": "config"})) {
+                            Ok(value) => {
+                                let cfg = &value["config"];
+                                let effective =
+                                    cfg["effective"].as_array().cloned().unwrap_or_default();
+                                let invalid =
+                                    cfg["invalid"].as_array().cloned().unwrap_or_default();
+                                if effective.is_empty() {
+                                    lines.push("[config] 全部使用默认值".to_string());
+                                } else {
+                                    lines.push(format!(
+                                        "[config] 已设置: {}",
+                                        effective
+                                            .iter()
+                                            .filter_map(|v| v.as_str())
+                                            .take(8)
+                                            .collect::<Vec<_>>()
+                                            .join(" ")
+                                    ));
+                                }
+                                if !invalid.is_empty() {
+                                    lines.push(format!(
+                                        "[config] 非法值: {}",
+                                        invalid
+                                            .iter()
+                                            .filter_map(|v| v.as_str())
+                                            .collect::<Vec<_>>()
+                                            .join(" ")
+                                    ));
+                                }
+                                last_snapshot.config_lines = lines;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker config failed: {err}"),
                         }
                     }
                 }
@@ -1926,6 +1972,8 @@ pub struct Desktop {
     share_lines: Vec<String>,
     /// 保险库状态与凭据名（每行「[vault] …」）。
     vault_lines: Vec<String>,
+    /// 配置生效情况（每行「[config] …」）。
+    config_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -3087,6 +3135,7 @@ impl Desktop {
                     let _ = self.requests.send(Request::PluginsAndDevices);
                     let _ = self.requests.send(Request::ShareList);
                     let _ = self.requests.send(Request::VaultStatus);
+                    let _ = self.requests.send(Request::ConfigStatus);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -4064,6 +4113,23 @@ impl gpui::Render for Desktop {
                                             theme::FAINT
                                         } else {
                                             theme::MUTED
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
+                        .when(!self.config_lines.is_empty(), |this| {
+                            let rows = self.config_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(rows.into_iter().take(3).map(|line| {
+                                        let color = if line.contains("非法") {
+                                            theme::DANGER
+                                        } else {
+                                            theme::FAINT
                                         };
                                         div().text_xs().text_color(c(color)).child(line)
                                     })),
@@ -5205,6 +5271,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 plugin_lines: Vec::new(),
                 share_lines: Vec::new(),
                 vault_lines: Vec::new(),
+                config_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -5286,6 +5353,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         plugin_lines: Vec::new(),
         share_lines: Vec::new(),
         vault_lines: Vec::new(),
+        config_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),
