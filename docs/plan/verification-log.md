@@ -7200,6 +7200,29 @@ rn）
   ```
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.96
 
+## V-2026-12-14-557 · 长会话的成果会随滚动永久消失
+
+- 这轮换回体验/性能。先测了冷启动（26ms）、带 50 个历史会话启动（46ms）、
+  1.3MB 会话 snapshot（40ms）、100 会话 list（21ms）—— **都不错，没有可优化的**。
+- 转去测「成果导出在大量成果时的表现」，**查出真实缺陷**：
+  造 60 条内容各异的成果，只导出到 **10 条**。
+- **根因**：成果提取走的是「终端屏幕还原」——
+  ```rust
+  let mut emulator = Emulator::new(40, 160);   // 只有 40 行
+  emulator.feed(tail);
+  parse_blocks(&emulator.screen_text())        // 只看到最后 40 行
+  ```
+  而 tail 里明明有全部 200 条 `test result: ok`（801 行）。
+  **长会话里早期的成果会随滚动永久消失** —— 对「强成果展示」是硬伤。
+- 修复：双路解析 —— 屏幕还原（负责被光标序列打散的排版）+ 原始文本（补回滚出的部分），
+  按 `title+detail` 去重合并。实测 **10 条 → 60 条**。
+- **过程中纠正了两次自己的误判**：
+  1. 先用 `title` 去重，把 200 条同名成果并成 10 条 —— 应改为 `title+detail`
+  2. 我先改的是 daemon 的 `results` 分支，但 **CLI 的 export-results 是本地解析**，
+     根本不走那条路；改对了地方才生效
+- 顺带修：`export-results` 用 `client.list()` 只拿到活跃会话，
+  **会话退出后完全无法导出**（实测报「没有该会话」）。改用 `list_all()`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

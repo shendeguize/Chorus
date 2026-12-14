@@ -661,6 +661,12 @@ impl DaemonClient {
         self.list_with(false)
     }
 
+    /// 列出会话，包含磁盘上的历史（已退出）会话。
+    /// 导出成果/报告这类命令必须用它：用户往往在会话跑完之后才导出。
+    pub fn list_all(&mut self) -> std::io::Result<Vec<SessionRow>> {
+        self.list_with(true)
+    }
+
     /// 列出会话；`all` 时连磁盘上的历史会话一起返回。
     pub fn list_with(&mut self, all: bool) -> std::io::Result<Vec<SessionRow>> {
         let reply = self.call(json!({"cmd":"list", "all": all}))?;

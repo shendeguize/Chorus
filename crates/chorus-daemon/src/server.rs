@@ -2111,10 +2111,46 @@ pub(crate) fn execute(
                 .unwrap_or(64 * 1024) as usize;
             match manager.snapshot(session, tail_bytes) {
                 Ok(snap) => {
+                    // 成果提取不能走「终端屏幕还原」：仿真器只有固定行数（40 行），
+                    // 长会话里早期的成果会随滚动永久消失。
+                    // 实测：200 条 `test result: ok` 的会话，只提取到 10 条成果，
+                    // 而原始日志里 200 条都在。
+                    // 改用终端仿真 **加** 原始文本双路解析并合并：
+                    // 屏幕文本负责还原被光标控制序列打散的排版，原始文本负责补回滚出屏幕的部分。
                     let mut emulator = chorus_term::Emulator::new(40, 160);
                     let _ = emulator.feed(snap.tail.as_bytes());
-                    let text = emulator.screen_text();
-                    let blocks = chorus_core::report::parse_blocks(&text);
+                    let screen_text = emulator.screen_text();
+                    let mut blocks = chorus_core::report::parse_blocks(&screen_text);
+                    // 原始文本解析出的成果补进来（按 title+detail 去重）
+                    let raw_blocks = chorus_core::report::parse_blocks(&snap.tail);
+                    // 去重键用 title+detail：只按 title 会把「测试通过 · 1 passed」
+                    // 这类同名成果全并成一条（实测 200 条只留 10 条）。
+                    let seen: std::collections::HashSet<String> = blocks
+                        .iter()
+                        .filter_map(|b| match b {
+                            chorus_core::report::Block::Result { title, detail, .. } => {
+                                Some(format!("{title}\u{1}{detail}"))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    let mut appended = 0usize;
+                    for block in raw_blocks {
+                        if let chorus_core::report::Block::Result {
+                            ref title,
+                            ref detail,
+                            ..
+                        } = block
+                        {
+                            let key = format!("{title}\u{1}{detail}");
+                            if seen.contains(&key) {
+                                continue;
+                            }
+                            blocks.push(block);
+                            appended += 1;
+                        }
+                    }
+                    let _ = appended;
                     let results: Vec<Value> = chorus_core::report::collect_results(&blocks)
                         .into_iter()
                         .map(|(_, title, ok)| json!({"title": title, "ok": ok}))

@@ -389,7 +389,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "export-results" => {
             let session_id = flag(cmd_args, "--session");
             let to = flag(cmd_args, "--to");
-            let sessions = client.list()?;
+            // 成果/报告类命令必须能处理**已退出**的会话 ——
+            // 用户最想导出成果的时刻往往正是会话跑完之后。
+            // 默认 list 只返回活跃会话，实测：daemon 重启后导出旧会话的成果会报
+            // 「没有该会话」，而该会话明明在 `list --all` 里。
+            let sessions = client.list_all()?;
             let row = match session_id {
                 Some(id) => sessions
                     .iter()
@@ -402,10 +406,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("没有可导出的会话")?,
             };
             let snapshot = client.snapshot(&row.id, 64 * 1024)?;
+            // 双路解析：屏幕还原 + 原始文本。
+            // 只用终端仿真会丢成果 —— 仿真器只有 40 行，长会话早期的成果随滚动消失
+            // （实测 200 条 test result 只提取到 10 条，而 tail 里 200 条都在）。
+            let raw = snapshot["tail"].as_str().unwrap_or_default();
             let mut emulator = chorus_term::Emulator::new(40, 160);
-            let _ = emulator.feed(snapshot["tail"].as_str().unwrap_or_default().as_bytes());
-            let text = emulator.screen_text();
-            let blocks = chorus_core::report::parse_blocks(&text);
+            let _ = emulator.feed(raw.as_bytes());
+            let mut blocks = chorus_core::report::parse_blocks(&emulator.screen_text());
+            let seen: std::collections::HashSet<String> = blocks
+                .iter()
+                .filter_map(|b| match b {
+                    chorus_core::report::Block::Result { title, detail, .. } => {
+                        Some(format!("{title}\u{1}{detail}"))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for block in chorus_core::report::parse_blocks(raw) {
+                if let chorus_core::report::Block::Result {
+                    ref title,
+                    ref detail,
+                    ..
+                } = block
+                {
+                    if seen.contains(&format!("{title}\u{1}{detail}")) {
+                        continue;
+                    }
+                    blocks.push(block);
+                }
+            }
             let state = match row.exit_code {
                 Some(code) => format!("已退出（code={code}）"),
                 None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
@@ -482,7 +511,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "export-html" => {
             let session_id = flag(cmd_args, "--session");
             let to = flag(cmd_args, "--to");
-            let sessions = client.list()?;
+            // 成果/报告类命令必须能处理**已退出**的会话 ——
+            // 用户最想导出成果的时刻往往正是会话跑完之后。
+            // 默认 list 只返回活跃会话，实测：daemon 重启后导出旧会话的成果会报
+            // 「没有该会话」，而该会话明明在 `list --all` 里。
+            let sessions = client.list_all()?;
             let row = match session_id {
                 Some(id) => sessions
                     .iter()
@@ -495,10 +528,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("没有可导出的会话")?,
             };
             let snapshot = client.snapshot(&row.id, 64 * 1024)?;
+            // 双路解析：屏幕还原 + 原始文本。
+            // 只用终端仿真会丢成果 —— 仿真器只有 40 行，长会话早期的成果随滚动消失
+            // （实测 200 条 test result 只提取到 10 条，而 tail 里 200 条都在）。
+            let raw = snapshot["tail"].as_str().unwrap_or_default();
             let mut emulator = chorus_term::Emulator::new(40, 160);
-            let _ = emulator.feed(snapshot["tail"].as_str().unwrap_or_default().as_bytes());
-            let text = emulator.screen_text();
-            let blocks = chorus_core::report::parse_blocks(&text);
+            let _ = emulator.feed(raw.as_bytes());
+            let mut blocks = chorus_core::report::parse_blocks(&emulator.screen_text());
+            let seen: std::collections::HashSet<String> = blocks
+                .iter()
+                .filter_map(|b| match b {
+                    chorus_core::report::Block::Result { title, detail, .. } => {
+                        Some(format!("{title}\u{1}{detail}"))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for block in chorus_core::report::parse_blocks(raw) {
+                if let chorus_core::report::Block::Result {
+                    ref title,
+                    ref detail,
+                    ..
+                } = block
+                {
+                    if seen.contains(&format!("{title}\u{1}{detail}")) {
+                        continue;
+                    }
+                    blocks.push(block);
+                }
+            }
             let state = match row.exit_code {
                 Some(code) => format!("已退出（code={code}）"),
                 None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
