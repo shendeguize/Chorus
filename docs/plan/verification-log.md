@@ -6396,6 +6396,22 @@ rn）
 - 注：x86_64 macOS 包在本机**无法实测**（未装 Rosetta，`Bad CPU type`）——
   这是环境限制，不是产品问题，已在 README 注明需要 Rosetta 2。
 
+## V-2026-12-14-506 · v0.9.69 发布（Linux 包兼容更多发行版）— 实物验证 glibc 下降
+
+- tag `v0.9.69` → 发布成功，`build (x86_64-unknown-linux-gnu)` 在 **ubuntu-22.04** 上完成。
+- **下载新产物验证 glibc 下限**（不是看 workflow 日志）：
+
+  | 二进制 | 修复前 | 修复后 |
+  | --- | --- | --- |
+  | chorus-daemon | GLIBC_2.39 | **GLIBC_2.34** |
+  | chorus-cli | GLIBC_2.34 | **GLIBC_2.34** |
+  | chorus-tui | GLIBC_2.39 | **GLIBC_2.34** |
+
+  → 支持范围从「只有最新发行版」扩到 **Ubuntu 22.04+ / Debian 12+**，
+  甚至比预期的 2.35 更低（22.04 的 glibc 正是 2.34/2.35 档）。
+- README 的「各平台运行前提」表已写明 glibc ≥ 2.35。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.69
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
