@@ -6918,6 +6918,14 @@ rn）
   反向验证：造一个未审计的 check 脚本 → `FAIL 这些门禁未被反向验证`。
 - `audit-*.sh` 三个脚本属自审类（审计自己会循环），不纳入该要求。
 
+## V-2026-12-14-539 · v0.9.88 发布（每个门禁都被反向验证）
+
+- tag `v0.9.88` → 发布成功。
+- 本版：补齐 3 个漏审门禁，审计 7 → **13 项**；
+  新增「每个 check 脚本必须有 probe」的门禁。
+- 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ 门禁审计 13/13 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.88
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
