@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# README 技术断言（面向用户，比 ADR 更容易误导）
+if [ -x scripts/check-claims-readme.sh ]; then
+  if ! ./scripts/check-claims-readme.sh >/tmp/chorus-rm-claims.log 2>&1; then
+    echo "FAIL README 技术断言:"; cat /tmp/chorus-rm-claims.log; fail=1
+  else
+    tail -1 /tmp/chorus-rm-claims.log
+  fi
+fi
+
 # ADR 与实现一致（声称的技术必须有对应代码）
 if [ -x scripts/check-adr.sh ]; then
   if ! ./scripts/check-adr.sh >/tmp/chorus-adr.log 2>&1; then

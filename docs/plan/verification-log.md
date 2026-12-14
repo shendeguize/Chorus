@@ -5941,6 +5941,23 @@ rn）
   新增 `check-adr.sh` 并接入 check-docs
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.56
 
+## V-2026-12-14-473 · README 技术断言核对：两处面向用户的夸大
+
+- README 比 ADR 更容易误导人（用户第一眼就看它）。逐条核对技术断言，查出 2 处：
+  | README 原文 | 实际 | 性质 |
+  | --- | --- | --- |
+  | 「凭据**只存 OS Keychain**」 | 本地 `master.key` + `vault.enc` 加密文件，**无 keychain 依赖** | 说法与实际相反 |
+  | 架构图画 `chorus-server（可选控制面）` | **无此 crate**，也未标注未实现 | 读者会以为有控制面 |
+- 修复：
+  - 凭据改为「加密存于本地数据目录（`master.key` + `vault.enc`）」
+  - 架构图下加「↑ 尚未实现（ADR 0006 的规划）」；顶部要点同步注明
+- 新增 `scripts/check-claims-readme.sh` 并接入 check-docs：
+  - README 里的技术名词（keychain/sqlite/postgres/chorus-server）必须有实现，
+    或在**附近 ±5 行**标注未实现/规划 —— 架构图这类排版标注不会与名词同行
+  - 禁止「只存 OS Keychain」这类绝对表述而没有实现
+- 反向验证：删掉架构图的「尚未实现」标注 → 立刻 FAIL。
+- 门禁数 8 → 9。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

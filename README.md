@@ -11,7 +11,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 统一观察与接管的会话集群。
 
 - **同一份状态**：daemon 权威 + append-only 事件日志，桌面 / TUI / Web / 手机看到同一条事件流。
-- **多机多环境**：每台机器一个 daemon，可选 server 做控制面；Agent 永远跑在它所在的 Host 上。
+- **多机多环境**：每台机器一个 daemon；Agent 永远跑在它所在的 Host 上。跨机控制面（server）仍是规划，当前未实现。
 - **多 Agent 并行**：每个 Agent 独立 PTY、独立事件日志、独立审批，互不干扰；
   可选 `--worktree` 为每个会话建独立 git worktree（同一仓库并行改动互不冲突）。
   内置 8 适配器目录（claude-code / codex / claude-acp / cursor-cli / opencode / gemini-cli / crush / goose），
@@ -20,7 +20,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
   （握手 initialize/session-new，用户输入包装为 session/prompt），输出同样汇入统一事件流，
   因此桌面 / TUI / Web / WASM 无需差异处理。
 - **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
-- **自带供给**：凭据只存 OS Keychain，跨设备同步端到端加密，服务端不见明文。
+- **自带供给**：凭据加密存于本地数据目录（`master.key` + `vault.enc`，AES 加密），跨设备同步走端到端加密，服务端不见明文。
 
 > 状态：v0（M1 收尾 / M2 进行中）。四个壳（桌面 / TUI / Web / WASM）已对齐同一套能力，
 > 并且都在常规 CI 里做端到端验证：
@@ -236,6 +236,7 @@ GPUI 桌面 │ Ratatui TUI │ WASM Web │ iOS/Android 原生壳 │ VS Code �
         │ 会话池 / PTY / 事件日志 /       │ 事件 │ 汇聚 / 跨机调度 / 设备认证  │
         │ workspace / 插件宿主 / 注册表   │ 上行 │ 凭据 E2EE 中继             │
         └───────────────┬───────────────┘      └───────────────────────────┘
+                                                 ↑ 尚未实现（ADR 0006 的规划）
                         │ native + WASM 插件
    Agent 适配器 │ 模型 provider │ 通知 │ 看板 │ 成本 │ 语音 │ Git/PR
 ```
