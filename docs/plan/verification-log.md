@@ -6029,6 +6029,13 @@ rn）
   `_tui_sid` 为空、轮询空转到超时。改为 `list | tail -1 | cut -f1`。
 - 最终两个脚本都通过；固定 sleep 从 497 降到 494（这轮只改了 3 处关键等待）。
 
+## V-2026-12-14-480 · v0.9.60 发布（轮询等待推广）
+
+- tag `v0.9.60` → release workflow 全绿，5 个产物
+- 本版：`e2e-desktop.sh` / `e2e-tui-export.sh` 的就绪等待改为轮询；
+  修掉 `list --json` 实为 TSV 的字段误用
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.60
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
