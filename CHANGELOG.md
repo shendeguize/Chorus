@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.66] - 2026-12-14
+
+### Fixed
+- **Windows 包会发布，但里面的 daemon 一运行就退出**，而用户解压后大概率直接
+  双击 exe、不会先读 281 行的 README —— 合理推断会是「下载损坏 / 被杀毒拦了」。
+  - 打包时在 Windows 包内附带**同目录、中文文件名、开头即结论**的说明：
+    `先读我-WINDOWS-NOT-READY.txt`
+  - 内容：现状（能编译但一运行就退出）、原因（Job Object，ADR 0021）、
+    现在能用什么（macOS 完整 / Linux 完整无桌面壳）、**为什么仍然发布**
+    （让「能编译」保持可验证，而不是让人以为能用）
+
+### Added
+- 门禁：README 声明 Windows 不可用时，release 必须附带该说明且模板必须存在。
+  反向验证：移走模板 → `FAIL 缺少 docs/WINDOWS-NOT-READY.txt`。
+
+### Note
+- 最初想在 workflow 里内联 heredoc 写这份说明，**两次把 YAML 弄坏**
+  （多层引号嵌套）。改成独立模板文件 + `cp` 后一次通过。
+
 ## [0.9.65] - 2026-12-14
 
 ### Added
