@@ -5,6 +5,36 @@
 
 ## [Unreleased]
 
+## [0.9.92] - 2026-12-15
+
+### Fixed
+- **新用户第一次失败时，提示里没有任何出路**。用 `env -i` 构造「本机没装任何 agent」的
+  首次启动，创建会话只得到一行：
+  ```
+  chorus-cli: agent 未安装: claude-code（program=claude）
+  ```
+  **没有说明怎么装、还有哪些可用、能不能先不装就跑通。**
+  而 `getting-started` 里明明写了「没装也能用 shell 会话先跑通」——
+  **这句引导在错误发生的那一刻反而不出现。**
+  - daemon 侧改为可直接执行的下一步：
+    ```
+    agent 未安装: claude-code（program=claude）
+    建议：
+    1) 先装好该 CLI 并登录，再运行 chorus-cli agents --refresh 重新探测
+    2) 换一个已安装的 agent（见下）
+    3) 只想先验证链路，用 shell 会话（不需要任何 agent）
+
+    本机已安装: cursor-cli
+    shell 会话示例：
+      chorus-cli create --program sh --arg -c --arg "echo ok" --agent shell --workspace /tmp
+    ```
+    已安装列表是**运行时探测**出来的，不是写死的
+  - TUI 状态栏改为「按 a 看本机已装哪些；或用 CLI 建 shell 会话」
+
+### Note（一次自我纠正）
+我最初在 TUI 提示里写「按 s 用 shell 会话」，核实按键后发现有误 ——
+`s` 是 ping，不是建会话。**差点给出错误指引。**
+
 ## [0.9.91] - 2026-12-15
 
 ### Added
