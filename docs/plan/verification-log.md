@@ -7275,6 +7275,14 @@ rn）
   新增 `CHORUS_SKIP_ACP=1` 开关，并在跳过时**不声称验证过 ACP**
   （成功文案按是否跳过分别输出，避免报告没做的事）。冒烟脚本默认跳过 ACP。
 
+## V-2026-12-14-562 · v0.9.99 发布（同一个数字只在一个地方算）
+
+- tag `v0.9.99` → 发布成功（含发布前冒烟）。
+- 本版：成果提取收敛为 `results_from_tail`，徽章/导出/搜索三处口径一致（200=200=200）；
+  `e2e-worktree` 加 `CHORUS_SKIP_ACP` 开关且跳过时不虚报。
+- 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓ 冒烟三项 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.99
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
