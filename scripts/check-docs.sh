@@ -181,6 +181,15 @@ if [ -f clients/vscode/package.json ] && [ -f clients/vscode/package-lock.json ]
   fi
 fi
 
+# 设计方向核对（弱代码、强对话与成果）
+if [ -x scripts/check-design-intent.sh ]; then
+  if ! ./scripts/check-design-intent.sh >/tmp/chorus-design.log 2>&1; then
+    echo "FAIL 设计方向判据不成立:"; cat /tmp/chorus-design.log; fail=1
+  else
+    tail -1 /tmp/chorus-design.log
+  fi
+fi
+
 # 每个 check-*.sh 都必须在 audit-gates.sh 里有对应的 probe。
 # 否则新加的门禁永远不会被反向验证，也就不知道它到底拦不拦得住。
 unaudited=""

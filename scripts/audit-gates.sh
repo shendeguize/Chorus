@@ -90,6 +90,11 @@ probe "check-quickstart" "scripts/check-quickstart.sh" \
   "printf 'chorus-cli doctor / config / storage\n' >> README.md" \
   "git checkout -- README.md 2>/dev/null || true"
 
+# 设计方向：把成果徽章的条件改掉，必须被拦下
+probe "check-design-intent" "scripts/check-design-intent.sh" \
+  "sed -i.bak 's/health.results > 0/health.results > 999/' crates/chorus-desktop/src/app.rs" \
+  "mv -f crates/chorus-desktop/src/app.rs.bak crates/chorus-desktop/src/app.rs"
+
 # ADR 一致性：在 ADR 里塞一句「本项目使用 SQLite」的肯定断言，必须被拦下
 probe "check-adr" "scripts/check-adr.sh" \
   "printf '\n本项目使用 SQLite 做持久化。\n' >> docs/adr/0009-event-log-and-snapshot.md" \

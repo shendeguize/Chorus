@@ -6926,6 +6926,25 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ 门禁审计 13/13 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.88
 
+## V-2026-12-14-540 · 核对设计方向「弱代码、强对话与成果」是否真的落实在界面上
+
+- 前面五轮（119–123）都在审「验证工具」，这轮换回产品设计，核对你定的方向。
+- 五项判据逐一在代码里找实现，**全部成立**：
+  | 判据 | 实现 |
+  | --- | --- |
+  | 对话区占主区 | `id("conversation")` + `flex_1()`，侧栏固定 260px |
+  | 成果栏默认折叠 | `right_collapsed: true`（有意为之的「对话优先」） |
+  | **折叠时仍看得到成果数** | 侧栏 `health.results > 0` → 绿底 `✓ N` 徽章 |
+  | 代码块与正文分离 | `CODE_BG` 独立底色，视觉上让代码淡出 |
+  | 成果栏快捷键已文档化 | README 写明 `Cmd+J` |
+- **过程中的一次误判**：我先看到「成果栏默认折叠」，一度判断为「成果被藏起来，不符合方向」。
+  继续查才发现侧栏有 `✓ N` 徽章 —— 折叠只是收起右栏，成果数量一直可见。
+  **差点把一个正确设计改成错误设计。**
+- 新增 `scripts/check-design-intent.sh`（五项判据），接入 check-docs。
+  反向验证：把徽章条件改成 `> 999` → `FAIL 成果栏折叠后看不到成果数`。
+- **上一轮的门禁立刻发挥作用**：新加的 check 脚本被
+  「每个 check 必须被反向验证」拦下，随即补了 probe。审计 13 → 14 项。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
