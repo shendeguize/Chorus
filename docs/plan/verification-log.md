@@ -6625,6 +6625,24 @@ rn）
   我连改了四轮逻辑，第五轮才想到去看 CI 的 git 环境。
 - 门禁新增第 4 条：release workflow 必须有 `fetch-depth: 0`。反向验证：删掉 → FAIL。
 
+## V-2026-12-14-518 · 把「先验环境前提」做成门禁
+
+- 上轮五轮排查的教训是「结果始终为空时，该去验证输入数据是否存在」。
+  这轮把它做成机器检查，而不是只写在文档里。
+- 新增门禁：**凡是 job 里用到 `git describe/tag/log`，该 job 的 checkout
+  必须 `fetch-depth: 0`**（默认浅克隆既无父提交也无历史 tag）。
+- 实现要点（写这个检查时踩的坑）：
+  - 用 `re.split` 按「顶格两空格 + job 名 + 冒号」切分 workflow，
+    再对每个含 `actions/checkout` 的 job 判断
+  - **不能直接把 `\n` 写进 bash heredoc 里的 Python 正则** ——
+    会被外层 shell 吃掉转义，导致 `SyntaxError: unterminated string literal`
+    （实测踩到，改用 `chr(10)` / `chr(92)` 拼接）
+  - 判断前先剔除注释行，避免「注释里提到 git log」被误判
+- 反向验证：删掉 `fetch-depth: 0` → `FAIL 发布 job 的 checkout 未设 fetch-depth: 0`。
+- 顺带核对其余 3 个 checkout：`verify` / `build-cli` / `build-macos-app`
+  都只跑测试与构建（版本号从 `Cargo.toml` 读，不依赖 tag），**不需要完整历史**，
+  现状正确。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

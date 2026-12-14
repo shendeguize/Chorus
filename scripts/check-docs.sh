@@ -143,6 +143,31 @@ if grep -q "action-gh-release" .github/workflows/release.yml; then
   fi
 fi
 
+# CI 环境前提：脚本/步骤里用到 git 历史（describe/tag/log），所在 job 的 checkout
+# 就必须 fetch-depth: 0 —— 默认浅克隆既无父提交也无历史 tag。
+# 这条来自 v0.9.72–v0.9.77 连续五轮排查：前四轮都在改逻辑，真因是浅克隆。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+wf = pathlib.Path('.github/workflows/release.yml').read_text()
+# 按顶格两空格 + 名称 + 冒号切分 job
+jobs = re.split(chr(10) + '  (?=[a-z][a-z0-9_-]*:' + chr(92) + 's*' + chr(10) + ')', wf)
+need_hist = re.compile('git (?:describe|tag|log)')
+problems = []
+for job in jobs:
+    m = re.match(chr(92) + 's*([a-z][a-z0-9_-]*):', job)
+    if not m or 'actions/checkout' not in job:
+        continue
+    name = m.group(1)
+    # 去掉注释行，避免「提到 git log」的注释被误判
+    body = chr(10).join(l for l in job.split(chr(10)) if not l.strip().startswith('#'))
+    if need_hist.search(body) and 'fetch-depth: 0' not in job:
+        problems.append(name)
+if problems:
+    print('FAIL 这些 job 用了 git 历史但 checkout 未设 fetch-depth: 0: ' + ', '.join(problems))
+    sys.exit(1)
+print('ok   CI 环境前提：用到 git 历史的 job 均已 fetch-depth: 0')
+PY
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then
