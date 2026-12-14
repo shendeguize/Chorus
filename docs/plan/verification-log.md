@@ -6598,6 +6598,33 @@ rn）
   而它拦住的是一个**其实正确**的修复 —— 说明门禁规则本身也需要随理解更新，
   不能把它当成一成不变的真理。
 
+## V-2026-12-14-517 · v0.9.77 发布（变更列表第五轮，找到真因）
+
+- **终于修好**。`gh release view v0.9.77` 的真实正文：
+  ```
+  ## 本次变更
+
+  对比 v0.9.76 → v0.9.77：
+
+  - a484943 chore(release): bump to 0.9.77
+  - 7ea5f1e ci(release): fetch full history so the release body can compute the tag range
+  ```
+  正文 31 → 34 行。
+- **五轮的完整错误链**（前四个都不是根因）：
+  | 轮次 | 我改了什么 | 结果 |
+  | --- | --- | --- |
+  | 1 | `describe HEAD^` 取上一个 tag | 空 |
+  | 2 | `GITHUB_REF_NAME` 空值回退 | 空 |
+  | 3 | 按行替换（发现前两轮 replace 静默失败） | 空 |
+  | 4 | `prev` 改由 `HEAD^` 推导 + cur 兜底 | 空 |
+  | **5** | **`fetch-depth: 0`** | **成功** |
+- **真因**：`actions/checkout` 默认浅克隆（depth=1），CI 里**既没有父提交也没有历史 tag**。
+  所以前四轮无论怎么改逻辑都算不出来 —— 输入数据根本不存在。
+- **最该记的教训**：当「逻辑看起来完全正确、结果却始终为空」时，
+  应该去验证**输入数据是否真的存在**，而不是继续在逻辑里打转。
+  我连改了四轮逻辑，第五轮才想到去看 CI 的 git 环境。
+- 门禁新增第 4 条：release workflow 必须有 `fetch-depth: 0`。反向验证：删掉 → FAIL。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
