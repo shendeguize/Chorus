@@ -6036,6 +6036,20 @@ rn）
   修掉 `list --json` 实为 TSV 的字段误用
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.60
 
+## V-2026-12-14-481 · 落实「构建走 CI + 本地控制存储」
+
+- 用户新增约束：构建走 CI，本地注意控制存储与缓存。落实三件事：
+- **1) 缓存清理脚本** `scripts/clean-cache.sh`（三档：dry-run / 默认 / aggressive）：
+  - 每个 crate 的 `build/<hash>` 只保留最新一个，其余删除；另删 `incremental`
+  - 实测：`target` **11 GB → 2.8 GB**（释放 8 GB），清理后增量构建仍只需 **9s**
+  - 脚本注释里写明历史事故（曾累积 77 GB 写满磁盘 → daemon 静默失败）
+- **2) 本地 CI 默认不再重复 CI 的工作**：`scripts/ci.sh` 头注释明确
+  「跨平台构建以 GitHub Actions 为准」，本地默认只跑 fmt/clippy/test/docs。
+  实测：默认 **137s**，而 `--cross --spikes --e2e` 要 **15min+**。
+- **3) 兼容性坑**：macOS 自带 bash 3.2 **没有 `mapfile`**，写清理脚本时踩到，
+  改用 `for h in $(ls ...)`。
+- 三件事都写进 `docs/plan/quality-report.md` 第七节，作为长期策略。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

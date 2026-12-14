@@ -2,6 +2,14 @@
 # 本地等价 CI：格式、lint、测试与 M0 spike。
 #
 # 用法：scripts/ci.sh [--cross] [--spikes] [--e2e] [--real-agent] [--strict-latency] [--gpui]
+#
+# **构建与跨平台验证以 GitHub Actions 为准**（.github/workflows/ci.yml 覆盖三平台），
+# 本地默认只跑「改完必须自己看得见」的部分（fmt / clippy / test / docs）。
+# 需要完整等价验证时显式加 `--cross --spikes --e2e`。
+#
+# 本地存储注意：反复构建会让 target/debug/build 累积历史哈希目录
+# （本项目曾到 77 GB 并写满磁盘）。定期运行 `./scripts/clean-cache.sh`
+# 可回收数 GB，且不影响已构建产物。
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi

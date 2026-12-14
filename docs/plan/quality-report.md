@@ -105,3 +105,41 @@ echo "…（removed=${removed}）"  # ✓
 2. **新写探针脚本时，先写"一个命令一个连接"的注释** —— 用注释强制提醒
 3. **考虑接入 shellcheck** —— 把花括号这类问题交给工具
 4. **功能开发时先问"其他三端怎么办"** —— 已形成条件反射（v0.9.49 门禁主动提醒过）
+
+## 七、构建与本地存储策略（2026-12-14）
+
+用户约束：**构建走 CI，本地控制存储与缓存**。落实为三条：
+
+### 1. 跨平台构建以 GitHub Actions 为准
+
+`.github/workflows/ci.yml` 已覆盖 ubuntu / macos / windows 三平台的
+`cargo fmt` / `clippy` / `test`，以及 4 个目标的交叉 `cargo check`。
+本地 `scripts/ci.sh` 默认**不再做**这些重活，只跑「改完必须自己看得见」的部分。
+
+实测耗时：
+
+| 模式 | 耗时 |
+| --- | --- |
+| 本地默认（fmt/clippy/test/docs） | **137s** |
+| `--cross --spikes --e2e`（等价全量） | **15min+** |
+
+需要完整等价验证时才显式加参数。
+
+### 2. 定期清理 `target/debug/build`
+
+Cargo 会为依赖的每个构建脚本保留**历史哈希目录**，反复构建/切分支后累积。
+本项目曾累积到 **77 GB 并写满磁盘**，导致 daemon 静默失败、E2E 报出无关错误。
+
+`scripts/clean-cache.sh` 三档：
+
+| 用法 | 行为 |
+| --- | --- |
+| `--dry-run` | 只列出会删什么 |
+| （默认） | 每个 crate 只保留最新哈希目录 + 删 `incremental`，**不影响已构建产物** |
+| `--aggressive` | `cargo clean`，下次全量重编 |
+
+实测一次清理：target **11 GB → 2.8 GB**（释放 8 GB），清理后增量构建仍只需 9 秒。
+
+### 3. 兼容性注意
+
+macOS 自带 bash 3.2 **没有 `mapfile`** —— 写清理脚本时踩过，改用 `for h in $(ls ...)`。
