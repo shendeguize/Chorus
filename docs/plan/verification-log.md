@@ -6007,6 +6007,13 @@ rn）
 . scripts/lib-e2e.sh && pwd)"`，脚本静默跑错。
   `bash -n` 语法检查通过、断言也「失败」了，但原因是 cd 坏了 —— 靠人工看头部才发现。
 
+## V-2026-12-14-478 · v0.9.59 发布（审 E2E 断言质量）
+
+- tag `v0.9.59` → release workflow 全绿，5 个产物
+- 本版：修掉会「空过」的 `realistic-load-ok`；新增 `scripts/lib-e2e.sh` 轮询库，
+  改造 `e2e-worktree.sh`（98s → 89s）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.59
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
