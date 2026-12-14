@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.93] - 2026-12-15
+
+### Fixed
+- **「daemon 尚未启动」是错的 —— 它其实在别的 socket 上跑**。
+  daemon 监听 `/tmp/d1/real.sock` 时，用错路径的 CLI 会说：
+  ```
+  daemon 尚未启动。
+  ```
+  **它明明在跑。** 用户照这句话会再起一个 daemon，越搞越乱。
+  - 修复：连接失败时扫描本机常见 socket 位置（`/tmp`、`$TMPDIR` 及一层子目录、
+    `~/.chorus`），逐个探测，找到就直接告诉用户「它在那边，改用这个路径」
+  - **探测必须验协议，不能只看 connect 成功** —— 实测 `/tmp` 下有别的工具的
+    `rpc.sock` 也能 connect，最初版本把它也列了出来且排第一。
+    改为真的发一次 `doctor` 请求，要求返回 `proto` 与 `checks` 才算 Chorus
+
+  | 场景 | 输出 |
+  | --- | --- |
+  | daemon 在别处 | `这个路径上没有 daemon，但本机有正在运行的：/tmp/d1/real.sock` + `改用：…` |
+  | 确实没有 daemon | 仍是 `daemon 尚未启动。` + 启动命令 |
+
 ## [0.9.92] - 2026-12-15
 
 ### Fixed
