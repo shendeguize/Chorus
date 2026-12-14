@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.100] - 2026-12-15
+
+### Fixed
+- **同一个会话状态在不同端显示矛盾**。状态文案 `已退出（code=` 在 **6 处**各自拼装：
+  | 位置 | 有 interrupted 分支？ |
+  | --- | --- |
+  | desktop / cli（2 处）/ tui | ✅ |
+  | **daemon（2 处）** | ❌ **漏了** |
+
+  后果：`daemon` 重启后待恢复的会话，**导出报告里写成「运行中」**，
+  而桌面/TUI 状态栏写「可恢复（daemon 重启过）」—— 用户看到两个互相矛盾的状态。
+  - 修复：新增 `chorus_core::report::session_state_label(exit_code, interrupted)`，
+    `SessionSnapshot` 补上 `interrupted` 字段，6 处全部改为调用
+  - 验证：0 处残留拼装、7 处调用；daemon 重启后的会话现在导出为「可恢复」
+
+### Verified
+顺带核对 `results_count`：6 个 crate 都出现，但**只有 daemon 计算、其余都是读取** ——
+v0.9.99 收敛后它们全部自动受益，无需改动。
+
+### Note
+这轮的做法直接来自上轮的教训：**不等到第三次撞见，而是主动列出「同一个量的所有计算点」比对。**
+
 ## [0.9.99] - 2026-12-15
 
 ### Fixed
