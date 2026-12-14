@@ -5986,6 +5986,27 @@ rn）
 - 三轮文档核对完成：ADR（查出 3 处）→ README（查出 2 处）→ CHANGELOG（0 处）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.58
 
+## V-2026-12-14-477 · 审 E2E 断言质量：查出「空过」的断言 + 固定 sleep 问题
+
+- 89 个 E2E、442 处 `|| exit 1` 断言、105 个 `*-ok`。逐类审质量：
+- **查出 1 个会「空过」的断言（真实缺陷）**：`e2e-perf.sh` 的 `realistic-load-ok`
+  只比较 `list health` 延迟是否 < 60ms，**没有验证负载真的存在**。
+  实测零会话时延迟 0.6ms —— 门限轻松通过。
+  已加前置：至少 3 个会话且处于 running，否则报「负载未建立」并退出。
+  反向验证：把门限调高到 999 → 立刻失败。
+- **固定 sleep 是系统性问题**：全仓库 497 处 `sleep N`，而**只有 1 个脚本**用轮询等待。
+  固定 sleep 在慢机器上等不够会**假失败**（难与真实回归区分），快机器上则白等。
+- 建 `scripts/lib-e2e.sh`：`wait_until` / `wait_until_sh` / `wait_gone`，
+  「等到条件成立，最多 N 秒」。
+- 先用它改造最脆弱的 `e2e-worktree.sh`（58 处 sleep 里最关键的 2 处）：
+  - 等两个 worktree 真的写出 `mine.txt`（原 `sleep 1.5`）
+  - 等 prune 真的回收目录（原 `sleep 0.5`）
+  - **耗时 98s → 89s**，且不再依赖机器速度。
+- **改造时把自己的脚本搞坏一次**：替换 `cd "$(dirname "$0")/.."` 时把命令截断，
+  变成 `repo="$(cd ... 
+. scripts/lib-e2e.sh && pwd)"`，脚本静默跑错。
+  `bash -n` 语法检查通过、断言也「失败」了，但原因是 cd 坏了 —— 靠人工看头部才发现。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

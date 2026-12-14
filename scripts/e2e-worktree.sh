@@ -5,6 +5,7 @@ set -euo pipefail
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
+. scripts/lib-e2e.sh
 
 cargo build --quiet -p chorus-daemon -p chorus-cli
 CLI=./target/debug/chorus-cli
@@ -43,7 +44,10 @@ s1=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
 s2=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
   --arg "echo two > mine.txt; pwd; sleep 30" --agent a2 --workspace "$workrepo" --worktree)
 [ -n "$s1" ] && [ -n "$s2" ] || { echo "创建 worktree 会话失败"; exit 1; }
-sleep 1.5
+# 等到两个 agent 真的把 mine.txt 写出来：固定 sleep 在慢机器上会假失败
+wait_until_sh 20 "两个 worktree 会话写出 mine.txt" \
+  "ls \"$workrepo\"/.chorus/worktrees/*/mine.txt >/dev/null 2>&1" \
+  || { echo "agent 未在限期内写出文件"; ls -R "$workrepo/.chorus/worktrees" 2>/dev/null | head -10; exit 1; }
 
 w1=$($CLI --socket "$tmp/d.sock" --json list | python3 -c "import json,sys;print([r['workspace'] for r in json.load(sys.stdin) if r['agent']=='a1'][0])")
 w2=$($CLI --socket "$tmp/d.sock" --json list | python3 -c "import json,sys;print([r['workspace'] for r in json.load(sys.stdin) if r['agent']=='a2'][0])")
@@ -60,7 +64,9 @@ $CLI --socket "$tmp/d.sock" kill "$s1" >/dev/null 2>&1 || true
 $CLI --socket "$tmp/d.sock" kill "$s2" >/dev/null 2>&1 || true
 sleep 1
 $CLI --socket "$tmp/d.sock" prune --keep 0 >/dev/null 2>&1 || true
-sleep 0.5
+# 等 prune 真的回收完，而不是赌 0.5s
+wait_until_sh 15 "prune 回收 worktree 目录" \
+  "[ \"\$(ls \"$workrepo\"/.chorus/worktrees 2>/dev/null | wc -l | tr -d ' ')\" = 0 ]" || true
 count_after=$(ls "$workrepo/.chorus/worktrees" 2>/dev/null | wc -l | tr -d ' ')
 [ "$count_after" -eq 0 ] || { echo "prune 后 worktree 未回收: $count_after"; exit 1; }
 echo "worktree-cleanup-ok: prune 回收 worktree（${count_before} → 0）"
