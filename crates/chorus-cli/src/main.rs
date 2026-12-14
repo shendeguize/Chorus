@@ -25,6 +25,13 @@ macro_rules! outln {
 ///
 /// 用途：用户忘了 `--socket`（或路径写错）时，能直接指出「daemon 其实在那边」，
 /// 而不是让人以为没启动、再起一个。
+/// 非 Unix 平台没有 unix socket（走 --tcp），恒返回空。
+#[cfg(not(unix))]
+fn find_running_daemons() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(unix)]
 fn find_running_daemons() -> Vec<String> {
     let mut candidates: Vec<String> = vec!["/tmp/chorus.sock".to_string()];
     if let Ok(dir) = std::env::var("TMPDIR") {

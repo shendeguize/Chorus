@@ -284,4 +284,14 @@ if [ "$target_gb" -ge 8 ]; then
   echo "提示：target 已占 ${target_gb} GB，建议运行 ./scripts/clean-cache.sh 回收（不影响产物）"
 fi
 
+# Windows 目标检查（默认就跑，不等 --cross）：
+# 本地 macOS 编译通过 ≠ 全平台通过。v0.9.93 在 unix-only 的 API 上调 connect_unix，
+# 本地 fmt/clippy/test 全绿，Windows 构建 job 才报 E0599，白白失败一次发布。
+if command -v rustup >/dev/null 2>&1 \
+   && rustup target list --installed 2>/dev/null | grep -q "x86_64-pc-windows-msvc"; then
+  echo "==> 交叉检查（Windows 目标，cli）"
+  cargo check -q -p chorus-cli --target x86_64-pc-windows-msvc \
+    || { echo "Windows 目标检查失败（本地能过不代表能跨平台编译）"; exit 1; }
+fi
+
 echo "==> ok"

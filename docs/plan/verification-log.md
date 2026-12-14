@@ -7068,6 +7068,25 @@ rn）
   | 确实没有 daemon | 仍是 `daemon 尚未启动。` + 启动命令 |
 - 223 测试全过；fmt / clippy 干净。
 
+## V-2026-12-14-549 · v0.9.93 发布失败：本地全绿，Windows 编不过
+
+- tag `v0.9.93` → **build (x86_64-pc-windows-msvc) 失败**：
+  ```
+  error[E0599]: no associated function named `connect_unix` found for struct `DaemonClient`
+  ```
+- 根因：新加的 `find_running_daemons()` 直接调用 `connect_unix`，而它是 **Unix 专属**。
+  `crates/chorus-cli` 在 Windows 上仍要编译，只是不提供 unix socket 版本。
+- **为什么没被发现**：`ci.sh` 里确实有 Windows 交叉检查，但它在 **`--cross` 分支**下，
+  本地默认只跑 fmt/clippy/test —— 而这三项在 macOS 上全部通过。
+- 修复：
+  1. `find_running_daemons()` 加 `#[cfg(unix)]`，非 unix 返回空 Vec
+  2. **把 Windows 目标检查提到默认路径**（`ci.sh` 结尾，不再依赖 `--cross`）：
+     `cargo check -p chorus-cli --target x86_64-pc-windows-msvc`，只需几秒
+- 本地已验证：`cargo check --target x86_64-pc-windows-msvc` 通过。
+- **顺带修一个同类问题**：`protocol_consistency` 的 `resume` 阶段也会重新握手、
+  同样依赖上游 API，之前只给 `spawn` 加了跳过保护。已补上。
+- 教训：**「本地能过」和「能跨平台编译」是两件事**，而默认验证路径必须覆盖后者。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
