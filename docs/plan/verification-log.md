@@ -5909,6 +5909,12 @@ rn）
   （退出码 2）。CI 里工作树是干净的，不受影响。
 - 复盘：这三件事的共同点是「防止我自己的流程性错误」，而不是「修产品功能」。
 
+## V-2026-12-14-470 · v0.9.55 发布（CI 硬化与新鲜度检查）
+
+- tag `v0.9.55` → release workflow 全绿，5 个产物
+- 本版：门禁自审计进 CI；E2E 增加二进制新鲜度门槛；修掉 audit-gates 会丢弃未提交改动的危险
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.55
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
