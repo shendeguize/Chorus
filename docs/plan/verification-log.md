@@ -6523,6 +6523,22 @@ rn）
   不影响「下哪个」这个主要目的，但值得下一轮修正。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.72
 
+## V-2026-12-14-513 · 发布页的变更列表只出 3 条（git describe 范围算错）
+
+- 上轮记录的小瑕疵，这轮修掉。
+- 根因：用 `git describe --tags --abbrev=0 HEAD^` 找「上一个 tag」。
+  **tag 刚打上时，HEAD^ 的最近 tag 仍然是当前 tag**（v0.9.72），
+  于是范围退化成 `v0.9.72..HEAD`，只剩 1~3 条提交。
+- 修复：改按版本排序取「比当前小的最大 tag」：
+  ```bash
+  cur="${GITHUB_REF_NAME}"
+  prev=$(git tag --sort=-v:refname | grep -v "^${cur}$" | head -1)
+  git log --oneline "${prev}..HEAD"
+  ```
+- 本地实测：`cur=v0.9.72` → `prev=v0.9.71` → 4 条提交（此前只有 1~3 条）。
+- 这类「在 tag 上下文中算 tag 范围」的坑，只有真正读一遍**发布页正文**才能发现 ——
+  又一次印证「看产物本身，而不是看流程日志」。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
