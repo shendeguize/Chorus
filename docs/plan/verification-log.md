@@ -7223,6 +7223,14 @@ rn）
 - 顺带修：`export-results` 用 `client.list()` 只拿到活跃会话，
   **会话退出后完全无法导出**（实测报「没有该会话」）。改用 `list_all()`。
 
+## V-2026-12-14-558 · v0.9.97 发布（成果不会随滚动消失）
+
+- tag `v0.9.97` → 发布成功（含发布前冒烟）。
+- 本版：成果提取改为双路解析（屏幕还原 + 原始文本），长会话成果不再丢失（10 → 60 条）；
+  `export-results` 支持已退出会话。
+- 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.97
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
