@@ -54,6 +54,14 @@ jobs:
           fi
       # 跨平台 TCP E2E：不依赖 Unix socket，三平台都能跑。
       # 这是唯一能在 Windows runner 上验证**运行期行为**的检查（此前只做编译）。
+      # 上手命令可跑性：把发布页/文档里的命令逐字照抄执行一遍。
+      # v0.9.79 发现「三分钟上手」漏了「创建会话」一步，照抄会失败。
+      - name: 上手命令可跑性
+        if: steps.ws.outputs.exists == 'true'
+        shell: bash
+        run: |
+          cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
+          ./scripts/check-quickstart.sh
       - name: E2E（TCP 跨平台）
         if: steps.ws.outputs.exists == 'true'
         shell: bash

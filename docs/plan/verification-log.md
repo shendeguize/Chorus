@@ -6658,6 +6658,22 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 219 tests ✓ 门禁审计 7/7 ✓ 产物体检审计 5/5 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.78
 
+## V-2026-12-14-520 · 发布页的「三分钟上手」照抄会失败
+
+- 上轮把发布页做得完整了，这轮改看**内容对不对**：把发布页的命令逐字照抄执行。
+- **查出真实问题**：三条命令照抄，最后一条直接失败：
+  ```
+  chorus-tui failed: 没有会话；用 --demo 自动创建，或先通过 daemon 创建
+  ```
+  发布页漏了「创建会话」这一步 —— 读代码时每一步都正确，只有真的照抄才会撞到。
+- 修发布页：改成四步（起内核 / 看 agents / **建会话** / 开界面），
+  并显式标注「第 3 步不能省」+ 给出不建会话时的 `--demo` 说明
+  （`--demo` 仅在没有任何会话时生效，这点也写清了）。
+- **顺带查出一个不一致**：`chorus-tui --snapshot` 在无会话时只打印英文 `no sessions`，
+  而交互模式给的是中文可操作提示。已统一为后者的措辞，并补上具体命令。
+- 新增 `scripts/check-quickstart.sh`（接入三平台 CI）：逐字照抄四步 + 检查空状态提示可用。
+  实测五项全过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

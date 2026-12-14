@@ -635,7 +635,12 @@ fn run(options: RunOptions) -> std::io::Result<()> {
                 report_snapshot_timing();
                 return Ok(());
             }
-            println!("no sessions");
+            // 与交互模式保持一致的措辞，并给出可执行的下一步。
+            // 原来只打印 "no sessions"：英文、无指引，与交互模式的中文提示不一致。
+            println!("没有会话。用 `--demo` 自动创建一个演示会话，");
+            println!(
+                "或先执行 `chorus-cli create --program <agent> --agent <名字> --workspace <目录>`。"
+            );
             report_snapshot_timing();
             return Ok(());
         }

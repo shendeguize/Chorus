@@ -9,13 +9,24 @@
 
 ## 三分钟上手
 
+**macOS 桌面版**：解压 zip → 把 `Chorus.app` 拖进「应用程序」→ 双击运行。
+首次打开被拦时**右键 → 打开**（包内有说明）。
+
+**命令行 / Linux**（四步，**第 3 步不能省**）：
+
 ```bash
-# macOS 桌面版：解压 zip，把 Chorus.app 拖进「应用程序」，双击运行
-# 命令行 / Linux：
 tar -xzf chorus-*.tar.gz && cd chorus-*/
-./chorus-daemon --socket /tmp/chorus.sock &
-./chorus-tui --socket /tmp/chorus.sock
+./chorus-daemon --socket /tmp/chorus.sock &          # 1. 起内核
+./chorus-cli  --socket /tmp/chorus.sock agents       # 2. 看本机有哪些 agent
+./chorus-cli  --socket /tmp/chorus.sock create \
+  --program claude --agent claude-code --workspace . # 3. 建一个会话
+./chorus-tui  --socket /tmp/chorus.sock              # 4. 打开界面
 ```
+
+> **第 3 步不能省**：`chorus-tui` 在没有会话时会直接退出并提示
+> 「没有会话；用 --demo 自动创建，或先通过 daemon 创建」。
+> **完全不想建会话**时，可以用 `./chorus-tui --socket /tmp/chorus.sock --demo`，
+> 它会自动造一个演示会话（仅在没有任何会话时生效）。
 
 完整步骤见 [docs/getting-started.md](https://github.com/shendeguize/Chorus/blob/main/docs/getting-started.md)（每一步都实测过）。
 
