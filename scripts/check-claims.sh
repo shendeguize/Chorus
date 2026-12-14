@@ -59,7 +59,7 @@ fi
 for dir in platforms/ios platforms/android; do
   has_code=$(find "$dir" \( -name '*.swift' -o -name '*.kt' \) 2>/dev/null | head -1)
   # 「目录清单」里该行是否标注占位（形如 `platforms/android  占位目录…`）
-  listed=$(grep -E "^$dir[[:space:]]" README.md | head -1)
+  listed=$(grep -E "^${dir}[[:space:]]" README.md | head -1)
   says_placeholder=0
   printf '%s' "$listed" | grep -q "占位" && says_placeholder=1
   if [ -n "$has_code" ] && [ "$says_placeholder" = "1" ]; then

@@ -34,6 +34,19 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
+# 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
+if command -v shellcheck >/dev/null 2>&1; then
+  sc_out=$(shellcheck -S error -f gcc scripts/*.sh 2>&1 || true)
+  if [ -n "$sc_out" ]; then
+    echo "FAIL Shell 脚本 error 级问题:"
+    printf '%s\n' "$sc_out" | head -5
+    fail=1
+  else
+    echo "ok   Shell 脚本静态检查（error 级 0 处）"
+  fi
+fi
+
 # 交互元素可达性（Web 按钮处理器 / 桌面与 TUI 按键冲突）
 if [ -x scripts/check-interactive.sh ]; then
   if ! ./scripts/check-interactive.sh >/tmp/chorus-interactive.log 2>&1; then
@@ -92,7 +105,7 @@ fi
 help_out=$(cargo run --quiet -p chorus-cli -- --help 2>/dev/null || true)
 missing=""
 for cmd in list create send kill search export-results export-html share agents doctor; do
-  printf '%s' "$help_out" | grep -qE "^ *$cmd[ \t]" || missing="$missing $cmd"
+  printf '%s' "$help_out" | grep -qE "^ *${cmd}[ \t]" || missing="$missing $cmd"
 done
 if [ -n "$missing" ]; then
   echo "FAIL CLI 缺少子命令:$missing"; fail=1

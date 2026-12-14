@@ -5868,6 +5868,25 @@ rn）
 - 本版：桌面 `A` 面板显示本机公钥与已配对设备；可达性门禁新增配对行
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.53
 
+## V-2026-12-14-467 · 缺陷模式复盘：三类产品缺陷 + 三类我自己的错误
+
+- 复盘 467 条验证记录（其中 89 条发布，378 条实际工作，92 条含缺陷描述），
+  写成 `docs/plan/quality-report.md`。
+- **产品缺陷集中在三类，共同点是「程序不报错」**：
+  1. 某端缺失 / 只做了一半（worktree 合并、审批 diff、历史会话、prune、分享撤销、vault、config、配对）
+  2. 参数 / 配置不生效（TUI 8 个面板参数、`CHORUS_STORAGE_KEEP`）
+  3. 提示与事实不符（信任页、登录误报、I/O error、中断键）
+  → 功能测试只断言「存在」时，对这三类基本无效。
+- **我自己的错误也集中在三类**（探针/流程）：
+  1. 改完没 rebuild 就测（3 次）
+  2. 探针脚本写错（5 次，含 socket 复用 2 次）
+  3. 中文紧邻变量名不写花括号（5 次）
+- **接入 shellcheck 后立刻抓到 2 处真实 bug，都在门禁脚本自己身上**：
+  `check-claims.sh` 的 `^$dir[[:space:]]` 与 `check-docs.sh` 的 `^ *$cmd[ \t]`
+  都会被当成**数组下标**（`SC1087`）—— 检查脚本自己有 bug，人工 review 极难发现。
+  修复后 error 级归零，并已接入 check-docs（含反向验证）。
+- 门禁审计仍 7/7 有效。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
