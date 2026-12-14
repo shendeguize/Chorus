@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.67] - 2026-12-14
+
+### Fixed
+- **Linux 包没有桌面壳，但 README 和包内都没说**。下载 Linux 包只看到
+  daemon / cli / tui 三个可执行文件，README 的「已知限制」里完全没提 Linux，
+  用户会疑惑「GUI 呢」。
+  - README 已知限制补充：Linux 无桌面壳（`xattr 0.2.3` 编译失败，ADR 0013），
+    但 daemon / CLI / TUI / Web 四件完整可用
+  - Linux 包内附 `LINUX-先读我-无桌面壳.txt` —— 关键是**给出「怎么用」**：
+    TUI 与 Web 壳的启动命令、token 说明，而不只是说「没有」
+
+### Added
+- 门禁：README 声明 Linux 无桌面壳时，Linux 包必须附带该说明。
+  反向验证：移走模板 → `FAIL 缺少 docs/LINUX-NO-DESKTOP.txt`。
+
+### Note
+两个平台的说明文件风格一致：**先说现状，再说「那我能用什么」**。
+只告诉用户「不可用」而不给替代方案，等于把人挡在门口。
+
 ## [0.9.66] - 2026-12-14
 
 ### Fixed
