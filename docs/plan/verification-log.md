@@ -6787,6 +6787,12 @@ rn）
 - 又一次确认「偶发测试失败是并发干扰」：`cargo test --workspace` 报 1 失败，
   但重跑 219 全过、且无 FAILED 明细。
 
+## V-2026-12-14-529 · v0.9.83 发布（二进制新鲜度成为硬约束）
+
+- tag `v0.9.83` → 发布成功。
+- 本版：89 个 E2E 全部自建或检查二进制新鲜度；新脚本漏掉会被门禁拦下。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.83
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
