@@ -135,6 +135,10 @@ if grep -q "action-gh-release" .github/workflows/release.yml; then
       echo "FAIL 发布说明的 prev 未用 HEAD^ 推导（tag 已存在时会算成当前 tag）"; fail=1
     elif ! grep -q 'if \[ -z "\$prev" \] \|\| \[ "\$prev" = "\$cur" \]' .github/workflows/release.yml; then
       echo "FAIL 发布说明缺少 prev==cur 的兜底分支"; fail=1
+    elif ! grep -q 'fetch-depth: 0' .github/workflows/release.yml; then
+      # 浅克隆（默认 depth=1）既没有父提交也没有历史 tag，
+      # 上面那套 tag 范围计算在 CI 里会全部失效（实测连续 5 轮变更列表为空）。
+      echo "FAIL 发布 job 的 checkout 未设 fetch-depth: 0（浅克隆导致 tag 范围算不出）"; fail=1
     fi
   fi
 fi

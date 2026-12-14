@@ -154,6 +154,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 必须取完整历史与 tag：发布说明要算「上一版 → 本版」的提交范围，
+          # 默认浅克隆（depth=1）既没有父提交也没有历史 tag。
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
