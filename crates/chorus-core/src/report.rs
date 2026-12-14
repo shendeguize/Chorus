@@ -266,6 +266,19 @@ pub fn block_matches(block: &Block, query: &str) -> bool {
 }
 
 /// 从对话块中汇总「成果」清单（用于右侧成果面板）。
+/// 会话状态文案（**统一入口**）。
+///
+/// 同一个量曾在 6 处各自拼装，其中 daemon 的两处漏了 `interrupted` 分支 ——
+/// 于是同一个「daemon 重启后待恢复」的会话，在导出报告里被写成「运行中」，
+/// 在桌面/TUI 状态栏却写「可恢复」。用户看到两个互相矛盾的状态。
+pub fn session_state_label(exit_code: Option<i32>, interrupted: bool) -> String {
+    match exit_code {
+        Some(code) => format!("已退出（code={code}）"),
+        None if interrupted => "可恢复（daemon 重启过）".to_string(),
+        None => "运行中".to_string(),
+    }
+}
+
 /// 从会话说 tail 文本里提取成果（**统一入口**）。
 ///
 /// 为什么必须统一：成果有三处消费方 —— 导出、搜索、侧栏徽章计数。

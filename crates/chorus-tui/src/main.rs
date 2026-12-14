@@ -30,11 +30,7 @@ fn export_report(client: &mut DaemonClient, app: &App, html: bool) -> String {
         Ok(row) => row,
         Err(err) => return format!("导出失败: {err}"),
     };
-    let state = match row.exit_code {
-        Some(code) => format!("已退出（code={code}）"),
-        None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
-        None => "运行中".to_string(),
-    };
+    let state = chorus_core::report::session_state_label(row.exit_code, row.interrupted);
     let meta = chorus_core::report::SessionMeta {
         id: &row.id,
         agent: &row.agent,

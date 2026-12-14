@@ -1281,10 +1281,9 @@ fn session_report_html(
     let mut emulator = chorus_term::Emulator::new(40, 160);
     let _ = emulator.feed(snapshot.tail.as_bytes());
     let blocks = chorus_core::report::parse_blocks(&emulator.screen_text());
-    let state = match snapshot.exit_code {
-        Some(code) => format!("已退出（code={code}）"),
-        None => "运行中".to_string(),
-    };
+    // 统一走 report::session_state_label —— 原来这里漏了 interrupted 分支，
+    // 把「daemon 重启后待恢复」的会话写成「运行中」，与桌面/TUI 显示矛盾。
+    let state = chorus_core::report::session_state_label(snapshot.exit_code, snapshot.interrupted);
     let meta = chorus_core::report::SessionMeta {
         id: &snapshot.id,
         agent: &snapshot.agent,
@@ -2176,10 +2175,8 @@ pub(crate) fn execute(
                         .iter()
                         .filter(|block| matches!(block, chorus_core::report::Block::Command { .. }))
                         .count();
-                    let state = match snap.exit_code {
-                        Some(code) => format!("已退出（code={code}）"),
-                        None => "运行中".to_string(),
-                    };
+                    let state =
+                        chorus_core::report::session_state_label(snap.exit_code, snap.interrupted);
                     let meta = chorus_core::report::SessionMeta {
                         id: &snap.id,
                         agent: &snap.agent,

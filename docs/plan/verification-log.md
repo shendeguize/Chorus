@@ -7283,6 +7283,27 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓ 冒烟三项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.99
 
+## V-2026-12-14-563 · 会话状态文案在 6 处各拼一遍，其中 2 处漏了分支
+
+- 顺着上轮的教训（修完要问「还有谁在犯」），这轮找**其他「同一个量在多处各算一遍」**。
+- 先核对 `results_count`：6 个 crate 都出现，但**只有 daemon 计算、其余都是读取** ——
+  上轮收敛后它们全部自动受益，没有问题。
+- 转去查**会话状态文案**，`已退出（code=` 出现 **6 次**：
+  | 位置 | 有 interrupted 分支？ |
+  | --- | --- |
+  | chorus-desktop | ✅ |
+  | chorus-cli（2 处） | ✅ |
+  | chorus-tui | ✅ |
+  | **chorus-daemon（2 处）** | ❌ **漏了** |
+- **后果**：`daemon` 重启后待恢复的会话，导出报告里被写成「**运行中**」，
+  而桌面/TUI 状态栏写「可恢复（daemon 重启过）」——
+  **同一个会话，用户看到两个互相矛盾的状态。**
+- 修复（同上轮的思路，不补两遍而是收敛）：新增
+  `chorus_core::report::session_state_label(exit_code, interrupted)`，
+  并把 `SessionSnapshot` 补上 `interrupted` 字段。6 处全部改为调用它。
+  - 验证：0 处残留拼装、7 处调用；daemon 重启后的会话现在导出为「可恢复」。
+- **这轮的方法就是上轮的教训**：不等到第三次撞见，而是主动把「同一个量的所有计算点」列出来比对。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

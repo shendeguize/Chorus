@@ -595,11 +595,7 @@ fn export_report_for(
     let snapshot = client.snapshot(&row.id, tail_bytes)?;
     let tail = render_tail(snapshot["tail"].as_str().unwrap_or_default());
     let blocks = parse_blocks(&tail);
-    let state = match row.exit_code {
-        Some(code) => format!("已退出（code={code}）"),
-        None if row.interrupted => "可恢复（daemon 重启过）".to_string(),
-        None => "运行中".to_string(),
-    };
+    let state = chorus_core::report::session_state_label(row.exit_code, row.interrupted);
     let meta = SessionMeta {
         id: &row.id,
         agent: &row.agent,

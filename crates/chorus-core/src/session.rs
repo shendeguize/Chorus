@@ -222,6 +222,8 @@ pub struct SessionSnapshot {
     pub pid: u32,
     /// 退出码。
     pub exit_code: Option<i32>,
+    /// 是否为 daemon 重启后发现的中断会话（可用 resume 恢复）。
+    pub interrupted: bool,
     /// 终端行数（来自最近的 resize；默认 24）。
     pub rows: u16,
     /// 终端列数（来自最近的 resize；默认 80）。
@@ -1310,7 +1312,8 @@ impl SessionManager {
             agent,
             workspace,
             pid,
-            exit_code: info.and_then(|s| s.exit_code),
+            exit_code: info.as_ref().and_then(|s| s.exit_code),
+            interrupted: info.as_ref().map(|s| s.interrupted).unwrap_or(false),
             rows,
             cols,
             last_seq: records.last().map(|r| r.seq).unwrap_or(0),
