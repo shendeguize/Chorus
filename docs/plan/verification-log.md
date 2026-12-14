@@ -5752,6 +5752,12 @@ rn）
   换成真实存在的 `agents` 后立刻报 `FAIL 上手文档引用了不存在的 CLI 命令:bogus-cmd-xyz`。
   —— **反向验证本身也可能写错**，这是本轮最值得记的一点。
 
+## V-2026-12-14-456 · v0.9.48 发布（门禁自审计）
+
+- tag `v0.9.48` → release workflow 全绿，5 个产物
+- 本版：新增 `audit-gates.sh`，7 个门禁逐个反向验证全部有效（7/7）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.48
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
