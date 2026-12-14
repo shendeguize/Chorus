@@ -214,7 +214,10 @@ chorus-cli --socket /tmp/chorus.sock export-results --to report.md
 chorus-cli --socket /tmp/chorus.sock export-html --to report.html
 chorus-cli --socket /tmp/chorus.sock share <id> --ttl 86400   # 输出只读分享链接
 chorus-cli --socket /tmp/chorus.sock search E0599            # 跨会话搜索输出（支持 --session/--json）
-chorus-cli --socket /tmp/chorus.sock doctor / diagnostics --to diag.json / config / storage
+chorus-cli --socket /tmp/chorus.sock doctor              # 10 项运行时自检
+chorus-cli --socket /tmp/chorus.sock diagnostics --to diag.json   # 诊断包（JSON 文本）
+chorus-cli --socket /tmp/chorus.sock config              # 生效中的环境变量
+chorus-cli --socket /tmp/chorus.sock storage             # 会话体积与磁盘剩余
 ```
 
 ## 运维快速上手

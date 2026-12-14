@@ -6793,6 +6793,23 @@ rn）
 - 本版：89 个 E2E 全部自建或检查二进制新鲜度；新脚本漏掉会被门禁拦下。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.83
 
+## V-2026-12-14-530 · 「修一处漏一处」是最高频错误，以及一个名不副实的检查
+
+- 统计发现「修一处漏一处 / 只改了一半」在验证日志里出现 **11 次**，是最高频的错误类型。
+- 本轮顺着它查 README 的命令块，**查出一处真实问题**：
+  ```
+  chorus-cli --socket /tmp/chorus.sock doctor / diagnostics --to diag.json / config / storage
+  ```
+  **把 4 条命令塞进一行、用 `/` 分隔**，照抄必然失败。已拆成 4 行并各自注明作用。
+- **更值得记的发现**：`check-quickstart.sh` 名义上是「把文档里的命令逐字照抄执行」，
+  但实际是**硬编码的 4 步**，根本不从文档提取 —— 文档改了它完全不知道。
+  这是「检查名不副实」，比没有检查更危险（给人以已验证的错觉）。
+  - 补了一层**结构检查**：从 `README` / `getting-started` / 发布页模板里提取所有
+    `chorus-cli` 开头的行，校验「一条命令一行」（不允许 `/` 拼接多条已知子命令）
+  - 原有 4 步执行检查保留为第二层
+- 反向验证：把 README 改回那行多命令 → `FAIL README.md:217: 一条命令里塞了多条（用 / 分隔）`。
+- `check-quickstart` 已在三平台 CI 中运行，因此两层检查都会自动执行。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
