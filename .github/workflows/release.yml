@@ -170,8 +170,15 @@ jobs:
             echo ""
             # 找「上一个 tag」不能用 describe HEAD^：tag 刚打上时它仍指向当前 tag，
             # 范围会退化。GITHUB_REF_NAME 在某些触发下也为空，故带回退。
+            # 关键：不能在「当前 tag 已存在」的上下文中用 git describe 取 cur，
+            # 它会返回当前 tag 自己，导致 prev 也算成自己、范围为空。
+            # 用 tag 的父提交 HEAD^ 来推导「上一个 tag」。
             cur="${GITHUB_REF_NAME:-$(git describe --tags --abbrev=0 2>/dev/null)}"
-            prev=$(git tag --sort=-v:refname | grep -v "^${cur}$" | head -1)
+            prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+            # 若 describe 仍返回 cur（tag 刚打上时的边界情况），再从 tag 列表里取
+            if [ -z "$prev" ] || [ "$prev" = "$cur" ]; then
+              prev=$(git tag --sort=-v:refname | grep -v "^${cur}$" | head -1)
+            fi
             if [ -n "$prev" ]; then
               echo "对比 ${prev} → ${cur}："
               echo ""
