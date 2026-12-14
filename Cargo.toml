@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/chorus-cli"]
 
 [workspace.package]
-version = "0.9.97"
+version = "0.9.98"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
