@@ -630,7 +630,7 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
     match disk_free_bytes(manager.log().dir()) {
         Some(free) => {
             let limit = 256 * 1024 * 1024;
-            let detail = format!("free={} MiB", free / (1024 * 1024));
+            let detail = format!("free={}", chorus_core::report::human_bytes(free));
             if free < limit {
                 push("disk_space", "warn", format!("{detail}（低于 256 MiB）"));
             } else {

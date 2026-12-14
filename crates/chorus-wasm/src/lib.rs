@@ -1007,15 +1007,8 @@ mod wasm_impl {
                 unsafe { PLUGIN_RESULT = format!("result={result}") };
             }
             if value.get("session_bytes").is_some() && value.get("sessions").is_some() {
-                let human = |bytes: u64| -> String {
-                    if bytes < 1024 {
-                        format!("{bytes} B")
-                    } else if bytes < 1024 * 1024 {
-                        format!("{:.1} KiB", bytes as f64 / 1024.0)
-                    } else {
-                        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-                    }
-                };
+                // 字节格式化统一走 chorus_core::report::human_bytes（三端一致）
+                let human = chorus_core::report::human_bytes;
                 let text = format!(
                     "存储: sessions={} · {} · live={} · exited={} · 数据目录 {}",
                     value.get("sessions").and_then(Value::as_u64).unwrap_or(0),

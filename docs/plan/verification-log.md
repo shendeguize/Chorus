@@ -7312,6 +7312,25 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.100
 
+## V-2026-12-14-565 · 字节格式化三处各一份，单位和上限都不一样
+
+- 继续上轮的「同一个量多处计算」审计，这轮查**字节数格式化**。
+- 查出三份实现，**单位与上限都不同**：
+  | 位置 | 单位 | 上限 |
+  | --- | --- | --- |
+  | desktop `human_bytes` | `KB/MB/GB`（十进制名） | GB |
+  | tui `human_bytes` | `KiB/MiB` | **只到 MiB** |
+  | wasm 内联闭包 | `KiB/MiB` | **只到 MiB** |
+- **实际影响**：TUI/WASM 下 20 GB 会显示成 **`20480.0 MiB`** —— 数字没法读；
+  同一个字节数在桌面端显示 `GB`、在 TUI 显示 `MiB`，**跨端不一致**。
+- 修复：新增 `chorus_core::report::human_bytes`（二进制单位，覆盖 B/KiB/MiB/GiB/TiB），
+  三处本地实现全部删除、改调统一函数；顺带把 daemon `doctor` 里的
+  `free={} MiB` 也统一了。
+- 结果：**0 处本地实现、8 处调用**；单测锁定 512B / 1.5KiB / 2MiB / 5GiB / 3TiB / 20GiB
+  六个量级（其中 20GiB 正是此前显示成 20480.0 MiB 的那个）。
+- 顺带发现 `age_label` 在 desktop 与 tui 各有一份**逐字相同**的实现 ——
+  目前没有分叉，但存在同样的风险，记入待办。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

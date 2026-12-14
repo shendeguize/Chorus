@@ -72,20 +72,7 @@ fn cursor_line_col(text: &str, cursor: usize) -> Option<(usize, usize)> {
     (cursor >= text.chars().count()).then_some((row, col))
 }
 
-/// 字节数 → 人类可读（KB/MB/GB）。
-fn human_bytes(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KB * KB * KB {
-        format!("{:.1} GB", b / (KB * KB * KB))
-    } else if b >= KB * KB {
-        format!("{:.1} MB", b / (KB * KB))
-    } else if b >= KB {
-        format!("{:.1} KB", b / KB)
-    } else {
-        format!("{bytes} B")
-    }
-}
+// 字节格式化统一走 chorus_core::report::human_bytes（三端一致）
 
 impl Desktop {
     /// 长时间无输出时的状态栏后缀（与 TUI 保持一致）。
@@ -1026,10 +1013,15 @@ fn spawn_worker(
                                 let sessions = value["sessions"].as_u64().unwrap_or(0);
                                 let bytes = value["session_bytes"].as_u64().unwrap_or(0);
                                 let free = value["disk_free_bytes"].as_u64();
-                                let mut text =
-                                    format!("{sessions} 个会话 · 占用 {}", human_bytes(bytes));
+                                let mut text = format!(
+                                    "{sessions} 个会话 · 占用 {}",
+                                    chorus_core::report::human_bytes(bytes)
+                                );
                                 if let Some(free) = free {
-                                    text.push_str(&format!(" · 磁盘剩余 {}", human_bytes(free)));
+                                    text.push_str(&format!(
+                                        " · 磁盘剩余 {}",
+                                        chorus_core::report::human_bytes(free)
+                                    ));
                                 }
                                 last_snapshot.storage_summary = Some(text);
                                 publish(&last_snapshot);
