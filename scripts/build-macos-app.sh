@@ -27,21 +27,33 @@ done
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$version" ] || version="0.1.0"
 
-echo "构建 chorus-desktop（${profile}）…"
+echo "构建 chorus-desktop 与 chorus-daemon（${profile}）…"
+# daemon 必须一起打进 .app：桌面壳会在自己所在目录找 chorus-daemon 来自动拉起
+# （见 crates/chorus-desktop/src/app.rs 的 autospawn_daemon）。
+# 只打 desktop 的话，用户下载 .app 双击后必然失败 —— 实测踩到。
 if [ "$profile" = "release" ]; then
-  cargo build --release -p chorus-desktop
+  cargo build --release -p chorus-desktop -p chorus-daemon
   bin="$repo/target/release/chorus-desktop"
+  daemon_bin="$repo/target/release/chorus-daemon"
 else
-  cargo build -p chorus-desktop
+  cargo build -p chorus-desktop -p chorus-daemon
   bin="$repo/target/debug/chorus-desktop"
+  daemon_bin="$repo/target/debug/chorus-daemon"
 fi
 [ -x "$bin" ] || { echo "未找到可执行文件: $bin" >&2; exit 1; }
+[ -x "$daemon_bin" ] || { echo "未找到 daemon: $daemon_bin" >&2; exit 1; }
 
 app="$out_dir/Chorus.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/chorus-desktop"
+cp "$daemon_bin" "$app/Contents/MacOS/chorus-daemon"
 cp "$repo/crates/chorus-desktop/assets/Chorus.icns" "$app/Contents/Resources/Chorus.icns"
+# 首次打开说明：ad-hoc 签名会被 Gatekeeper 拦，用户需要知道「右键 → 打开」。
+# 放在 .app 同级（不是 Contents 里），用户解压后一眼能看到。
+if [ -f "$repo/docs/MACOS-FIRST-OPEN.txt" ]; then
+  cp "$repo/docs/MACOS-FIRST-OPEN.txt" "$out_dir/首次打开请看-README.txt"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

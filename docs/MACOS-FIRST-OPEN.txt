@@ -1,0 +1,32 @@
+Chorus — macOS 首次打开说明
+===========================
+
+【会看到什么】
+双击 Chorus.app 时，macOS 可能提示：
+  "Chorus" 无法打开，因为无法验证开发者。
+或：无法打开"Chorus"，因为 Apple 无法检查其是否包含恶意软件。
+
+【为什么】
+这个构建是 **ad-hoc 签名**（没有 Apple Developer ID 证书，也没有公证）。
+代码本身是本仓库源码编译的，但 macOS 不认识签名者。
+
+【怎么打开（任选其一）】
+方法一（推荐）：
+  1. 在「访达」里找到 Chorus.app
+  2. **右键**（或按住 Control 点按）→ 选「打开」
+  3. 弹窗里再点「打开」——之后就可以正常双击启动了
+
+方法二：
+  系统设置 → 隐私与安全性 → 底部会显示「已阻止 Chorus」→ 点「仍要打开」
+
+方法三（命令行）：
+  xattr -dr com.apple.quarantine /Applications/Chorus.app
+
+【验证来源（可选）】
+本包由 GitHub Actions 从 tag 构建。想自己核对可看：
+https://github.com/shendeguize/Chorus/releases
+
+【需要启用时】
+首次启动会自动拉起后台 daemon（chorus-daemon）。
+如果提示找不到 daemon，说明 .app 被单独拿出了发行包 —— 请用完整的
+macOS tar.gz 包里的 daemon，或 `brew install` 后自行指定 --socket。

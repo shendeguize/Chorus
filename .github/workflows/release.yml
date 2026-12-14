@@ -117,7 +117,18 @@ jobs:
           ./scripts/build-macos-app.sh --release --out dist
       - name: 压缩 .app
         shell: bash
-        run: cd dist && ditto -c -k --keepParent Chorus.app Chorus-macos-app.zip
+        # 用目录打包（而不是 --keepParent 只打 .app），把首次打开说明一起带上：
+        # ad-hoc 签名会被 Gatekeeper 拦，用户需要看到「右键 → 打开」。
+        run: |
+          cd dist
+          pkg=Chorus-macos
+          rm -rf "$pkg" && mkdir -p "$pkg"
+          cp -R Chorus.app "$pkg/"
+          [ -f 首次打开请看-README.txt ] && cp 首次打开请看-README.txt "$pkg/"
+          # 自检：daemon 必须在 .app 内，否则双击后无法拉起后端
+          [ -x "$pkg/Chorus.app/Contents/MacOS/chorus-daemon" ] \
+            || { echo "错误：.app 内缺少 chorus-daemon"; exit 1; }
+          zip -qry Chorus-macos-app.zip "$pkg"
       - uses: actions/upload-artifact@v4
         with:
           name: chorus-macos-app

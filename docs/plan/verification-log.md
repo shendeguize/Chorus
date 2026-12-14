@@ -6337,6 +6337,23 @@ rn）
   本次属于「刚推送即取消、无任何产物」的情形，且已确认无产物发布，才这么做；
   若产物已发布则不应重打。
 
+## V-2026-12-14-503 · macOS .app 里没有 daemon，双击后后端起不来
+
+- 顺着「各平台包是否可用」继续查 macOS：下载 `Chorus-macos-app.zip` 解包后发现
+  `Chorus.app/Contents/MacOS/` **只有 `chorus-desktop`**，没有 `chorus-daemon`。
+- 而桌面壳的 `autospawn_daemon` 是在**自己所在目录**找 `chorus-daemon` 来拉起后端
+  （`app.rs` 里 `self_dir.join("chorus-daemon")`）。
+  → 用户下载 zip 双击后必然失败，除非另外装过 daemon。
+- 同时确认 Gatekeeper 实况：`codesign -dv` 显示 `flags=0x2(adhoc)`，
+  `spctl -a` 返回 **rejected** —— 首次打开会被拦，而包内没有说明。
+- 修三处：
+  1. `build-macos-app.sh` 一起构建并打入 `chorus-daemon`
+  2. 打包时在 zip 顶层附 `首次打开请看-README.txt`（右键→打开 / 系统设置放行 / 去隔离）
+  3. release workflow 的打包步骤加**自检**：`.app` 内没有 daemon 就直接失败
+- 实测：重打 .app 后目录内两个二进制齐全，启动 174ms 且 **daemon 被自动拉起**（socket 存在）。
+- 新增门禁：`build-macos-app.sh` 必须拷贝 daemon，且首次打开说明必须存在。
+  反向验证：删掉那行 cp → `FAIL macOS .app 打包未包含 chorus-daemon`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -89,6 +89,18 @@ if grep -q "Linux 上没有桌面壳" README.md; then
   fi
 fi
 
+# macOS .app 必须自带 daemon：桌面壳在自己所在目录找 chorus-daemon 自动拉起，
+# 只打 desktop 的话用户双击后后端起不来（实测踩到）。另需带首次打开说明（ad-hoc 会被 Gatekeeper 拦）。
+if [ -f scripts/build-macos-app.sh ]; then
+  if ! grep -q 'cp "$daemon_bin" "$app/Contents/MacOS/chorus-daemon"' scripts/build-macos-app.sh; then
+    echo "FAIL macOS .app 打包未包含 chorus-daemon（双击后无法拉起后端）"; fail=1
+  elif [ ! -f docs/MACOS-FIRST-OPEN.txt ]; then
+    echo "FAIL 缺少 docs/MACOS-FIRST-OPEN.txt（ad-hoc 签名需要首次打开说明）"; fail=1
+  else
+    echo "ok   macOS .app 自带 daemon 且带首次打开说明"
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then
