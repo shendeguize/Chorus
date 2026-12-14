@@ -5934,6 +5934,13 @@ rn）
      （修订说明里的「引入 SQLite 只会增加依赖」被当成肯定断言，误报）
      —— 最终把 ADR 里那段说明改写为不触发误报的措辞，检查才稳定
 
+## V-2026-12-14-472 · v0.9.56 发布（ADR 与实现对齐）
+
+- tag `v0.9.56` → release workflow 全绿，5 个产物
+- 本版：修正 3 处 ADR 与实现不符（含一处「说了没做」的容器隔离）；
+  新增 `check-adr.sh` 并接入 check-docs
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.56
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
