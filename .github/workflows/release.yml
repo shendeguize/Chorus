@@ -160,10 +160,24 @@ jobs:
           merge-multiple: true
       - name: 汇总产物
         run: ls -la artifacts
+      # 发布页正文 = 下载指引 + 自动生成的变更列表。
+      # 只有 generate_release_notes 的话，用户看到的是 5 个名字相似的 tar.gz
+      # 加一行 changelog 链接，不知道该下哪个、也不知道 Windows 那个不能用。
+      - name: 生成发布说明
+        run: |
+          {
+            cat docs/RELEASE-NOTES-HEADER.md
+            echo ""
+            git log --oneline "$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo HEAD~20)..HEAD" 2>/dev/null               | head -40 | sed 's/^/- /' || true
+          } > release-body.md
+          # 自检：正文必须包含下载指引，否则发布页又会退化成一行链接
+          grep -q "下载哪个" release-body.md || { echo "发布说明缺少下载指引"; exit 1; }
+          wc -l release-body.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          generate_release_notes: true
+          body_path: release-body.md
+          generate_release_notes: false
           files: artifacts/**
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}

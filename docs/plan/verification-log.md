@@ -6484,6 +6484,27 @@ rn）
   `测试 → 9 道门禁 → 门禁自审计 → 产物体检自审计 → 四平台构建（每个构建后当场体检自己那份产物）→ 发布`
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.71
 
+## V-2026-12-14-511 · 发布页正文只有一行 changelog 链接
+
+- 前几轮一直在验「包能不能用」，这轮改看**用户下载前看到什么**。
+- 打开 v0.9.71 的发布页，正文只有：
+  ```
+  **Full Changelog**: https://github.com/.../compare/v0.9.70...v0.9.71
+  ```
+  加 5 个资产文件。用户面对 `Chorus-macos-app.zip`、
+  `chorus-aarch64-apple-darwin.tar.gz`、`chorus-x86_64-apple-darwin.tar.gz`、
+  `chorus-x86_64-unknown-linux-gnu.tar.gz`、`chorus-x86_64-pc-windows-msvc.tar.gz`
+  —— **不知道该下哪个，也不知道 Windows 那个不能用**。
+  根因：`generate_release_notes: true` 只生成变更列表，不含任何指引。
+- 修复：新增 `docs/RELEASE-NOTES-HEADER.md`，发布页正文 = **下载指引 + 变更列表**。
+  指引含：
+  1. 「下载哪个」对照表（按机器 → 包名 → 说明，含 macOS 桌面/命令行之分）
+  2. 三分钟上手命令
+  3. 各平台前提（macOS 13+ / Linux glibc ≥ 2.35 / Windows 不可用）
+- 发布步骤加自检：正文必须含「下载哪个」，否则发布失败
+  （防止有人改回 `generate_release_notes` 让发布页退化）。
+- 门禁：release workflow 必须使用该模板且模板含对照表。反向验证：移走模板 → FAIL。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -114,6 +114,20 @@ if grep -q "x86_64-unknown-linux-gnu" .github/workflows/release.yml; then
   fi
 fi
 
+# 发布页正文必须有下载指引：只有 generate_release_notes 的话，
+# 用户看到的是 5 个名字相似的 tar.gz 加一行 changelog 链接（实测如此）。
+if grep -q "action-gh-release" .github/workflows/release.yml; then
+  if ! grep -q "RELEASE-NOTES-HEADER" .github/workflows/release.yml; then
+    echo "FAIL 发布流程未使用下载指引模板（发布页会只有一组下载链接）"; fail=1
+  elif [ ! -f docs/RELEASE-NOTES-HEADER.md ]; then
+    echo "FAIL 缺少 docs/RELEASE-NOTES-HEADER.md"; fail=1
+  elif ! grep -q "下载哪个" docs/RELEASE-NOTES-HEADER.md; then
+    echo "FAIL 下载指引模板缺少「下载哪个」对照表"; fail=1
+  else
+    echo "ok   发布页含下载指引"
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then
