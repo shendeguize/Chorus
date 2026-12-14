@@ -6763,6 +6763,15 @@ rn）
   第一次运行就查出 **14 处**（含 7 处尚未触发的隐患），全部修正。
   接入 check-docs 后，这个错误类型从此不会再出现。
 
+## V-2026-12-14-527 · v0.9.82 发布（踩 10 次的老毛病被机器接管）
+
+- tag `v0.9.82` → 发布成功。
+- 本版：新增 `audit-shell-vars.sh`（首次运行查出 14 处隐患，全部修正）；
+  修 README 坏示例与 VSCode 扩展版本漂移。
+- 全量验证：219 tests ✓ check-docs ✓（含新检查）check-quickstart 5 项 ✓
+  e2e-daemon-flags ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.82
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
