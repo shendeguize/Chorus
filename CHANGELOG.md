@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.77] - 2026-12-14
+
+### Fixed
+- **发布页「本次变更」连续 5 轮为空**。前四轮我依次怀疑并修改了：
+  `describe HEAD^` 取错、空 `GITHUB_REF_NAME`、Python `replace` 静默失败、
+  tag 已存在后 `describe` 返回当前 tag。**这四个都不是根因。**
+  - 真因：`actions/checkout` **默认浅克隆（depth=1）**，
+    CI 里既没有父提交、也没有历史 tag —— 所有 tag 范围计算都必然失效。
+  - 修复：发布 job 的 checkout 设 `fetch-depth: 0`。
+- 门禁新增：release workflow 必须有 `fetch-depth: 0`。反向验证：删掉 → FAIL。
+
+### Note
+这处连续错了五轮，前四轮都在**逻辑层**找原因，而问题在**环境层**。
+教训：当「逻辑看起来完全正确但结果仍是空」时，应该去验证
+**输入数据是否真的存在**（这里：CI 里有没有父提交和 tag），
+而不是继续在逻辑里打转。
+
 ## [0.9.76] - 2026-12-14
 
 ### Fixed
