@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.9.64] - 2026-12-14
+
+### Fixed
+- **release workflow 发布前不做任何校验**。`release.yml` 的发布 job 只依赖构建产物，
+  没有任何门禁或测试前置 —— **门禁红了，tag 一推照样发布**。
+  - 新增 `verify` job（ubuntu），在构建之前执行：
+    1. `cargo test --workspace --exclude chorus-desktop`
+    2. `check-docs.sh`（9 道门禁，`CHORUS_SKIP_DESKTOP_TESTS=1`）
+    3. `audit-gates.sh`（门禁自审计，`CHORUS_CI=1`）
+  - 依赖链改为 `verify` → `build-cli` / `build-macos-app` → `publish`，
+    校验不过则后续全部跳过。
+
+### Verified
+- 本地模拟 verify job：175 tests 全过 / check-docs OK / 门禁审计 7/7。
+- CI 9/9 job 全绿。
+
 ## [0.9.63] - 2026-12-14
 
 ### Changed
