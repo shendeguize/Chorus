@@ -501,6 +501,8 @@ struct Snapshot {
     doctor_lines: Vec<String>,
     /// 插件与已配对设备（每行「[kind] 内容」）。
     plugin_lines: Vec<String>,
+    /// 当前有效的分享链接（每行「[share] token · session · 剩余」）。
+    share_lines: Vec<String>,
     /// 自动通过审批的工作区前缀列表。
     policy_rules: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
@@ -564,6 +566,7 @@ fn fetch(options: &Options, selected_hint: Option<&str>) -> std::io::Result<Snap
         policy_rules: Vec::new(),
         doctor_lines: Vec::new(),
         plugin_lines: Vec::new(),
+        share_lines: Vec::new(),
         storage_summary: None,
         search_hits: Vec::new(),
         search_scanned: 0,
@@ -775,6 +778,12 @@ enum Request {
     Diagnostics,
     /// 插件与会话设备（插件列表 / 已配对设备）。
     PluginsAndDevices,
+    /// 列出当前有效的分享链接。
+    ShareList,
+    /// 撤销某个分享（token 或前 8 位）。
+    ShareRevoke {
+        token: String,
+    },
     /// 存储统计（会话数/占用/磁盘剩余）。
     StorageStats,
     /// 审批策略：查询当前「自动通过」的工作区前缀列表。
@@ -846,6 +855,7 @@ fn spawn_worker(
             policy_rules: Vec::new(),
             doctor_lines: Vec::new(),
             plugin_lines: Vec::new(),
+            share_lines: Vec::new(),
             storage_summary: None,
             search_hits: Vec::new(),
             search_scanned: 0,
@@ -1216,6 +1226,47 @@ fn spawn_worker(
                                 publish(&last_snapshot);
                             }
                             Err(err) => eprintln!("desktop worker doctor failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::ShareList) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({"cmd": "share-list"})) {
+                            Ok(value) => {
+                                let rows = value["shares"].as_array().cloned().unwrap_or_default();
+                                let mut lines: Vec<String> = Vec::new();
+                                if rows.is_empty() {
+                                    lines.push("[share] （没有有效分享）".to_string());
+                                } else {
+                                    for row in &rows {
+                                        lines.push(format!(
+                                            "[share] {} · {} · 剩余 {}s",
+                                            row["token_prefix"].as_str().unwrap_or("-"),
+                                            row["session"].as_str().unwrap_or("-"),
+                                            row["remaining_seconds"].as_u64().unwrap_or(0)
+                                        ));
+                                    }
+                                }
+                                last_snapshot.share_lines = lines;
+                                publish(&last_snapshot);
+                            }
+                            Err(err) => eprintln!("desktop worker share-list failed: {err}"),
+                        }
+                    }
+                }
+                Ok(Request::ShareRevoke { token }) => {
+                    if let Some(active_client) = client.as_mut() {
+                        match active_client.call(serde_json::json!({
+                            "cmd": "share-revoke", "token": token
+                        })) {
+                            Ok(value) if value["ok"].as_bool() == Some(true) => {
+                                last_snapshot.notice = Some(format!("已撤销分享: {token}"));
+                                let _ =
+                                    active_client.call(serde_json::json!({"cmd": "share-list"}));
+                                publish(&last_snapshot);
+                            }
+                            Ok(value) => eprintln!("share-revoke failed: {value}"),
+                            Err(err) => eprintln!("desktop worker share-revoke failed: {err}"),
                         }
                     }
                 }
@@ -1831,6 +1882,8 @@ pub struct Desktop {
     doctor_lines: Vec<String>,
     /// 插件与已配对设备（每行「[kind] 内容」）。
     plugin_lines: Vec<String>,
+    /// 当前有效的分享链接（每行「[share] token · session · 剩余」）。
+    share_lines: Vec<String>,
     /// 存储统计摘要（会话数/占用/磁盘剩余）。
     storage_summary: Option<String>,
     /// 自动通过审批的工作区前缀。
@@ -2955,6 +3008,26 @@ impl Desktop {
                     self.status = "已关闭审批策略".into();
                 }
             }
+            // 运维面板打开时，数字键 1-9 撤销对应序号的分享。
+            // 分享能发不能收是个真实缺口：链接外泄后只能去 CLI 敲 share-revoke。
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+                if self.show_audit && !self.share_lines.is_empty() =>
+            {
+                let index = key.parse::<usize>().unwrap_or(1) - 1;
+                let token = self
+                    .share_lines
+                    .get(index)
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .map(str::to_string);
+                if let Some(token) = token {
+                    let _ = self.requests.send(Request::ShareRevoke {
+                        token: token.clone(),
+                    });
+                    self.status = format!("正在撤销分享 {token}…");
+                } else {
+                    self.status = format!("没有第 {} 个分享", index + 1);
+                }
+            }
             // D：导出诊断包（排障用；桌面此前只有 CLI 能出）
             "D" if shortcut_ok => {
                 let _ = self.requests.send(Request::Diagnostics);
@@ -2970,6 +3043,7 @@ impl Desktop {
                     let _ = self.requests.send(Request::StorageStats);
                     let _ = self.requests.send(Request::Doctor);
                     let _ = self.requests.send(Request::PluginsAndDevices);
+                    let _ = self.requests.send(Request::ShareList);
                     self.status = "安全审计（a 刷新 / A 关闭）".into();
                 } else {
                     self.status = "已关闭安全审计".into();
@@ -3916,7 +3990,24 @@ impl gpui::Render for Desktop {
                                     })),
                             )
                         })
-                                .child("a 刷新 · A 关闭"),
+                        .when(!self.share_lines.is_empty(), |this| {
+                            let rows = self.share_lines.clone();
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(rows.into_iter().take(8).map(|line| {
+                                        let color = if line.contains("（") {
+                                            theme::FAINT
+                                        } else {
+                                            theme::WARN
+                                        };
+                                        div().text_xs().text_color(c(color)).child(line)
+                                    })),
+                            )
+                        })
+                                .child("a 刷新 · 1-9 撤销分享 · A 关闭"),
                         ),
                 )
             })
@@ -5050,6 +5141,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
                 policy_rules: Vec::new(),
                 doctor_lines: Vec::new(),
                 plugin_lines: Vec::new(),
+                share_lines: Vec::new(),
                 storage_summary: None,
                 search_hits: Vec::new(),
                 search_scanned: 0,
@@ -5129,6 +5221,7 @@ fn run_gui(options: Options) -> std::io::Result<()> {
         show_policy: false,
         doctor_lines: Vec::new(),
         plugin_lines: Vec::new(),
+        share_lines: Vec::new(),
         storage_summary: None,
         policy_rules: Vec::new(),
         policy_edit: crate::line_edit::LineEditor::new(),

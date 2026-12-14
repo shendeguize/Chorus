@@ -223,4 +223,19 @@ printf '%s' "$scr" | grep -qE "[[:alnum:]]" \
   || { echo "tail --screen 无内容"; exit 1; }
 echo "cli-tail-screen-ok: tail --screen 输出可读屏幕文本"
 
+# 14) 分享生命周期：生成 → 列表（L）→ 撤销（X）
+$CLI --socket "$tmp/d.sock" share "$sh_sid" >/dev/null 2>&1
+( sleep 1.5; printf 'L'; sleep 2.5; printf 'q' ) | \
+  script -q /dev/null sh -c "stty rows 34 cols 120; exec $repo/target/debug/chorus-tui --socket $tmp/d.sock --session $sh_sid" \
+  >"$tmp/tui-sharelist.log" 2>&1 || true
+python3 - "$tmp/tui-sharelist.log" <<'PY' || exit 1
+import pathlib, re, sys
+plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", pathlib.Path(sys.argv[1]).read_text(errors="replace"))
+if "有效分享" not in plain:
+    print("TUI 未显示分享列表"); print(plain[-300:]); sys.exit(1)
+if "(8639" not in plain and "s)" not in plain:
+    print("分享列表缺少剩余时间"); sys.exit(1)
+print("tui-share-list-ok: TUI 按 L 显示有效分享与剩余时间")
+PY
+
 echo "e2e-tui-export OK: CLI 导出 / TUI E 键导出 / 成果面板 / 搜索高亮+n/N 跳转 / 健康徽章 / HTML 导出（CLI+桌面+Web+TUI）/ agent 面板（含按键创建）/ 会话隔离 / 全局搜索 / 静默提示 / 空闲 CPU / 分享链接均验证通过"

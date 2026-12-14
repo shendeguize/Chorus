@@ -5758,6 +5758,26 @@ rn）
 - 本版：新增 `audit-gates.sh`，7 个门禁逐个反向验证全部有效（7/7）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.48
 
+## V-2026-12-14-457 · 分享能发不能收：桌面与 TUI 都缺 list/revoke
+
+- 回功能线，对比各端子命令：CLI 51 个 / 桌面 22 个 / TUI 21 个面板参数。
+- 挑出「只做了一半」的一类：**分享只有创建**。
+  - 桌面 `Request::Share` 只能生成链接
+  - TUI `S` 键同上
+  - → 链接一旦外泄，用户只能去 CLI 敲 `share-revoke`；
+    桌面上也看不到自己发过几个分享
+- 补齐：
+  - **桌面**：`Request::ShareList` / `Request::ShareRevoke`；`A` 面板显示
+    `[share] token · session · 剩余`，**数字键 1-9 撤销对应序号**
+  - **TUI**：`L` 列出有效分享与剩余时间，`X` 撤销最近一个
+- 实测：CLI `share` 3 个 → `share-list` 3 → `share-revoke` → 2；
+  TUI 按 `L` 显示「有效分享1 个: 0af54d26(86398s)」。
+- **门禁同时查出 TUI 也缺这两项**（`分享列表：TUI 没有入口`），
+  说明加能力时「另一端怎么办」已经形成条件反射。
+- **一个字段名错误**：`share-list` 返回的是 `token_prefix` 不是 `token`，
+  桌面/TUI 一开始都显示 `-`；实测响应后修正。
+- E2E：`tui-share-list-ok`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

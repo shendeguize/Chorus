@@ -1168,6 +1168,56 @@ fn run_interactive(
                         }
                     }
                     KeyCode::Tab if app.agent_panel.is_some() => app.agent_toggle_focus(),
+                    // L：列出当前有效的分享链接（能发不能收是真实缺口）
+                    KeyCode::Char('L') => {
+                        match client.call(serde_json::json!({"cmd": "share-list"})) {
+                            Ok(value) => {
+                                let rows = value["shares"].as_array().cloned().unwrap_or_default();
+                                if rows.is_empty() {
+                                    app.status = "没有有效分享".into();
+                                } else {
+                                    let brief: Vec<String> = rows
+                                        .iter()
+                                        .take(3)
+                                        .map(|row| {
+                                            format!(
+                                                "{} ({}s)",
+                                                row["token_prefix"].as_str().unwrap_or("-"),
+                                                row["remaining_seconds"].as_u64().unwrap_or(0)
+                                            )
+                                        })
+                                        .collect();
+                                    app.status = format!(
+                                        "有效分享 {} 个: {}",
+                                        rows.len(),
+                                        brief.join(" · ")
+                                    );
+                                }
+                            }
+                            Err(err) => app.status = format!("列出分享失败: {err}"),
+                        }
+                    }
+                    // X：撤销最近创建的分享（链接外泄时的补救）
+                    KeyCode::Char('X') => {
+                        match client.call(serde_json::json!({"cmd": "share-list"})) {
+                            Ok(value) => {
+                                let rows = value["shares"].as_array().cloned().unwrap_or_default();
+                                match rows.first().and_then(|r| r["token_prefix"].as_str()) {
+                                    Some(token) => {
+                                        let token = token.to_string();
+                                        match client.call(serde_json::json!({
+                                            "cmd": "share-revoke", "token": token
+                                        })) {
+                                            Ok(_) => app.status = format!("已撤销分享 {token}"),
+                                            Err(err) => app.status = format!("撤销失败: {err}"),
+                                        }
+                                    }
+                                    None => app.status = "没有可撤销的分享".into(),
+                                }
+                            }
+                            Err(err) => app.status = format!("撤销分享失败: {err}"),
+                        }
+                    }
                     // S：生成当前会话的只读分享链接（Web/桌面/CLI 都有，TUI 此前缺失）
                     KeyCode::Char('S') => {
                         if let Some(id) = app.active.clone() {
