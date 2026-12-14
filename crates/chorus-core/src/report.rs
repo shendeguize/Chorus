@@ -76,6 +76,43 @@ pub fn classify_result(lines: &[String]) -> Option<(String, String, bool)> {
     if joined.contains("全部通过") || joined.starts_with("✓") {
         return Some(("全部通过".into(), joined, true));
     }
+    // 其他生态的常见结论行。此前只认 Rust 与本项目自己的输出，
+    // 实测 pytest / go test / jest / tsc / gradle 全部识别不到（成果 0 条）。
+    // 匹配都用较精确的短语，避免把普通文本误判成成果。
+    const PASS_PATTERNS: &[(&str, &str)] = &[
+        ("passed in", "测试通过"),          // pytest: 3 passed in 0.12s
+        ("passed, ", "测试通过"),           // jest: Tests: 12 passed, 12 total
+        ("passing", "测试通过"),            // mocha: 12 passing
+        ("Found 0 errors", "类型检查通过"), // tsc
+        ("BUILD SUCCESS", "构建成功"),      // maven / gradle
+        ("ok  \t", "构建成功"),             // go: ok  \tgithub.com/x/y
+    ];
+    for (pat, title) in PASS_PATTERNS {
+        if joined.contains(pat) {
+            return Some(((*title).to_string(), joined, true));
+        }
+    }
+    // go 工具链成功行：以 `ok ` 开头且后面跟包路径（不匹配普通英文里的 "ok"）
+    if joined.starts_with("ok ") || joined.contains("\nok ") {
+        let after = joined.split("ok ").nth(1).unwrap_or("");
+        if after.contains('/') || after.contains('.') {
+            return Some(("构建成功".into(), joined, true));
+        }
+    }
+    const FAIL_PATTERNS: &[(&str, &str)] = &[
+        ("BUILD FAILURE", "构建失败"),
+        ("problems (", "检查未通过"), // eslint: ✖ 2 problems (1 error, 1 warning)
+        ("\nfailed", "测试失败"),     // pytest: 1 failed, 2 passed
+        ("FATAL", "执行失败"),
+    ];
+    for (pat, title) in FAIL_PATTERNS {
+        if joined.contains(pat) {
+            return Some(((*title).to_string(), joined, false));
+        }
+    }
+    if joined.starts_with("FAIL\t") || joined.contains("\nFAIL\t") {
+        return Some(("测试失败".into(), joined, false)); // go test: FAIL\tpkg
+    }
     // Rust 编译器几乎总是输出 `error[E0599]: …` 这种带错误码的形式，
     // 只匹配 `error:` 会把绝大多数编译错误漏掉（实测：cargo build 失败未被识别为成果）。
     if (joined.contains("error:") || joined.contains("error[")) && joined.len() < 160 {
@@ -687,5 +724,32 @@ mod tests {
     fn plain_error_is_still_recognised() {
         let r = classify_result(&["error: missing toolchain".to_string()]);
         assert!(r.is_some());
+    }
+    /// 其他生态的常见结论行必须能被识别（此前只认 Rust，实测成果为 0 条）。
+    #[test]
+    fn other_ecosystems_are_recognised() {
+        let cases: &[(&str, bool)] = &[
+            ("===== 3 passed in 0.12s =====", true),    // pytest
+            ("Tests:       12 passed, 12 total", true), // jest
+            ("12 passing", true),                       // mocha
+            ("Found 0 errors.", true),                  // tsc
+            ("BUILD SUCCESS", true),                    // maven/gradle
+            ("ok  github.com/x/y 0.01s", true),         // go test
+            ("BUILD FAILURE", false),
+            ("✖ 2 problems (1 error, 1 warning)", false), // eslint
+            ("FAIL\tgithub.com/x/y", false),              // go test 失败
+        ];
+        for (line, want_ok) in cases {
+            let got = classify_result(&[(*line).to_string()]);
+            assert!(got.is_some(), "未识别: {line}");
+            assert_eq!(got.unwrap().2, *want_ok, "判定方向错: {line}");
+        }
+    }
+
+    /// 普通英文里的 ok / passed 不能被误判成成果。
+    #[test]
+    fn plain_prose_is_not_a_result() {
+        assert!(classify_result(&["looks ok to me".to_string()]).is_none());
+        assert!(classify_result(&["I passed by the store".to_string()]).is_none());
     }
 }

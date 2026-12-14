@@ -6975,6 +6975,34 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **221 tests** ✓ check-docs ✓ 门禁审计 14/14 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.90
 
+## V-2026-12-14-544 · 成果识别只认 Rust：pytest / go / eslint 全部识别不到
+
+- 上轮修了 Rust 错误码，这轮继续查**生态覆盖**：造三种非 Rust 输出看能提取几条。
+  ```
+  $ pytest       ==== 3 passed in 0.12s ====
+  $ go build     ok  github.com/x/y
+  $ npm run lint ✖ 2 problems (1 error, 1 warning)
+  ```
+- **修复前：成果 0 条。** 识别规则全是 Rust 或本项目专属
+  （`test result: ok`、`check-docs OK`、`build-wasm OK`、`error:`）。
+  **也就是说：用 Python / Go / Node 项目的用户，成果面板永远是空的** ——
+  而产品定位是「强成果展示」。这是功能层面的真缺口，不是边角。
+- 修复：补常见生态的结论行（用精确短语，避免误判）
+  | 生态 | 成功 | 失败 |
+  | --- | --- | --- |
+  | pytest | `passed in` | `\nfailed` |
+  | jest | `passed, ` | — |
+  | mocha | `passing` | — |
+  | tsc | `Found 0 errors` | — |
+  | maven/gradle | `BUILD SUCCESS` | `BUILD FAILURE` |
+  | go | `ok  <包路径>`（要求含 `/` 或 `.`，不匹配普通英文 ok） | `FAIL\t` |
+  | eslint | — | `problems (` |
+- 修复后实测：**0 条 → 3 条**（测试通过 / 构建成功 / 检查未通过）。
+- 单测 +2：九种生态判定方向 + **普通英文不得误判**
+  （`looks ok to me`、`I passed by the store` 都必须返回 None）。测试数 221 → **223**。
+- 一次细节修正：go 的 `ok` 行最初按 `"ok  \t"` 匹配，但实测输出里是空格不是 tab，
+  改为「以 `ok ` 开头且后面含 `/` 或 `.`」的判定。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
