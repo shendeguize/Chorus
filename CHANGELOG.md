@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.9.68] - 2026-12-14
+
+### Fixed
+- **macOS `.app` 里没有 `chorus-daemon`，双击后后端起不来**。
+  桌面壳的 `autospawn_daemon` 在**自己所在目录**找 `chorus-daemon` 拉起后端，
+  而 `.app/Contents/MacOS/` 里只有 `chorus-desktop` —— 用户下载 zip 双击必然失败。
+  - `build-macos-app.sh` 一起构建并打入 daemon
+  - release 打包步骤加**自检**：`.app` 内没有 daemon 直接失败
+- **Gatekeeper 会拦且包内无说明**。实测 `codesign -dv` → `flags=0x2(adhoc)`、
+  `spctl -a` → **rejected**。现于 zip 顶层附 `首次打开请看-README.txt`：
+  右键→打开 / 系统设置「仍要打开」/ `xattr -dr com.apple.quarantine`。
+
+### Added
+- 门禁：打包脚本必须拷贝 daemon，且首次打开说明必须存在。
+  反向验证：删掉那行 `cp` → `FAIL macOS .app 打包未包含 chorus-daemon`。
+
+### Verified
+重打 `.app` 后目录内两个二进制齐全，启动 **174ms**，且 **daemon 被自动拉起**（socket 存在）。
+
+### Note
+至此三个平台的包都说明了「这个包能做什么 / 不能做什么 / 怎么开始用」：
+macOS（首次打开说明）、Linux（无桌面壳但 TUI/Web 可用）、Windows（daemon 未实现）。
+
 ## [0.9.67] - 2026-12-14
 
 ### Fixed
