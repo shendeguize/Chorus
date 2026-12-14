@@ -34,6 +34,15 @@ report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
+# ADR 与实现一致（声称的技术必须有对应代码）
+if [ -x scripts/check-adr.sh ]; then
+  if ! ./scripts/check-adr.sh >/tmp/chorus-adr.log 2>&1; then
+    echo "FAIL ADR 与实现不一致:"; cat /tmp/chorus-adr.log; fail=1
+  else
+    tail -1 /tmp/chorus-adr.log
+  fi
+fi
+
 # Shell 脚本静态检查（error 级）：`$var[` 会被当成数组下标这类问题
 # 只能靠工具发现 —— 实测在 check-claims/check-docs 里各存在 1 处。
 if command -v shellcheck >/dev/null 2>&1; then
