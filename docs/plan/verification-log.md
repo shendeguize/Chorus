@@ -6434,6 +6434,21 @@ rn）
   | v0.9.69 Linux（GLIBC 2.34） | `体检通过` ✓ |
   | v0.9.69 aarch64 macOS | `体检通过`，且**实际启动 daemon 并拿到会话输出** ✓ |
 
+## V-2026-12-14-508 · v0.9.70 发布（产物自己证明能用）— CI 侧证据
+
+- tag `v0.9.70` → 7/7 job 成功。
+- **从 CI 日志逐个确认体检查真的在跑**（不是只看脚本能不能本地跑）：
+  | job | 日志摘录 |
+  | --- | --- |
+  | aarch64-apple-darwin | `体检通过: chorus-aarch64-apple-darwin` |
+  | x86_64-unknown-linux-gnu | `ok chorus-daemon glibc 下限 GLIBC_2.34` ×3 → 通过 |
+  | x86_64-pc-windows-msvc | `-- 跳过实际运行（本机不能执行该平台二进制）` → 通过 |
+- 注意 Windows 那条：**跳过是显式打印的**，不是静默通过 ——
+  与「假装验过了」有本质区别。
+- 至此「打包与分发」这条线形成闭环：
+  发现问题（105–109 人工查）→ 修复 → **自动化校验（110）**。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.70
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
