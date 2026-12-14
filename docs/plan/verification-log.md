@@ -5728,6 +5728,12 @@ rn）
   - 分享 URL curl 返回 000 是我把 `http://` 前缀拼了两次
   —— 都不是产品缺陷。
 
+## V-2026-12-14-454 · v0.9.47 发布（验收发现的两处问题）
+
+- tag `v0.9.47` → release workflow 全绿，5 个产物
+- 本版：分享相对路径补说明；修掉一个检查了错误名字（`share-create`）的门禁
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.47
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
