@@ -6866,6 +6866,14 @@ rn）
 - **教训**：不能把「重跑就过」当成「并发干扰」了事 —— 那会掩盖真实的脆弱测试。
   这次如果不是坚持抓一次真实报错，这个 1/3 概率的随机红会一直带进 CI。
 
+## V-2026-12-14-535 · v0.9.86 发布（不再有随机红的测试）
+
+- tag `v0.9.86` → 发布成功。
+- 本版：`resume_preserves_acp_backend` 不再依赖上游 API（1/3 概率的随机红已消除）；
+  死代码扫描从 40/56 个文件扩到全部。
+- 全量验证：fmt ✓ clippy ✓ 219 tests ✓ check-docs ✓ 门禁审计 10/10 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.86
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
