@@ -6968,6 +6968,13 @@ rn）
   还花时间改了 `classify_result` 做逐行匹配 —— 实测后才发现那条本来就被识别了
   （标题是「全部通过」），真正漏的是 Rust 错误码。**先验证是哪一条，再改代码。**
 
+## V-2026-12-14-543 · v0.9.90 发布（Rust 编译错误不再漏检）
+
+- tag `v0.9.90` → 发布成功。
+- 本版：成果提取识别 `error[E0599]:` 这类带错误码的形式；编译失败正确显示 `❌ 执行失败`。
+- 全量验证：fmt ✓ clippy ✓ **221 tests** ✓ check-docs ✓ 门禁审计 14/14 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.90
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
