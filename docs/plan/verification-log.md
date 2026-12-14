@@ -5696,6 +5696,12 @@ rn）
 - 注：`CHORUS_WORKTREE_REPO` 曾让我误以为是用户配置，核对后确认是
   桌面 E2E 演示的辅助变量 —— **变量名看不出作用域，必须看调用点**。
 
+## V-2026-12-14-452 · v0.9.46 发布（存储告警说清原因）
+
+- tag `v0.9.46` → release workflow 全绿，5 个产物
+- 本版：超限但已达保留下限时，doctor 说明「无法再清，需调小 KEEP 或手动 prune」
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.46
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
