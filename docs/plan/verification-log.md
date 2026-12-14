@@ -6056,6 +6056,15 @@ rn）
 - 本版：新增 `clean-cache.sh`（11GB→2.8GB）；`ci.sh` 明确跨平台构建以 CI 为准
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.61
 
+## V-2026-12-14-483 · 缓存清理可重复验证 + 阈值提示
+
+- 清理脚本二次运行验证**可重复**：又删 1442 个过期哈希目录，`target` 再降 6 GB，
+  构建仍只需 **5.8s**（说明删的确实是过期缓存，不是当前产物依赖）。
+- 在 `ci.sh` 末尾加体积提示：`target` ≥ 8 GB 时提示运行 `clean-cache.sh`。
+  **不自动删** —— 避免把正在跑的任务的文件删掉。
+- 顺带核实 `/tmp` 残留：`/private/tmp/chorus-*` 只有 13 个目录、约 0.5 MB，
+  属 E2E 正常清理后的极少量残留，无需处理（我最初误以为有 357 个）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

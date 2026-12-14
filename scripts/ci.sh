@@ -274,4 +274,12 @@ if [ "$with_spikes" = 1 ]; then
 
 fi
 
+# 构建缓存体积提示：反复构建会让 target/debug/build 累积历史哈希目录，
+# 本项目曾到 77 GB 写满磁盘。超过阈值时提示清理（不自动删，避免干扰正在跑的任务）。
+target_kb=$(du -sk target 2>/dev/null | awk '{print $1}' || echo 0)
+target_gb=$((target_kb / 1024 / 1024))
+if [ "$target_gb" -ge 8 ]; then
+  echo "提示：target 已占 ${target_gb} GB，建议运行 ./scripts/clean-cache.sh 回收（不影响产物）"
+fi
+
 echo "==> ok"
