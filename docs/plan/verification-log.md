@@ -7304,6 +7304,14 @@ rn）
   - 验证：0 处残留拼装、7 处调用；daemon 重启后的会话现在导出为「可恢复」。
 - **这轮的方法就是上轮的教训**：不等到第三次撞见，而是主动把「同一个量的所有计算点」列出来比对。
 
+## V-2026-12-14-564 · v0.9.100 发布（状态不再自相矛盾）
+
+- tag `v0.9.100` → 发布成功（含发布前冒烟）。**到达三位数版本。**
+- 本版：会话状态文案收敛为 `session_state_label`，6 处调用点口径一致；
+  daemon 重启后的会话不再被误标为「运行中」。
+- 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.100
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
