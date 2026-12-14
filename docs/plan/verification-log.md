@@ -6706,6 +6706,14 @@ rn）
 - 写检查时踩了一个坑：正则 `--to\s+(\S+)` 会把反引号和中文括号一起吞进文件名
   （`diag.json`（**JSON`）。收紧为只匹配「字母数字/斜杠/点/横线」的路径段。
 
+## V-2026-12-14-523 · v0.9.80 发布（上手文档与实现对齐）
+
+- tag `v0.9.80` → 发布成功，7/7 job。
+- 本版：修正 `diagnostics --to` 扩展名与中断按键两处文档不符；
+  `check-claims` 新增扩展名一致性门禁。
+- 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ check-quickstart 5 项 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.80
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
