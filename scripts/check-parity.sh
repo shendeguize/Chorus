@@ -50,4 +50,5 @@ MATRIX
 if [ "$fail" != "0" ]; then
   exit 1
 fi
-echo "ok   跨端能力对齐（9 项 × 3 端，其中 ${known} 处为已声明缺口）"
+item_count=$(awk '/^# 能力名\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
+echo "ok   跨端能力对齐（${item_count} 项 × 3 端，其中 ${known} 处为已声明缺口）"

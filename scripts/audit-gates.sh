@@ -70,6 +70,38 @@ probe "check-claims" "scripts/check-claims.sh" \
   "sed -i.bak 's/chorus-cli agents/chorus-cli bogus-cmd-xyz/' docs/getting-started.md" \
   "mv -f docs/getting-started.md.bak docs/getting-started.md"
 
+# 6) 门禁自己声称的项数必须与实际矩阵条目一致
+#    （实测：check-reachability 声称 12 项、实际 22 项，覆盖率被低估且无人发现）
+# 注意：macOS 自带 bash 3.2 没有 declare -A，用「文件:锚点」的换行字符串代替。
+MATRIX_ANCHORS="check-parity.sh:能力名
+check-reachability.sh:能力
+check-hints.sh:提示类别"
+# 用 here-string 而非管道：管道会让 while 在子 shell 里跑，
+# pass/fail 的自增会丢失（实测：显示 10 个 ✓ 但只记 7 个有效）。
+while IFS= read -r pair; do
+  [ -n "$pair" ] || continue
+  gate="${pair%%:*}"
+  anchor="${pair##*:}"
+  # 矩阵条目数
+  # 用 index() 做前缀判断，避免把 | 写进 awk 正则（macOS awk 对 \| 处理不同，实测报
+  # "illegal primary in regular expression"）
+  actual=$(awk -v prefix="# ${anchor}" '
+    index($0, prefix) == 1 { inside = 1; next }
+    inside && $0 == "MATRIX" { inside = 0; next }
+    inside && $0 != "" && substr($0, 1, 1) != "#" { n++ }
+    END { print n + 0 }
+  ' "scripts/$gate")
+  # 输出里声称的数字（若已改成动态变量则跳过）
+  claimed=$(grep -oE 'ok   [^（]*（[0-9]+ (项|类)' "scripts/$gate" | grep -oE '[0-9]+' | head -1)
+  if [ -n "$claimed" ] && [ "$claimed" != "$actual" ]; then
+    echo "  ✗ 声称与实际不符: ${gate} 声称 ${claimed}，实际矩阵 ${actual} 条"
+    fail=$((fail + 1))
+  else
+    echo "  ✓ 项数自洽: ${gate}（${actual} 条）"
+    pass=$((pass + 1))
+  fi
+done <<< "$MATRIX_ANCHORS"
+
 echo ""
 echo "结果: 有效 ${pass} / 假绿 ${fail}"
 if [ "$fail" -gt 0 ]; then

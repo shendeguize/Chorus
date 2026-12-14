@@ -56,5 +56,7 @@ resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
 多设备配对|${CLI}:pair|${DESK}:devices|${WEB}:pair-initiate|${TUI}:pairing
 MATRIX
 
-[ "$fail" = "0" ] && echo "ok   命令可达性（12 项 × 4 端）"
+[ "$fail" = "0" ] && # 项数动态统计，避免「声称 12 项、实际 22 项」这种漂移（实测踩到）。
+item_count=$(awk '/^# 能力\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
+echo "ok   命令可达性（${item_count} 项 × 4 端）"
 exit "$fail"

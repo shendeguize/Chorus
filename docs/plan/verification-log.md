@@ -6818,6 +6818,27 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓；两层检查在三平台 CI 中运行。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.84
 
+## V-2026-12-14-532 · 门禁自己声称的项数与实际不符
+
+- 顺着上轮「检查名不副实」的思路，逐个核对门禁的**注释/输出声称**与**实际行为**。
+- **查出真实问题**：`check-reachability.sh` 输出「**12 项** × 4 端」，
+  而矩阵里实际有 **22 条** —— 我在 v0.9.35–v0.9.38 扩充过矩阵，但输出文字没跟着改。
+  覆盖率被**低估近一半**，而没人会发现。
+- 修复：三个门禁（parity / reachability / hints）的项数改为**从矩阵动态统计**，
+  不再硬编码数字。现分别输出 9 / 22 / 9，与实际一致。
+- `audit-gates.sh` 新增第 6 项：**门禁声称的项数必须与实际矩阵条目一致**。
+- 写这个新检查时，**被上一轮刚做的检查当场抓到**：
+  ```
+  FAIL 变量紧邻中文/全角字符，需加花括号：scripts/audit-gates.sh:90: $gate 后紧跟非 ASCII 字符
+  ```
+  这是 `audit-shell-vars.sh` 第一次在真实场景里立即生效。
+- 顺带踩了两个平台兼容坑：
+  1. **macOS bash 3.2 没有 `declare -A`** → 改用「文件:锚点」换行字符串
+  2. **macOS awk 对正则里的 `\|` 处理不同**（`illegal primary in regular expression`）
+     → 改用 `index()` 做前缀判断
+  3. **管道会让 `while` 在子 shell 里跑**，`pass/fail` 自增丢失（显示 10 个 ✓ 却只记 7）
+     → 改用 here-string `<<<`
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
