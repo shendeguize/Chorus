@@ -6735,6 +6735,17 @@ rn）
 - 走通的：`worktree-status`（显示改动文件数与 shortstat）、`worktree-merge --verify`、
   校验失败自动回滚主仓库。
 
+## V-2026-12-14-525 · v0.9.81 发布（分清「命令写错」和「代码坏了」）
+
+- tag `v0.9.81` → 发布成功。
+- 本版：worktree 合并的校验失败提示能区分「命令不存在」与「校验真失败」；
+  上手文档的 `--verify` 示例改为不会必然失败的写法。
+- **一次 pre-push 误拦**：push 时钩子报 `protocol_consistency` 失败，
+  但该测试单独连跑 3 次全过（4/4），`cargo test --workspace` 219 也全过 ——
+  是钩子与我的并行操作抢资源导致的偶发失败，不是真问题。
+  重试后 push 成功。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.81
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
