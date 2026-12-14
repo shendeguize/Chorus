@@ -105,4 +105,37 @@ sleep 1
 [ -f "$tmp/au/data/audit.log.1" ] || { echo "CHORUS_AUDIT_MAX_BYTES=100 未触发轮转"; exit 1; }
 echo "audit-rotate-ok: CHORUS_AUDIT_MAX_BYTES 触发日志轮转"
 
+# 7) CHORUS_STORAGE_MAX_BYTES：keep=0 时超限必须真的清空
+rm -rf "$tmp/sm"; mkdir -p "$tmp/sm"
+CHORUS_STORAGE_MAX_BYTES=1024 CHORUS_STORAGE_INTERVAL_MS=200 CHORUS_STORAGE_KEEP=0 \
+  $DAEMON --socket "$tmp/sm.sock" --data-dir "$tmp/sm/data" >"$tmp/sm.log" 2>&1 &
+pids="$pids $!"
+for _ in $(seq 1 100); do grep -q READY "$tmp/sm.log" 2>/dev/null && break; sleep 0.1; done
+for n in $(seq 1 5); do
+  $CLI --socket "$tmp/sm.sock" create --program sh --arg -c \
+    --arg "i=0; while [ \$i -lt 40 ]; do echo pad-\$i-pad-pad-pad; i=\$((i+1)); done" \
+    --agent sm$n --workspace /tmp >/dev/null 2>&1
+done
+sleep 4
+left=$($CLI --socket "$tmp/sm.sock" list --all 2>/dev/null | wc -l | tr -d ' ')
+[ "$left" = "0" ] || { echo "CHORUS_STORAGE_MAX_BYTES 未触发清理（剩余 $left）"; exit 1; }
+echo "storage-max-ok: 超过字节上限时自动清理"
+
+# 8) 超限但已达保留下限时，doctor 必须说明「无法再清」而不是光报超限
+rm -rf "$tmp/sk"; mkdir -p "$tmp/sk"
+CHORUS_STORAGE_MAX_BYTES=1024 CHORUS_STORAGE_INTERVAL_MS=200 CHORUS_STORAGE_KEEP=2 \
+  $DAEMON --socket "$tmp/sk.sock" --data-dir "$tmp/sk/data" >"$tmp/sk.log" 2>&1 &
+pids="$pids $!"
+for _ in $(seq 1 100); do grep -q READY "$tmp/sk.log" 2>/dev/null && break; sleep 0.1; done
+for n in $(seq 1 5); do
+  $CLI --socket "$tmp/sk.sock" create --program sh --arg -c \
+    --arg "i=0; while [ \$i -lt 40 ]; do echo pad-\$i-pad-pad-pad; i=\$((i+1)); done" \
+    --agent sk$n --workspace /tmp >/dev/null 2>&1
+done
+sleep 4
+doc=$($CLI --socket "$tmp/sk.sock" doctor 2>&1 || true)
+printf '%s' "$doc" | grep -q "保留下限" \
+  || { echo "超限且已达保留下限时，doctor 未说明原因"; printf '%s\n' "$doc" | grep -i storage; exit 1; }
+echo "storage-warn-explain-ok: 超限但无法再清时说明了原因"
+
 echo "e2e-daemon-flags OK: data-dir / static-dir / token / plugin-pubkey 均能观测到行为差异"

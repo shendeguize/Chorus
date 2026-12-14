@@ -5677,6 +5677,25 @@ rn）
 - 本版：`CHORUS_STORAGE_KEEP` 失效修复（CLI 写死 + daemon 启用条件）
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.45
 
+## V-2026-12-14-451 · 存储阈值变量全部有效，但超限提示会误导人
+
+- 继续对照验证存储相关环境变量：
+  | 变量 | 对照实验 | 结果 |
+  | --- | --- | --- |
+  | `CHORUS_STORAGE_MAX_BYTES=1024` + `KEEP=0` | 造 5 个大会话 | ✓ 自动清空到 0 |
+  | `CHORUS_DISK_MIN_FREE_MB=9999999` | 必然低于阈值 | ✓ 立即触发清理 |
+  | `CHORUS_STORAGE_INTERVAL_MS` | 设 200 观察清理时机 | ✓ 生效 |
+  | `CHORUS_WORKTREE_REPO` | 查用法 | 仅桌面演示模式辅助，非用户配置 |
+- **查出真实的可用性问题**：`MAX_BYTES=1024` + `KEEP=2` 时会话清到 2 个后停住
+  （保留下限优先，逻辑正确），但 doctor 一直报
+  `[warn] storage: … 超过上限 1024`，**不说明已经无法再清**。
+  用户看到 warn 会以为系统坏了，实际是设计如此。
+- 修复 doctor 文案：已达保留下限时补充
+  「但已退出会话数（2）未超过保留下限 2，需调小 CHORUS_STORAGE_KEEP 或手动 prune」。
+- E2E 新增 `storage-max-ok` 与 `storage-warn-explain-ok`（共 8 条断言）。
+- 注：`CHORUS_WORKTREE_REPO` 曾让我误以为是用户配置，核对后确认是
+  桌面 E2E 演示的辅助变量 —— **变量名看不出作用域，必须看调用点**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

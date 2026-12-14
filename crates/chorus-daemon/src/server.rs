@@ -548,7 +548,25 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
                 stats.sessions, stats.total_bytes, stats.live, stats.exited
             );
             if limit > 0 && stats.total_bytes > limit {
-                push("storage", "warn", format!("{detail} 超过上限 {limit}"));
+                // 超限时先看「还能不能清」：已退出的会话数 ≤ 保留下限时，
+                // 自动清理已经无能为力 —— 只报「超过上限」会让用户以为系统坏了
+                // （实测 keep=2 且只剩 2 个已退出会话时，warn 一直在但无法改善）。
+                let keep = std::env::var("CHORUS_STORAGE_KEEP")
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(20) as u64;
+                let exited = stats.exited as u64;
+                if exited <= keep {
+                    push(
+                        "storage",
+                        "warn",
+                        format!(
+                            "{detail} 超过上限 {limit}，但已退出会话数（{exited}）未超过保留下限 {keep}，                             需调小 CHORUS_STORAGE_KEEP 或手动 prune"
+                        ),
+                    );
+                } else {
+                    push("storage", "warn", format!("{detail} 超过上限 {limit}"));
+                }
             } else {
                 push("storage", "ok", detail);
             }
