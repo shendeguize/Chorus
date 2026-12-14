@@ -109,7 +109,12 @@ chorus-cli --socket /tmp/chorus.sock worktree-status <sid>
 
 # 合并回主仓库，并跑项目自己的测试；测试失败会自动回滚
 chorus-cli --socket /tmp/chorus.sock worktree-merge <sid> \
-  --workspace ./my-repo --verify "cargo test"
+  --workspace ./my-repo --verify "make test"
+
+# 校验命令要按你的项目来：Rust 用 "cargo test"、Node 用 "npm test"、
+# Python 用 "python -m pytest"。**写成该项目里不存在的命令会必然失败**，
+# 于是每次合并都被回滚（实测：在非 Rust 项目里写 cargo test 就是这个结果）。
+# 先不带 --verify 合并一次、确认无误，再逐步加上校验。
 ```
 
 安全行为：

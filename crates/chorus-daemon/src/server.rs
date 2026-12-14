@@ -895,18 +895,29 @@ fn run_verify(
             .take(200)
             .collect()
     } else {
-        stderr
-            .lines()
-            .chain(stdout.lines())
-            .find(|line| {
-                let lower = line.to_lowercase();
-                lower.contains("error") || lower.contains("failed") || lower.contains("失败")
-            })
-            .unwrap_or("校验命令返回非 0")
-            .trim()
-            .chars()
-            .take(200)
-            .collect()
+        // 区分「校验命令本身不存在」与「校验真的失败」：
+        // 两者退出码都非 0，但含义完全不同 —— 前者是命令写错（exit 127 或
+        // "command not found"），后者才是代码有问题（实测：在非 Rust 项目里
+        // 写 `cargo test` 会一直回滚，而提示只说「返回非 0」，用户无从判断）。
+        let missing_cmd = output.status.code() == Some(127)
+            || stderr.to_lowercase().contains("command not found")
+            || stderr.to_lowercase().contains("not found");
+        if missing_cmd {
+            format!("校验命令无法执行（命令不存在或不在 PATH 中）：{}", command)
+        } else {
+            stderr
+                .lines()
+                .chain(stdout.lines())
+                .find(|line| {
+                    let lower = line.to_lowercase();
+                    lower.contains("error") || lower.contains("failed") || lower.contains("失败")
+                })
+                .unwrap_or("校验命令返回非 0")
+                .trim()
+                .chars()
+                .take(200)
+                .collect()
+        }
     };
     Ok(VerifyOutcome { success, summary })
 }

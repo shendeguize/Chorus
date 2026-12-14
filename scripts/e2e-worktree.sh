@@ -222,6 +222,30 @@ grep -q 'return "3.0"' "$cf2_dir/repo/app.py" \
   || { echo "--take-theirs 未采用 worktree 版本"; cat "$cf2_dir/repo/app.py"; exit 1; }
 echo "worktree-take-theirs-ok: --take-theirs 用 worktree 版本覆盖主仓库"
 
+# 校验命令「不存在」与「真的失败」必须给出不同提示（用户要能分辨是自己写错还是代码坏了）
+vm_dir="$tmp/verifymsg"; mkdir -p "$vm_dir/repo"
+/usr/bin/git -C "$vm_dir/repo" init -q
+/usr/bin/git -C "$vm_dir/repo" config user.email t@t
+/usr/bin/git -C "$vm_dir/repo" config user.name t
+printf 'x=1\n' > "$vm_dir/repo/a.txt"
+/usr/bin/git -C "$vm_dir/repo" add . && /usr/bin/git -C "$vm_dir/repo" commit -qm init
+./target/debug/chorus-daemon --socket "$vm_dir/d.sock" --data-dir "$vm_dir/data" >"$vm_dir/d.log" 2>&1 &
+vm_pid=$!
+for _ in $(seq 1 100); do grep -q READY "$vm_dir/d.log" 2>/dev/null && break; sleep 0.1; done
+vm_a=$($CLI --socket "$vm_dir/d.sock" create --program sh --arg -c \
+  --arg "echo y=2 >> a.txt; sleep 20" --agent vma --workspace "$vm_dir/repo" --worktree)
+sleep 1
+missing_out=$($CLI --socket "$vm_dir/d.sock" worktree-merge "$vm_a" \
+  --workspace "$vm_dir/repo" --verify "definitely-not-a-command-xyz" 2>&1 || true)
+fail_out=$($CLI --socket "$vm_dir/d.sock" worktree-merge "$vm_a" \
+  --workspace "$vm_dir/repo" --verify "false" 2>&1 || true)
+kill "$vm_pid" 2>/dev/null || true
+printf '%s' "$missing_out" | grep -q "无法执行" \
+  || { echo "校验命令不存在时未给出「无法执行」提示: $missing_out"; exit 1; }
+printf '%s' "$fail_out" | grep -q "无法执行" \
+  && { echo "校验真失败被误报成「无法执行」: $fail_out"; exit 1; }
+echo "verify-missing-cmd-ok: 命令不存在与校验失败给出不同提示"
+
 # Web 壳的中断入口（此前只有 TUI/桌面/CLI 有）
 grep -q 'id="interrupt"' "$wa_page" \
   || { echo "Web 页面缺少中断按钮"; exit 1; }

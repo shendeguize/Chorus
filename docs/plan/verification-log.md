@@ -6714,6 +6714,27 @@ rn）
 - 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ check-quickstart 5 项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.80
 
+## V-2026-12-14-524 · 照抄 worktree 段：文档示例是「必然失败」的命令
+
+- 上轮验 getting-started 时跳过了 worktree 那段（需要真实 git 仓库）。这轮补上。
+- **查出两处**：
+  1. **文档示例 `--verify "cargo test"` 在普通项目里必然失败** ——
+     没有 Cargo.toml 时 `cargo test` 直接报错，于是每次合并都被回滚。
+     读者会以为是 Chorus 的合并功能坏了。
+     修复：示例改成 `make test`，并列出 Rust/Node/Python 各自该写什么，
+     同时提示「先不带 --verify 合并一次，再逐步加」。
+  2. **「命令不存在」与「校验真的失败」给出完全相同的提示**：
+     ```
+     命令不存在: 合并后校验失败，已回滚主仓库：校验命令返回非 0
+     真的失败:   合并后校验失败，已回滚主仓库：校验命令返回非 0
+     ```
+     用户无法区分「我命令写错了」和「我的代码坏了」。
+     修复：用退出码 127 / `command not found` 判断，前者提示
+     「校验命令无法执行（命令不存在或不在 PATH 中）：<cmd>」。
+- E2E：`verify-missing-cmd-ok`（断言两种情况的提示不同，且真失败不被误报为「无法执行」）。
+- 走通的：`worktree-status`（显示改动文件数与 shortstat）、`worktree-merge --verify`、
+  校验失败自动回滚主仓库。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
