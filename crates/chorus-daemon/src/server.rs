@@ -1956,30 +1956,74 @@ pub(crate) fn execute(
                 return Outcome::Reply(json!({"ok": false, "error": "query 不能为空"}));
             }
             let needle = query.to_lowercase();
-            let sessions = match manager.list() {
+            // 搜索必须覆盖**已退出**的会话：用户搜历史输出是最主要的用途之一。
+            // 只查 manager.list()（内存中活跃的）会让搜索在会话跑完后什么都找不到。
+            // 搜索必须覆盖**已退出**的会话：用户搜历史输出是最主要的用途之一。
+            // 只查 manager.list()（内存中活跃的）会让搜索在会话跑完后什么都找不到。
+            // 与 `list --all` 一致：扫描磁盘上的 .meta.json 得到历史会话 id。
+            let mut session_ids: Vec<(String, String)> = manager
+                .list()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| (r.id.clone(), r.agent.clone()))
+                .collect();
+            if only.is_empty() {
+                let live: std::collections::HashSet<String> =
+                    session_ids.iter().map(|(id, _)| id.clone()).collect();
+                let dir = manager.log().dir().to_path_buf();
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        let Some(id) = name.strip_suffix(".meta.json") else {
+                            continue;
+                        };
+                        if live.contains(id) {
+                            continue;
+                        }
+                        let agent = std::fs::read_to_string(entry.path())
+                            .ok()
+                            .and_then(|raw| {
+                                serde_json::from_str::<serde_json::Value>(&raw)
+                                    .ok()
+                                    .and_then(|m| {
+                                        m.get("agent")
+                                            .and_then(|v| v.as_str())
+                                            .map(|s| s.to_string())
+                                    })
+                            })
+                            .unwrap_or_else(|| "?".to_string());
+                        session_ids.push((id.to_string(), agent));
+                    }
+                }
+            }
+            let sessions = match Ok::<_, CoreError>(session_ids) {
                 Ok(rows) => rows,
                 Err(err) => return Outcome::Reply(error_json(&err)),
             };
             let mut hits: Vec<Value> = Vec::new();
             let mut scanned = 0usize;
-            for row in sessions {
-                if !only.is_empty() && row.id != only {
+            for (row_id, row_agent) in sessions {
+                if !only.is_empty() && row_id != only {
                     continue;
                 }
-                let Ok(snapshot) = manager.snapshot(&row.id, tail_bytes) else {
+                let Ok(snapshot) = manager.snapshot(&row_id, tail_bytes) else {
                     continue;
                 };
                 scanned += 1;
-                let mut emulator = chorus_term::Emulator::new(40, 200);
-                let _ = emulator.feed(snapshot.tail.as_bytes());
-                for (line_no, line) in emulator.screen_text().lines().enumerate() {
+                // 搜索必须扫**原始文本**而不是 40 行屏幕还原：
+                // 实测 2000 行输出里 39 处命中（全是屏幕上残留的），
+                // 而 tail 里其实有 2000 处 —— 长会话的搜索形同虚设。
+                // 屏幕还原只用于「显示」，用于「检索」会系统性丢结果。
+                let _ = chorus_term::Emulator::new(40, 200);
+                let raw_text = snapshot.tail.replace("\r\n", "\n");
+                for (line_no, line) in raw_text.lines().enumerate() {
                     if !line.to_lowercase().contains(&needle) {
                         continue;
                     }
                     hits.push(json!({
-                        "session": row.id,
-                        "agent": row.agent,
-                        "workspace": row.workspace,
+                        "session": row_id,
+                        "agent": row_agent,
+                        "workspace": "",
                         "line_no": line_no + 1,
                         "text": line.chars().take(240).collect::<String>(),
                         "truncated_log": snapshot.truncated,

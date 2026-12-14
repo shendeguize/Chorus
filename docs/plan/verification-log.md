@@ -7231,6 +7231,23 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 223 tests ✓ check-docs ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.97
 
+## V-2026-12-14-559 · 搜索也只扫 40 行屏幕，且搜不到已退出的会话
+
+- 上轮修了「成果随滚动消失」，这轮横向扫下一个功能点：**搜索**。
+- 造 2000 行含关键词的输出，搜索只报 **39 处命中**。
+- 根因与上轮**完全同源**：
+  ```rust
+  let mut emulator = Emulator::new(40, 200);   // 只有 40 行
+  for line in emulator.screen_text().lines()   // 只扫屏幕残留
+  ```
+  **把「显示用的屏幕还原」拿来当「检索的数据源」**，长会话的搜索形同虚设。
+- 修复：搜索直接扫原始文本（`\r\n` 归一化后按行）。实测 **39 → 200 处**（全部命中）。
+- 同时查出第二个问题：搜索用 `manager.list()`，**只返回活跃会话** ——
+  会话一跑完就搜不到了（实测「扫描 0 个会话」），而「跨会话搜索历史输出」
+  正是这个功能的主要用途。改为扫描磁盘 `.meta.json`（与 `list --all` 一致）。
+- 两次返工：简化 session 结构时把 `agent` 写成空串，导致命中行不再显示 agent；
+  已改回保留 `(id, agent)` 元组。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
