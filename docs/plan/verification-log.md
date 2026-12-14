@@ -6354,6 +6354,24 @@ rn）
 - 新增门禁：`build-macos-app.sh` 必须拷贝 daemon，且首次打开说明必须存在。
   反向验证：删掉那行 cp → `FAIL macOS .app 打包未包含 chorus-daemon`。
 
+## V-2026-12-14-504 · v0.9.68 发布（macOS 双击就能用）— 真实包端到端验证
+
+- tag `v0.9.68` → 7/7 job 成功（verify → 4 平台构建 + .app → 发布）。
+- **下载真实 macOS 包验证**（不只是看日志）：
+  ```
+  unzip -l → Chorus-macos/Chorus.app/Contents/MacOS/chorus-daemon   ✓
+           → Chorus-macos/首次打开请看-README.txt                    ✓
+  实测启动 → desktop: window opened in 177ms
+           → /tmp/realpkg.sock 存在（daemon 被自动拉起）             ✓
+  ```
+  即：**用户下载后双击，后端确实会自己起来** —— 这是本轮修复的核心。
+- 至此三个平台的包都说明了「能做什么 / 不能做什么 / 怎么开始用」：
+  | 平台 | 状态 | 包内说明 |
+  | --- | --- | --- |
+  | macOS | 完整可用（自带 daemon） | 首次打开说明（Gatekeeper） |
+  | Linux | daemon/CLI/TUI/Web 可用，无桌面壳 | 启动命令 + Web token 说明 |
+  | Windows | daemon 未实现 | 现状 / 原因 / 为何仍发布 |
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
