@@ -44,6 +44,7 @@ done <<MATRIX
 清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune
 workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:workspace
 resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
+分享链接|${CLI}:share|${DESK}:Request::Share|${WEB}:share-create|${TUI}:share-create
 自检doctor|${CLI}:doctor|${DESK}:Request::Doctor|${WEB}:cmd: "doctor"|${TUI}:doctor
 诊断包|${CLI}:diagnostics|${DESK}:Diagnostics|${WEB}:cmd: "diagnostics"|${TUI}:diagnostics
 插件列表|${CLI}:plugins|${DESK}:PluginsAndDevices|${WEB}:cmd: "plugins"|${TUI}:plugins

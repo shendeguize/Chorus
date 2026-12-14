@@ -5702,6 +5702,32 @@ rn）
 - 本版：超限但已达保留下限时，doctor 说明「无法再清，需调小 KEEP 或手动 prune」
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.46
 
+## V-2026-12-14-453 · 用发布包做端到端验收（12 步，真实 agent 跑通）
+
+- 下载 `v0.9.46` 的 `aarch64-apple-darwin` 包，**只用包里的东西**走一遍：
+  | 步骤 | 结果 |
+  | --- | --- |
+  | daemon `--help` | ✓ 正常 |
+  | 启动 daemon | ✓ READY |
+  | `agents` 探测 | ✓ 3 个已装 |
+  | `cli --help` | ✓ 24 个子命令 |
+  | **真实 claude-acp 改代码** | ✓ **9 秒改好，测试 `AssertionError` → `PASSED`** |
+  | 成果 Markdown / HTML 导出 | ✓ |
+  | `share` 分享 | ✓（见下） |
+  | `doctor` / `storage` | ✓ |
+  | Web 壳页面 | ✓ HTTP 200，16 处关键元素 |
+- **查出两处问题**：
+  1. **分享链接在未开 `--http` 时只给相对路径** `/share/xxx`，用户复制后打不开，
+     且不知道原因。修复：补一句「daemon 未开 --http，此路径需拼到监听地址后」。
+  2. **可达性门禁漏检 share**：`check-parity` 里 CLI 的标志写的是 `share-create`
+     （那是 daemon 命令名），而 CLI 的真实子命令是 `share` ——
+     **门禁一直在检查一个不存在于该端的名字，等于没检查**。
+     修复：`check-reachability` 增加 share 行并用真实子命令名，反向验证有效。
+- **两次验收脚本自身出错，如实记录**：
+  - `share-create` 报「未知子命令」是我用错（CLI 是 `share`）
+  - 分享 URL curl 返回 000 是我把 `http://` 前缀拼了两次
+  —— 都不是产品缺陷。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

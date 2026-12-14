@@ -2183,9 +2183,14 @@ pub(crate) fn execute(
                     let base = server_info().lock().ok().and_then(|info| {
                         info.get("http").and_then(Value::as_str).map(str::to_string)
                     });
-                    let url = base
-                        .map(|base| format!("{base}share/{token}"))
-                        .unwrap_or_else(|| format!("/share/{token}"));
+                    // 没开 --http 时只能给相对路径，用户复制后打不开。
+                    // 补一句说明，否则「分享链接: /share/xxx」看起来就像坏链接。
+                    let url = match base {
+                        Some(base) => format!("{base}share/{token}"),
+                        None => {
+                            format!("/share/{token}（daemon 未开 --http，此路径需拼到监听地址后）")
+                        }
+                    };
                     json!({
                         "ok": true,
                         "token": token,
