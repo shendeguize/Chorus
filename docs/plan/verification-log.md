@@ -6065,6 +6065,12 @@ rn）
 - 顺带核实 `/tmp` 残留：`/private/tmp/chorus-*` 只有 13 个目录、约 0.5 MB，
   属 E2E 正常清理后的极少量残留，无需处理（我最初误以为有 357 个）。
 
+## V-2026-12-14-484 · v0.9.62 发布（缓存可重复回收）
+
+- tag `v0.9.62` → release workflow 全绿，5 个产物
+- 本版：`ci.sh` 在 target ≥8GB 时提示清理（不自动删）
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.62
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
