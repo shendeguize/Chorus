@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.88] - 2026-12-15
+
+### Fixed
+- **门禁审计只覆盖了 7/10 个门禁**。仓库里有 10 个 `check-*.sh`，`audit-gates.sh`
+  只 probe 了 7 个 —— 漏掉的 3 个都是后来新增的
+  （`check-adr` v0.9.56、`check-claims-readme` v0.9.57、`check-quickstart` v0.9.79）。
+  **新加门禁时没同步补审计**，又是「修一处漏一处」。
+  - 补齐三个 probe（各自用最小破坏验证能否拦住）：
+    | 门禁 | 破坏方式 |
+    | --- | --- |
+    | check-adr | 往 ADR 塞「本项目使用 SQLite 做持久化」 |
+    | check-quickstart | 往 README 塞「chorus-cli doctor / config / storage」 |
+    | check-claims-readme | 往 README 塞「凭据只存 OS Keychain」 |
+  - 审计从 7 项增至 **13 项**（10 个门禁 + 3 项自洽检查）
+
+### Added
+- 门禁：**每个 `check-*.sh` 都必须在 `audit-gates.sh` 里有对应 probe**。
+  反向验证：造一个未审计的 check 脚本 → `FAIL 这些门禁未被反向验证`。
+  `audit-*.sh` 三个脚本属自审类（审计自己会循环），不纳入该要求。
+
 ## [0.9.87] - 2026-12-15
 
 ### Fixed
