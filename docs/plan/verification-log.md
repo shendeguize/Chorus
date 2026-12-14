@@ -6195,6 +6195,19 @@ rn）
 - 本版：9 道门禁 + 自审计 + 3 个跨端 E2E 由 CI 执行；修 5 个「本地通过、CI 失败」缺陷
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.63
 
+## V-2026-12-14-493 · release workflow 发布前不做任何校验
+
+- 上轮把门禁接进 CI 后，接着核对 release 流程，发现：
+  **`release.yml` 的发布 job 只依赖构建产物，没有任何门禁或测试前置**。
+  也就是说：即使门禁红了，tag 一推照样发布。
+- 修复：新增 `verify` job（ubuntu），在 `build-*` 之前执行：
+  1. `cargo test --workspace --exclude chorus-desktop`（Linux 编不了桌面壳）
+  2. `check-docs.sh`（9 道门禁，`CHORUS_SKIP_DESKTOP_TESTS=1`）
+  3. `audit-gates.sh`（门禁自审计，`CHORUS_CI=1`）
+- 依赖链改为 `verify` → `build-cli` / `build-macos-app` → `publish`，
+  校验不过则后续全部跳过。
+- 本地模拟 verify job：175 tests 全过、check-docs OK、审计 7/7。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

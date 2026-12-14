@@ -17,7 +17,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 发布前校验：tag 指向的代码必须能过门禁（文档事实 / 跨端对齐 / 提示一致 /
+  # 交互可达 / ADR 一致性 / CHANGELOG 引用 / shellcheck），并且测试全绿。
+  # 否则会出现「门禁红了但照样发布」。此前 release workflow 只跑构建，没有任何校验。
+  verify:
+    name: 发布前校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+      - name: 测试
+        run: cargo test --workspace --exclude chorus-desktop
+      - name: 门禁
+        env:
+          # Linux 上编不了桌面壳（gpui 依赖 xattr，见 ADR 0013）
+          CHORUS_SKIP_DESKTOP_TESTS: "1"
+        run: |
+          cargo build --quiet -p chorus-cli
+          ./scripts/check-docs.sh
+      - name: 门禁自审计
+        env:
+          CHORUS_CI: "1"
+        run: ./scripts/audit-gates.sh
+
   build-cli:
+    needs: verify
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -61,6 +89,7 @@ jobs:
 
   build-macos-app:
     name: macOS .app（签名可选）
+    needs: verify
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
