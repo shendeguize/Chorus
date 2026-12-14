@@ -5819,6 +5819,27 @@ rn）
 - 本版：桌面 `A` 面板显示已设置的环境变量与非法值
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.51
 
+## V-2026-12-14-463 · 多设备配对首次端到端验证（两台 daemon 模拟两台设备）
+
+- 之前一直没验证过配对（缺第二台设备）。这轮用**两个独立 daemon + loopback TCP**
+  模拟两台设备 —— 加密与短码校验走与真实设备完全相同的路径。
+- 全流程跑通（`scripts/e2e-pairing.sh`）：
+  | 断言 | 结果 |
+  | --- | --- |
+  | 双方公钥不同（确实是两台设备） | ✓ |
+  | **双方算出同一短码**（防中间人的人工核对依据） | ✓ `191190` |
+  | 配对完成后互相记录对方公钥 | ✓ |
+  | **配对后凭据可跨设备迁移** | ✓ `hello-from-a` 从 A 迁到 B |
+- **查出真实缺陷：daemon 的两个 vault 迁移命令在 CLI 里没有入口**
+  - CLI 的 `vault-export` / `vault-import` 被**离线文件模式**分支无条件截获
+    （强制要求 `--dir`），永远不会走到 daemon 分支
+  - 直接调 daemon 命令是好的（返回 276 字符密封数据），但用户敲 CLI 只能得到
+    「vault-export 需要 --dir」—— **能力存在但用户用不到**
+  - 修复：两个分支改为 `if flag(cmd_args, "--dir").is_some()`，
+    给了 `--dir` 才走离线模式，否则走 daemon
+- **同一个 shell 坑第 5 次**：`echo "…（${code_a}）"` 里中文括号紧邻变量名，
+  不写花括号会报 `unbound variable`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

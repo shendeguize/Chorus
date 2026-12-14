@@ -115,8 +115,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 outln!("pubkey={}", identity.public_key_hex());
                 return Ok(());
             }
-            "vault-export" => {
-                let dir = flag(cmd_args, "--dir").ok_or("vault-export 需要 --dir")?;
+            // 仅当显式给了 --dir 才走**离线**文件模式；否则落到 daemon 分支
+            // （daemon 的 vault-export 会按配对的公钥加密，供另一台设备导入）。
+            // 此前这里无条件要求 --dir，导致 daemon 版根本没有 CLI 入口。
+            "vault-export" if flag(cmd_args, "--dir").is_some() => {
+                let dir = flag(cmd_args, "--dir").expect("dir");
                 let to = recipient_key(cmd_args, "vault-export")?;
                 let vault = chorus_secrets::Vault::open(&dir)?;
                 let payload = serde_json::to_vec(vault.entries())?;
@@ -124,8 +127,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 emit_sealed(cmd_args, &sealed)?;
                 return Ok(());
             }
-            "vault-import" => {
-                let dir = flag(cmd_args, "--dir").ok_or("vault-import 需要 --dir")?;
+            "vault-import" if flag(cmd_args, "--dir").is_some() => {
+                let dir = flag(cmd_args, "--dir").expect("dir");
                 let sealed =
                     flag(cmd_args, "--sealed").ok_or("vault-import 需要 --sealed <hex>")?;
                 let identity = chorus_secrets::DeviceIdentity::load_or_create(&dir)?;
@@ -704,6 +707,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             client.kill(id)?;
         }
         "device-pubkey" => outln!("{}", client.device_pubkey()?),
+        // daemon 版 vault-export：按收件人公钥加密当前保险库，输出密封数据。
+        // 配合另一台设备的 vault-import 即可跨设备迁移凭据（配对后）。
+        "vault-export" => {
+            let to = flag(cmd_args, "--to").ok_or("vault-export 需要 --to <收件人公钥>")?;
+            let reply = client.call(serde_json::json!({
+                "cmd": "vault-export", "to": to
+            }))?;
+            if reply["ok"].as_bool() == Some(true) {
+                outln!("{}", reply["sealed"].as_str().unwrap_or(""));
+            } else {
+                return Err(format!("导出失败: {}", reply["error"].as_str().unwrap_or("?")).into());
+            }
+        }
+        // daemon 版 vault-import：把别处导出的密封数据并入当前保险库。
+        "vault-import" => {
+            let sealed = flag(cmd_args, "--sealed").ok_or("vault-import 需要 --sealed <hex>")?;
+            let reply = client.call(serde_json::json!({
+                "cmd": "vault-import", "sealed": sealed
+            }))?;
+            if reply["ok"].as_bool() == Some(true) {
+                outln!("imported {}", reply["count"].as_u64().unwrap_or(0));
+            } else {
+                return Err(format!("导入失败: {}", reply["error"].as_str().unwrap_or("?")).into());
+            }
+        }
         "vault-status" => {
             let status = client.vault_status()?;
             if json_out {

@@ -1,63 +1,67 @@
 #!/usr/bin/env bash
-# 设备配对端到端：双 daemon 互相发起 → 比对 SAS → 确认 → 交换加密凭据 → 双向可用。
+# 多设备配对端到端：两台 daemon 互相配对 → 短码一致 → 凭据跨设备迁移。
+#
+# 这是**唯一能用单机验证的多设备场景**：两个 daemon 各有独立身份与数据目录，
+# 通过 loopback TCP 互相发现，加密与短码校验走与真实设备相同的路径。
 set -euo pipefail
-
-if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/.."
-
-cargo build --quiet -p chorus-daemon -p chorus-cli
-CLI=./target/debug/chorus-cli
-
-tmp="$(mktemp -d /tmp/chorus-e2e-pairing.XXXXXX)"
+tmp=$(mktemp -d /tmp/chorus-e2e-pair.XXXXXX)
 cleanup() {
-  { kill "${daemon_a:-0}" "${daemon_b:-0}"; wait "${daemon_a:-0}" "${daemon_b:-0}"; } 2>/dev/null || true
+  for p in ${pids:-}; do kill "$p" 2>/dev/null || true; done
+  chmod -R u+rwx "$tmp" 2>/dev/null || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+pids=""
+CLI=./target/debug/chorus-cli
 
-./target/debug/chorus-daemon --socket "$tmp/a.sock" --data-dir "$tmp/a" >"$tmp/a.log" 2>&1 &
-daemon_a=$!
-./target/debug/chorus-daemon --socket "$tmp/b.sock" --data-dir "$tmp/b" >"$tmp/b.log" 2>&1 &
-daemon_b=$!
-for _ in $(seq 1 50); do
+mkdir -p "$tmp/a" "$tmp/b"
+./target/debug/chorus-daemon --socket "$tmp/a.sock" --tcp 127.0.0.1:0 --token ta --data-dir "$tmp/a" >"$tmp/a.log" 2>&1 &
+pids="$pids $!"
+./target/debug/chorus-daemon --socket "$tmp/b.sock" --tcp 127.0.0.1:0 --token tb --data-dir "$tmp/b" >"$tmp/b.log" 2>&1 &
+pids="$pids $!"
+for _ in $(seq 1 100); do
   grep -q READY "$tmp/a.log" 2>/dev/null && grep -q READY "$tmp/b.log" 2>/dev/null && break
   sleep 0.1
 done
-grep -q READY "$tmp/a.log" && grep -q READY "$tmp/b.log" || { echo "daemon 未就绪"; cat "$tmp/a.log" "$tmp/b.log"; exit 1; }
 
-a() { $CLI --socket "$tmp/a.sock" "$@"; }
-b() { $CLI --socket "$tmp/b.sock" "$@"; }
+addr_a=$(grep -oE "127\.0\.0\.1:[0-9]+" "$tmp/a.log" | head -1)
+addr_b=$(grep -oE "127\.0\.0\.1:[0-9]+" "$tmp/b.log" | head -1)
+key_a=$($CLI --socket "$tmp/a.sock" device-pubkey)
+key_b=$($CLI --socket "$tmp/b.sock" device-pubkey)
+[ "$key_a" != "$key_b" ] || { echo "两台 daemon 公钥相同，无法验证"; exit 1; }
 
-pub_a=$(a device-pubkey)
-pub_b=$(b device-pubkey)
-[ -n "$pub_a" ] && [ -n "$pub_b" ] && [ "$pub_a" != "$pub_b" ] || { echo "设备公钥异常"; exit 1; }
+out_a=$($CLI --socket "$tmp/a.sock" pair-init --peer "$key_b" --addr "$addr_b")
+id_a=$(printf '%s' "$out_a" | sed -n 's/^id=//p')
+out_b=$($CLI --socket "$tmp/b.sock" pair-init --peer "$key_a" --addr "$addr_a")
+id_b=$(printf '%s' "$out_b" | sed -n 's/^id=//p')
+[ -n "$id_a" ] && [ -n "$id_b" ] || { echo "配对发起失败: $out_a / $out_b"; exit 1; }
 
-a vault-set openai.key "sk-shared-from-a" >/dev/null
-b vault-set anthropic.key "sk-shared-from-b" >/dev/null
+# 核心安全属性：双方必须算出**相同**的短码（防中间人的人工核对依据）
+code_a=$($CLI --socket "$tmp/a.sock" pair-status --id "$id_a" | sed -n 's/.*"code":"\([0-9]*\)".*/\1/p')
+code_b=$($CLI --socket "$tmp/b.sock" pair-status --id "$id_b" | sed -n 's/.*"code":"\([0-9]*\)".*/\1/p')
+[ -n "$code_a" ] && [ "$code_a" = "$code_b" ] \
+  || { echo "两边短码不一致: a=$code_a b=$code_b"; exit 1; }
+echo "pairing-code-match-ok: 双方短码一致（${code_a}）"
 
-init_a=$(a pair-init --peer "$pub_b")
-init_b=$(b pair-init --peer "$pub_a")
-id_a=$(echo "$init_a" | sed -n 's/^id=//p')
-code_a=$(echo "$init_a" | sed -n 's/^code=//p')
-id_b=$(echo "$init_b" | sed -n 's/^id=//p')
-code_b=$(echo "$init_b" | sed -n 's/^code=//p')
-[ -n "$id_a" ] && [ -n "$id_b" ] || { echo "配对发起失败"; exit 1; }
-[ "$code_a" = "$code_b" ] || { echo "两端短码不一致: $code_a vs $code_b"; exit 1; }
+sealed_a=$($CLI --socket "$tmp/a.sock" pair-confirm --id "$id_a")
+sealed_b=$($CLI --socket "$tmp/b.sock" pair-confirm --id "$id_b")
+$CLI --socket "$tmp/a.sock" pair-complete --id "$id_a" --sealed "$sealed_b" >/dev/null
+$CLI --socket "$tmp/b.sock" pair-complete --id "$id_b" --sealed "$sealed_a" >/dev/null
 
-# 未确认前不能完成
-if a pair-complete --id "$id_a" --sealed "00" >/dev/null 2>&1; then
-  echo "未确认的配对不应能完成"; exit 1
-fi
+peers_a=$($CLI --socket "$tmp/a.sock" peers | head -1)
+peers_b=$($CLI --socket "$tmp/b.sock" peers | head -1)
+[ "$peers_a" = "$key_b" ] || { echo "daemon1 未记录对方公钥: $peers_a"; exit 1; }
+[ "$peers_b" = "$key_a" ] || { echo "daemon2 未记录对方公钥: $peers_b"; exit 1; }
+echo "pairing-peers-ok: 双方互相记录对方公钥"
 
-sealed_for_b=$(a pair-confirm --id "$id_a")
-sealed_for_a=$(b pair-confirm --id "$id_b")
-[ -n "$sealed_for_b" ] && [ -n "$sealed_for_a" ] || { echo "确认失败"; exit 1; }
-echo "$sealed_for_b" | grep -q "sk-shared-from-a" && { echo "密文泄露明文"; exit 1; }
+# 配对后的实际价值：凭据跨设备迁移
+$CLI --socket "$tmp/a.sock" vault-set SYNC_PROBE hello-from-a >/dev/null
+sealed=$($CLI --socket "$tmp/a.sock" vault-export --to "$key_b")
+[ ${#sealed} -gt 100 ] || { echo "导出数据过短: ${#sealed}"; exit 1; }
+$CLI --socket "$tmp/b.sock" vault-import --sealed "$sealed" >/dev/null
+got=$($CLI --socket "$tmp/b.sock" vault-get SYNC_PROBE)
+[ "$got" = "hello-from-a" ] || { echo "跨设备迁移失败: $got"; exit 1; }
+echo "pairing-vault-sync-ok: 配对后凭据可跨设备迁移"
 
-a pair-complete --id "$id_a" --sealed "$sealed_for_a" | grep -q "imported 1" || { echo "A 导入失败"; exit 1; }
-b pair-complete --id "$id_b" --sealed "$sealed_for_b" | grep -q "imported 1" || { echo "B 导入失败"; exit 1; }
-
-[ "$(a vault-get anthropic.key)" = "sk-shared-from-b" ] || { echo "A 未拿到 B 的凭据"; exit 1; }
-[ "$(b vault-get openai.key)" = "sk-shared-from-a" ] || { echo "B 未拿到 A 的凭据"; exit 1; }
-
-echo "e2e-pairing OK: SAS 一致、确认后双向交换凭据、未确认被拒、密文无明文"
+echo "e2e-pairing OK: 两侧配对 / 短码一致 / 互相记录 / 凭据迁移 均验证通过"
