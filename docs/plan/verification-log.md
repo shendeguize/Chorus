@@ -7160,6 +7160,28 @@ rn）
 - 默认 `ci.sh` 7 步全过，`有效 14 / 假绿 0`。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.95
 
+## V-2026-12-14-555 · 发版前的 verify job 一个 E2E 都不跑
+
+- 继续查「发布链路的验证缺口」。这轮看 `release.yml` 的 `verify` job：
+  ```
+  安装依赖 | 测试 | 门禁 | 门禁自审计 | 产物体检自审计
+  ```
+  **一个 E2E 都没有。** 也就是说：单测全绿、门禁全绿，
+  但跨壳协同坏了、启动参数失效了，包照样会发出去。
+- 修复：新增 `scripts/smoke-release.sh`，挑三个最快且覆盖「用户拿到包会立刻走到」的链路：
+  | 链路 | 耗时 |
+  | --- | --- |
+  | `e2e-daemon-flags`（每个启动参数必须能观测到差异） | 15s |
+  | `e2e-cross-shell-health`（三端都能连上） | 62s |
+  | `e2e-worktree`（worktree 合并闭环） | 106s |
+  接入 release 的 `verify` job。反向验证：把某个 E2E 改成 `exit 1` → 冒烟红。
+- **冒烟第一次跑就抓到两个真问题**（这正是它的价值）：
+  1. `daemon-flags` 拒绝执行 —— **二进制比源码旧**（新鲜度检查生效，我忘了 rebuild）
+  2. `e2e-worktree` 报 ACP 握手失败 —— **又是上游 API 抖动**（-32603 Couldn't confirm model），
+     而该脚本没把它当可跳过情况
+- 修复 2：`e2e-worktree` 的 ACP 段在创建失败时整段跳过（与 v0.9.86 修的同类问题一致），
+  并把 `acp-resume-ok` 的打印收进 `if` 内（否则跳过时仍会打印成功）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
