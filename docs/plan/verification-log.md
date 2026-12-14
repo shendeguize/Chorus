@@ -6313,6 +6313,17 @@ rn）
   反向验证：移走模板 → `FAIL 缺少 docs/LINUX-NO-DESKTOP.txt`。
 - 顺带确认：ADR 0013 上一轮已如实记录该限制，缺的只是**用户可见的说明**。
 
+## V-2026-12-14-501 · 发布前校验没有缓存，从零编译卡了 25 分钟
+
+- v0.9.67 的 release 一直停在「发布前校验」，`测试` 步骤跑了 **26 分钟**未完成。
+- 根因：我上上轮新增的 `verify` job **没有配 `Swatinem/rust-cache@v2`**，
+  而 `build-cli` / `build-macos-app` 都有。于是它从零编译整个 workspace。
+- 修复：给 `verify` 加缓存（与其它 job 一致）。
+- 保留 `cargo test` 步骤：它保证「测试失败的版本不会被发布」，
+  这与 check-docs 里 skip 掉的「测试数核对」是两件事。
+- 教训：**新增一个会在 CI 里编译的 job 时，缓存不是可选项** ——
+  漏了不会失败，只会让发布卡很久且不易察觉（本次 26 分钟才发现）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

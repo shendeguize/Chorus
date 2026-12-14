@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # 没有缓存时从零编译整个 workspace 要 25 分钟以上（实测 Release 卡在这里）。
+      - uses: Swatinem/rust-cache@v2
       - name: 安装依赖
         run: |
           sudo apt-get update -qq
