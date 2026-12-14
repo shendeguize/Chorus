@@ -6839,6 +6839,14 @@ rn）
   3. **管道会让 `while` 在子 shell 里跑**，`pass/fail` 自增丢失（显示 10 个 ✓ 却只记 7）
      → 改用 here-string `<<<`
 
+## V-2026-12-14-533 · v0.9.85 发布（门禁不能谎报覆盖率）
+
+- tag `v0.9.85` → 发布成功。
+- 本版：三个门禁的项数改为从矩阵动态统计；`audit-gates` 新增「声称必须与实际一致」，
+  审计从 7 项增至 **10 项**。
+- 全量验证：fmt ✓ 219 tests ✓ check-docs ✓ audit-shell-vars ✓ 门禁审计 10/10 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.85
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
