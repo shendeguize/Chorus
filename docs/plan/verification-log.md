@@ -7507,6 +7507,29 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.107
 
+## V-2026-12-14-579 · 包里没有 docs 目录，README 里 10 个链接点开全是 404
+
+- 换方向查「用户拿到包之后」的体验。下载 v0.9.107 的 macOS 包解压：
+  ```
+  CHANGELOG.md  LICENSE-APACHE  LICENSE-MIT  README.md
+  chorus-cli    chorus-daemon  chorus-tui
+  ```
+  **没有 docs 目录。** 而包内 README 里有 **10 个指向 `docs/` 的链接**：
+  `docs/getting-started.md`（上手文档）、`docs/plan/chorus-solution.md`、`docs/assets/*.png` …
+  **用户解压后点「上手文档」直接 404。**
+- 修复：
+  1. `release.yml` 打包时带上用户真要看的几份（上手文档、架构方案、性能基线、
+     E2E 矩阵、验证日志索引）到 `docs/` 与 `docs/plan/`
+  2. `verify-artifact.sh` 新增检查：README 链接到的关键文档必须在包内
+- 验证（两侧都做过）：
+  | 包 | 结果 |
+  | --- | --- |
+  | v0.9.107 旧包（无 docs） | `FAIL 缺 docs/getting-started.md` ×2 → 体检未通过 |
+  | 按新逻辑模拟打包 | 体检通过 |
+- **`audit-shell-vars.sh` 又抓到一次**：新写的 `echo "FAIL 缺 $doc（…"` 又是变量紧邻中文，
+  实际运行时 `unbound variable`。这是它第 3 次在生产中生效。
+  （我是在它报错之后才发现这一行的——它先报错，我才去看。）
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

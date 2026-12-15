@@ -35,6 +35,16 @@ for bin in chorus-daemon chorus-cli chorus-tui; do
 done
 
 # 2) 文档必须在
+# README 里指向 docs/ 的链接必须在包内能打开。
+# 实测 v0.9.107 的包只有 README/CHANGELOG/LICENSE，**没有 docs 目录** ——
+# 用户解压后点「上手文档」直接 404。
+for doc in docs/getting-started.md docs/plan/chorus-solution.md; do
+  if [ ! -f "$root/$doc" ]; then
+    echo "FAIL 缺 ${doc}（README 里链接到它，包内没有会让用户点开 404）"
+    fail=1
+  fi
+done
+
 for doc in README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE; do
   [ -f "$root/$doc" ] && ok "包含 $doc" || bad "缺少 $doc"
 done
