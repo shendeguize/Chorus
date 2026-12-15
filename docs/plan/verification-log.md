@@ -7765,6 +7765,27 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 241 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.115
 
+## V-2026-12-14-595 · 同一个 CLI 里两套时间写法：`--since 1h` 能用，`--ttl 1h` 不能
+
+- 延续上轮「喂极端输入」，这轮逐个测 CLI 的数字参数。
+  `prune --keep` 的异常值（0 / -1 / 超大）都安全降级，无崩溃。
+- 测到 `share --ttl` 时发现两个问题：
+  1. **`--ttl abc` 不报错**，照常生成链接 —— 静默回落到默认 24 小时，
+     用户以为设成了自己写的值
+  2. **`--ttl 1h` 也不能用**：这里用 `parse::<u64>()`，只认纯数字；
+     而 `audit --since 1h` 用的是 `parse_time_ms`，支持单位。
+     **同一个 CLI 里两套时间写法**，用户必然困惑
+- 修复：
+  - 新增 `parse_duration_seconds()`（相对时长：秒 / s / m / h / d，用 `checked_mul` 防溢出），
+    与 `parse_time_ms()`（绝对时间戳）语义分开但**单位写法统一**
+  - `--ttl` 解析失败**必须报错**而不是回落默认值
+- 实测：
+  ```
+  3600 / 1h / 2h / 30m / 1d  → 正常生成
+  abc / 1y / 空值            → 无法解析 --ttl ...（支持纯秒数或 30s/5m/2h/1d）
+  ```
+- 测试数 241 → **242**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

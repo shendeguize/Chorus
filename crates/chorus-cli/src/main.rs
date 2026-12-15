@@ -460,12 +460,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .find(|arg| !arg.starts_with("--"))
                 .ok_or("share 需要 <session-id>")?;
-            let ttl = cmd_args
-                .iter()
-                .position(|arg| arg == "--ttl")
-                .and_then(|index| cmd_args.get(index + 1))
-                .and_then(|value| value.parse::<u64>().ok())
-                .unwrap_or(24 * 3600);
+            // 给了 --ttl 但解析不出来时必须报错，不能静默回落到 24h ——
+            // 否则用户写 `--ttl 1y`（不支持的单位）会得到一个 24 小时的链接，
+            // 却以为设成了「一年」（实测：`--ttl abc` 也会照常生成链接）。
+            let ttl = match cmd_args.iter().position(|arg| arg == "--ttl") {
+                Some(index) => {
+                    let raw = cmd_args
+                        .get(index + 1)
+                        .ok_or("--ttl 需要值（如 3600 / 30m / 2h / 1d）")?;
+                    parse_duration_seconds(raw).ok_or_else(|| {
+                        format!("无法解析 --ttl {raw}（支持纯秒数或 30s/5m/2h/1d）")
+                    })?
+                }
+                None => 24 * 3600,
+            };
             let reply = client.call(serde_json::json!({
                 "cmd": "share-create",
                 "session": session,
@@ -1216,6 +1224,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// 解析时间表达式：epoch 毫秒，或相对时间（30s/5m/2h/7d，从当前时间往前推）。
+/// 解析「时长」为秒：`3600` / `10s` / `2m` / `1h` / `1d`。
+///
+/// 与 `parse_time_ms` 的区别：那个返回**绝对时间戳**（用于 `--since/--until`），
+/// 这个返回**相对时长**（用于 `--ttl`）。两者语义不同，不能混用；
+/// 但**单位写法应当一致** —— 否则同一个 CLI 里 `--since 1h` 能用、`--ttl 1h` 不能用，
+/// 用户会困惑（实测就是这样）。
+fn parse_duration_seconds(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(value) = text.parse::<u64>() {
+        return Some(value);
+    }
+    let (number, unit) = text.split_at(text.len().saturating_sub(1));
+    let amount: u64 = number.parse().ok()?;
+    let per_unit: u64 = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 60 * 60,
+        "d" => 24 * 60 * 60,
+        _ => return None,
+    };
+    amount.checked_mul(per_unit)
+}
+
 fn parse_time_ms(text: &str) -> Option<u64> {
     let text = text.trim();
     if let Ok(value) = text.parse::<u64>() {
@@ -1406,6 +1440,24 @@ mod time_parse_tests {
                 "{text}: got={got}, 期望 {lo}..={hi}"
             );
         }
+    }
+
+    /// `--ttl` 这类「相对时长」必须支持与 `--since` 一致的单位写法。
+    /// 此前 `share --ttl` 只接受纯数字，`--ttl 1h` 会被静默忽略并回落到 24 小时。
+    #[test]
+    fn parse_duration_seconds_supports_units() {
+        use super::parse_duration_seconds;
+        assert_eq!(parse_duration_seconds("3600"), Some(3600));
+        assert_eq!(parse_duration_seconds("30s"), Some(30));
+        assert_eq!(parse_duration_seconds("5m"), Some(300));
+        assert_eq!(parse_duration_seconds("2h"), Some(7200));
+        assert_eq!(parse_duration_seconds("1d"), Some(86_400));
+        // 无单位/非法单位/空值都必须是 None，让调用方报错
+        assert_eq!(parse_duration_seconds("1y"), None);
+        assert_eq!(parse_duration_seconds("abc"), None);
+        assert_eq!(parse_duration_seconds(""), None);
+        // 溢出不能 panic
+        assert_eq!(parse_duration_seconds("999999999999999999d"), None);
     }
 
     /// 无法解析的输入必须返回 None，而不是 panic。
