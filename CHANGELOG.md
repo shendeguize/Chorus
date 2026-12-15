@@ -8,6 +8,18 @@
 ## [0.9.131] - 2026-12-16
 
 ### Fixed
+- **workflow 全都没有超时保护**。v0.9.131 首次发布时，release 的「发布前校验」
+  卡在**测试步骤 85 分钟**没有任何更新（正常 2–3 分钟）。
+  - 两个 workflow 的 `timeout-minutes` 数都是 **0** —— 卡住的步骤会占住 runner
+    直到 GitHub 默认的 6 小时，期间发布无限期挂起
+  - `acp.rs` 的 `read_line` 是阻塞读、无超时（ACP 子进程不回话就一直等）
+  - 处置：取消卡住的 run（确认无产物、无 release），给 **8 个 job 全部加超时**
+    （release 20/50/40/15、ci 40/30/30/30），重打 tag 后发布成功
+  - 新增门禁：每个 workflow job 必须有 `timeout-minutes`
+    反向验证：删掉 `rust` job 那行 → `FAIL 这些 job 没有 timeout-minutes: ci.yml:rust`
+  - 重打后同一套测试 2–3 分钟就过了 —— 上次是偶发挂起；
+    **但「偶发」不等于「不用防」：没有超时，偶发一次就挂 6 小时**
+
 - **性能基线的复测点停在 91 个版本前**。`performance-baseline.md` 被 README 引用、
   自称「所有数字都来自实测」，但复测记录停在 **v0.9.39**，而当前 v0.9.130。
   - **先验证数据本身**（不预设它过期）：daemon 空闲 0.0% / RSS 5 MB、
