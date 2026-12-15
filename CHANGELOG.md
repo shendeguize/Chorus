@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.103] - 2026-12-15
+
+### Fixed
+- **两个空 crate 被当成已实现**。
+  1. `crates/chorus-web/src/lib.rs` 注释写「当前为骨架，接口将在 M1 落地」——
+     那是 M1 之前的状态，**真实 Web 壳早已在 `crates/chorus-daemon/web/index.html`
+     完整实现**（1237 行，HTTP 200 / 54 KB / 本地 1 ms）。注释会让人以为 Web 端还没做
+  2. README 目录树把 `chorus-ui-kit` / `chorus-web` 与完整可用的桌面壳并列，
+     **看不出其中两个是空的**（`chorus-ui-kit` 6 行、0 个 pub API、零依赖零引用）
+
+### Added
+- 门禁：**空 crate（<12 行且 0 个 pub API）必须在 README 里逐条标注「占位 crate」**。
+  - 这个门禁自己踩了一个坑：最初写成「全 README grep 占位标注」，
+    因为 `chorus-web` 那行已标注过，导致**所有空 crate 都被放行** ——
+    反向验证时才发现。改为检查「这个 crate 自己那一行」
+  - 反向验证：去掉 ui-kit 的标注 → `FAIL 这些空 crate 未在 README 标注为占位: chorus-ui-kit`
+
+### Verified
+Web 壳本身健康：check-parity 要求的 9 项 Web 能力逐个 grep 全部存在；
+`worktree-merge` 的点击处理确实绑定；token 不匹配时有明确文案。
+
 ## [0.9.102] - 2026-12-15
 
 ### Changed
