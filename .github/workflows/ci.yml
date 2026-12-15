@@ -145,7 +145,14 @@ jobs:
       - name: 安装依赖
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck
+          sudo apt-get install -y -qq shellcheck binaryen
+      # WASM 目标必须真的构建一次：v0.9.101–v0.9.117 期间
+      # `chorus-wasm` 引用了不存在的 chorus_core 依赖，而 CI 从不按 wasm32 构建，
+      # 于是这个缺陷存活了 16 个版本没人发现。
+      - name: WASM 构建（真的按 wasm32 目标编一次）
+        run: |
+          rustup target add wasm32-unknown-unknown
+          ./crates/chorus-wasm/build.sh
       - name: 门禁（check-docs 汇总）
         env:
           # Linux 上 chorus-desktop 编译不过（gpui 依赖 xattr，见 ADR 0013），

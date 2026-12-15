@@ -7842,6 +7842,25 @@ rn）
   **`cargo build -p chorus-wasm --target wasm32-unknown-unknown` 通过**
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.117
 
+## V-2026-12-14-600 · CI 从不构建 wasm，所以那个缺陷活了 16 个版本
+
+- 顺着上轮的结论（「CI 里没有这个构建 = 从未被验证」），这轮把 wasm 构建接进 CI。
+- 先核实相关设施：
+  | 项 | 状态 |
+  | --- | --- |
+  | CI 里有 wasm32 构建 | **没有**（`ci.yml` / `release.yml` 各 0 处） |
+  | `crates/chorus-wasm/build.sh` | 存在，用 `opt-level=z` + LTO + strip + wasm-opt |
+  | 3 个 E2E 依赖它 | `e2e-wasm-policy` / `e2e-wasm-client` / `e2e-cross-shell-reconnect` |
+  | 提交里的 wasm 产物 | **12-14 的旧构建**，源码此后一直在变 |
+- 实测 `build.sh`：`raw=304553 final=250584`（阈值 260000，已达 95% 警告线）——
+  **构建本身是好的**，问题纯粹是「CI 不跑它」。
+- 修复两处：
+  1. `ci.yml` 的 docs job 新增 **WASM 构建步骤**，并把 `binaryen` 加进 apt 安装
+     （否则 CI 上没有 `wasm-opt`，未优化的 304 KB 会直接超过 260 KB 阈值）
+  2. `check-docs.sh` 新增 **wasm 产物新鲜度检查**：
+     产物比源码旧就报错 —— 否则体积门禁验的是一个过期文件
+- 反向验证：把产物时间改旧 → `FAIL wasm 产物比源码旧（体积门禁验的是过期文件）`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

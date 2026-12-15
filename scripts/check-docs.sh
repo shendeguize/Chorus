@@ -402,6 +402,19 @@ else
   echo "skip wasm 体积（未构建产物）"
 fi
 
+# wasm 产物必须比源码新：否则体积门禁验的是一个过期文件。
+# 实测 v0.9.118：www/chorus_wasm.wasm 是 12-14 的旧构建，而源码一直在变。
+if [ -f crates/chorus-wasm/www/chorus_wasm.wasm ]; then
+  stale=$(find crates/chorus-wasm/src crates/chorus-proto/src -name '*.rs' \
+            -newer crates/chorus-wasm/www/chorus_wasm.wasm -print -quit 2>/dev/null || true)
+  if [ -n "$stale" ]; then
+    echo "FAIL wasm 产物比源码旧（体积门禁验的是过期文件）：先跑 ./crates/chorus-wasm/build.sh"
+    fail=1
+  else
+    echo "ok   wasm 产物不旧于源码"
+  fi
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
   exit 1
