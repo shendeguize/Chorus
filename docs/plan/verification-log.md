@@ -7380,6 +7380,14 @@ rn）
   反向验证时才发现。改为检查「这个 crate 自己那一行」。反向验证：
   去掉 ui-kit 的标注 → `FAIL 这些空 crate 未在 README 标注为占位: chorus-ui-kit`。
 
+## V-2026-12-14-570 · v0.9.103 发布（空壳不再假装是成品）
+
+- tag `v0.9.103` → 发布成功（含发布前冒烟）。
+- 本版：chorus-web 过时注释修正、README 明确标注两个占位 crate；
+  新增「空 crate 必须逐条标注占位」门禁。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 14/14 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.103
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
