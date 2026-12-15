@@ -632,4 +632,32 @@ if [ -f "$perf" ]; then
   fi
 fi
 
+# workflow 的每个 job 都要有 timeout-minutes。
+# 实测 v0.9.131：release 的「发布前校验」在测试步骤挂住 **70+ 分钟**（正常 2–3 分钟），
+# 而两个 workflow 都没有任何超时 —— GitHub 默认要等 6 小时才放弃。
+# 卡住的测试若无人看守，会占住 runner 并把发布无限期挂起。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+bad = []
+for wf in ('ci.yml', 'release.yml'):
+    path = pathlib.Path('.github/workflows') / wf
+    if not path.exists():
+        continue
+    text = path.read_text()
+    # 切出每个 job 块，检查是否有 timeout-minutes
+    jobs = re.split(r'\n  (?=[a-z][a-z0-9_-]*:)', text)
+    for job in jobs:
+        m = re.match(r'\s*([a-z][a-z0-9_-]*):', job)
+        if not m or m.group(1) in ('push', 'pull_request', 'workflow_dispatch'):
+            continue
+        if 'runs-on' not in job:
+            continue        # 不是 job 定义块
+        if 'timeout-minutes' not in job:
+            bad.append(f"{wf}:{m.group(1)}")
+if bad:
+    print("FAIL 这些 job 没有 timeout-minutes（卡住会占住 runner 直到默认 6 小时）: " + " ".join(bad))
+    sys.exit(1)
+print("ok   所有 workflow job 都有 timeout-minutes")
+PY
+
 echo "check-docs OK"

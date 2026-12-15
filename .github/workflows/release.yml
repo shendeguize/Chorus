@@ -23,6 +23,9 @@ jobs:
   verify:
     name: 发布前校验
     runs-on: ubuntu-latest
+    # 没有超时保护时，一个卡住的测试会把整个发布挂 6 小时（v0.9.131 实测挂了 70+ 分钟）。
+    # 正常全量测试 + 门禁约 2–3 分钟（rust-cache 命中时）。
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -59,6 +62,8 @@ jobs:
           ./scripts/smoke-release.sh
 
   build-cli:
+    # 四平台交叉构建耗时较长（含 chorus 依赖编译）；给足余量但不要 Unlimited。
+    timeout-minutes: 50
     needs: verify
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -128,6 +133,7 @@ jobs:
           if-no-files-found: error
 
   build-macos-app:
+    timeout-minutes: 40
     name: macOS .app（签名可选）
     needs: verify
     runs-on: macos-latest
@@ -167,6 +173,7 @@ jobs:
     name: 发布 Release
     needs: [build-cli, build-macos-app]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:

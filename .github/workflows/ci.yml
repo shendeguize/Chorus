@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   rust:
+    # 上界保护：卡住的步骤不会无限占用 runner（v0.9.131 实测 release 的测试步挂过 70+ 分钟）。
+    timeout-minutes: 40
     name: rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -89,6 +91,8 @@ jobs:
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"
 
   spikes:
+    # 上界保护：卡住的步骤不会无限占用 runner（v0.9.131 实测 release 的测试步挂过 70+ 分钟）。
+    timeout-minutes: 30
     name: spikes (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -119,6 +123,8 @@ jobs:
         run: cargo run --release --quiet
 
   cross-check:
+    # 上界保护：卡住的步骤不会无限占用 runner（v0.9.131 实测 release 的测试步挂过 70+ 分钟）。
+    timeout-minutes: 30
     name: cross-check (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -151,6 +157,8 @@ jobs:
           fi
 
   docs:
+    # 上界保护：卡住的步骤不会无限占用 runner（v0.9.131 实测 release 的测试步挂过 70+ 分钟）。
+    timeout-minutes: 30
     name: docs hygiene
     runs-on: ubuntu-latest
     steps:
