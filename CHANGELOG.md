@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.122] - 2026-12-15
+
+### Fixed
+- **上版的 Windows 修复不完整**。v0.9.121 给 `socket_alive` 补了 cfg 后推上去，
+  Windows clippy **仍然红**：
+  ```
+  error: function `find_running_daemons` is never used
+  error: function `socket_alive` is never used
+  ```
+  根因：新加的 `#[cfg(not(unix))]` 桩版本，在那个分支下**调用方整个被 cfg 排除**，
+  桩函数没有任何调用点 → `clippy -D warnings` 报 dead_code。
+  **本地是 macOS，根本看不到这个分支。**
+  - 给三处 `not(unix)` 桩加 `#[allow(dead_code)]`
+  - 顺带查出**第三处既有遗漏**：`autospawn_daemon` 的桩也缺
+
+### Added
+- `check-cfg-gates.sh` 第二条检查：`#[cfg(not(...))]` 的**非 pub 桩函数**
+  必须带 `allow(dead_code)`。写时连踩四轮误报并逐一收紧：
+  1. `pub fn` 不会 dead_code → 只查非 pub
+  2. `examples/` 不参与该检查 → 排除
+  3. `main()` 不报 dead_code → 排除
+  4. 整体被 cfg 排除的模块（Windows 上的 `mod server`）→ 跳过
+  - 反向验证：去掉桩的 allow → `FAIL ... 缺 allow(dead_code)`
+
 ## [0.9.121] - 2026-12-15
 
 ### Fixed
