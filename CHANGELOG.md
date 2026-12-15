@@ -22,7 +22,7 @@
     ```
 
 ### Added
-- 门禁：`ci.sh` 必须包含 `chorus-wasm/build.sh`、`chorus-uniffi-bindgen`、
+- 门禁：`ci.sh` 必须包含 `crates/chorus-wasm/build.sh`、`chorus-uniffi-bindgen`、
   `ios-shell.sh` 三个 token。反向验证：改掉其一 →
   `FAIL scripts/ci.sh 缺少交付产物步骤: chorus-uniffi-bindgen`
 
