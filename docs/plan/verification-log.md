@@ -8137,6 +8137,14 @@ rn）
   - 第一版门禁只打印比对结果、**没设 `fail=1`**，反向验证时它「发现不一致却报 ok」；
     补上 fail 后才真正拦得住：`FAIL doctor 项数：文档写 99 项，实际 daemon 侧 10 项`。
 
+## V-2026-12-14-616 · v0.9.127 发布（doctor 的 10 还是 12 说清了）
+
+- tag `v0.9.127` → **7/7 job 全部成功**。
+- 本版：三处文档把 doctor 项数改为「daemon 侧 10 项自检 + 客户端 2 项」；
+  新增门禁校验文档项数与 `doctor_report()` 唯一检查名数一致。
+- 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.127
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
