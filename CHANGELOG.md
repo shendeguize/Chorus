@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.9.127] - 2026-12-15
+
+### Fixed
+- **`doctor` 说「10 项」而用户看到 12 行**。核实来源：
+  - daemon 的 `doctor` 返回 **10 项**
+    （`data_dir_writable/storage/config/audit_limit/disk_space/server/session_logs/plugins/plugin_trust/vault`）
+  - 客户端（CLI）**再补 2 项**：`ipc_rtt`、`proto_match`
+  - **所以「10 项」原本是对的**。第一反应把它改成 12 反而改错了 ——
+    正解是**消除歧义**：三处文档改为「daemon 侧 10 项自检 + 客户端 2 项」
+
+### Added
+- 门禁：文档里 doctor 的项数必须与实际一致。
+  - 实际数从 `doctor_report()` 里抽 `push("name"` 的**唯一名字**（含多行形式）
+  - **不能数 `push(` 出现次数** —— 那是 12 次（成功/失败等分支各一次），
+    会把分支数当成检查项数
+  - 第一版门禁只打印比对结果、**没设 `fail=1`**，反向验证时「发现不一致却报 ok」；
+    补上 fail 后才真正拦得住
+
 ## [0.9.126] - 2026-12-15
 
 ### Fixed
