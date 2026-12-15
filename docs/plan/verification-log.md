@@ -8284,6 +8284,14 @@ rn）
   验证：同时制造「测试数错 + spike 数错」两个失败 → 现在**两条都报出来**且退出码为 1
   （修之前只报第一条且退出码为 0）。
 
+## V-2026-12-14-626 · v0.9.132 发布（门禁终于会红了）
+
+- tag `v0.9.132` → **7/7 job 全部成功**。
+- 本版：修 `check-docs.sh` 两个结构 bug（末段不返退出码、提前 exit 截断诊断）；
+  ACP 握手加 60s 超时；审计新增末段 probe（17 → 18 项）；测试数 242 → 243。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.132
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
