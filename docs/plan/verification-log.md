@@ -8093,6 +8093,23 @@ rn）
 - **写这段时被 `audit-shell-vars` 第 3 次抓到**：
   `echo "  将删除 $inc（...）"` 又是变量紧邻中文 → 运行时报 unbound variable。
 
+## V-2026-12-14-613 · 第二个 ACP 测试也没保护，门禁写了三版才真生效
+
+- 这轮清理跨平台缓存（见 V-…-612）后推 tag，**pre-push 的测试又红了**：
+  `acp_session_id_recorded_at_creation` —— `API error: 500 providers query failed`。
+- **同类问题第 4 次**：v0.9.86 修 `resume_preserves_acp_backend`、
+  v0.9.98 修 `resume` 阶段、v0.9.123 修 `resume` 的握手……
+  每次只修「当前失败的那一个」，**同一文件里的兄弟测试没扫**。
+  这次把 `AcpSession::spawn` 的 2 个调用点都加上了跳过保护。
+- 新增门禁（第 4 版才生效）：
+  1. 第一版写成 `grep -rn spawn | grep -q expect` —— 逐行输出，多行链式调用匹配不到
+  2. 第二版改成 `grep -l ... | xargs ...` —— 文件级匹配对了，但**没考虑
+     `set -o pipefail`**：`xargs` 在无匹配时返回非零，整个管道被判定为「未命中」
+  3. 第三版改成显式 `for` 循环 —— 不依赖管道退出码，反向验证通过：
+     `FAIL 测试里 AcpSession::spawn 裸用 expect: crates/.../zz-probe-acp.rs`
+- 途中还踩了两次：`git checkout` 误把刚修好的 guard 回退；
+  把门禁块插进了注释中间 / 排在了 `exit` 之后导致不可达。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

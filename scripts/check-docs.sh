@@ -6,6 +6,30 @@ if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/.."
 
 fail=0
+
+# 测试里的 AcpSession::spawn 不得裸用 expect：
+# ACP 的 session/new 要向上游确认模型，API 抖 (实测 "API error: 500
+# providers query failed") 会让测试随机红 —— 本项目为此改了 4 次（v0.9.86、
+# v0.9.123、v0.9.126…），因为每次都只修了「当前失败的那一个」。
+# 注意：`grep` 是逐行输出的，而 `AcpSession::spawn(...)` 与 `.expect("启动 ACP")`
+# 往往**不在同一行**（多行链式调用）—— 逐行管道匹配不到（反向验证时才发现）。
+# 这里用「同一个文件里是否同时出现两者」判断。
+# 注意：在 `set -o pipefail` 下，`xargs` 遇到没有匹配的输入会返回非零，
+# 整个管道就被判成「未命中」—— 反向验证时才发现门禁一直没生效。
+# 改用显式循环，不依赖管道退出码。
+acp_bare=""
+for f in crates/*/tests/*.rs; do
+  [ -f "$f" ] || continue
+  grep -q "AcpSession::spawn" "$f" 2>/dev/null || continue
+  grep -q 'expect("启动 ACP")' "$f" 2>/dev/null && acp_bare="$acp_bare $f"
+done
+if [ -n "$acp_bare" ]; then
+  echo "FAIL 测试里 AcpSession::spawn 裸用 expect（上游 API 抖动会随机红）:${acp_bare}"
+  fail=1
+else
+  echo "ok   测试里的 ACP spawn 都有跳过保护"
+fi
+
 report() {
   if [ "$2" = "$3" ]; then
     echo "ok   $1: 文档=$2 实际=$3"
@@ -20,6 +44,7 @@ report() {
 # 后者会让文档核对给出误导性的失败（CI 上实测踩到）。
 #
 # Linux 上 chorus-desktop 编译不过（gpui 依赖，见 ADR 0013），
+
 # 所以在那些平台设置 CHORUS_SKIP_DESKTOP_TESTS=1，让本项跳过而不是误报。
 if [ "${CHORUS_SKIP_DESKTOP_TESTS:-0}" = "1" ]; then
   tests_actual=""
@@ -504,5 +529,7 @@ if [ -f scripts/clean-cache.sh ]; then
     echo "ok   clean-cache 覆盖跨平台 target 目录"
   fi
 fi
+
+
 
 echo "check-docs OK"
