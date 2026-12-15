@@ -8,6 +8,15 @@
 ## [0.9.126] - 2026-12-15
 
 ### Fixed
+- **第二个 ACP 测试也裸用 expect 调上游 API**（`acp_session_id_recorded_at_creation`），
+  pre-push 时随机红（`API error: 500 providers query failed`）——
+  **同类问题第 4 次**（v0.9.86 / v0.9.98 / v0.9.123 各修一次）。
+  给 `AcpSession::spawn` 的两个调用点都加上跳过保护。
+  - 新增门禁（写了三版才生效）：逐行 grep 漏多行链式调用 → 文件级 `xargs` 踩
+    `set -o pipefail`（无匹配时 xargs 返回非零，整条管道被判未命中）→ 改用显式 `for` 循环
+  - 反向验证：造一个含裸 expect 的测试文件 →
+    `FAIL 测试里 AcpSession::spawn 裸用 expect`
+
 - **`clean-cache.sh` 没覆盖新的跨平台 target**。加了 iOS/wasm 构建后 target 涨到 8.7 GB：
   | 目录 | 大小 |
   | --- | --- |
