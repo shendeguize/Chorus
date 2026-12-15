@@ -7606,6 +7606,24 @@ rn）
   2. README 的 `chorus-ui-kit 占位 crate` 标注**又丢了**（v0.9.103 加过，
      后来被 `git checkout` 冲掉）；门禁如实报 `FAIL 这些空 crate 未在 README 标注为占位`
 
+## V-2026-12-14-584 · v0.9.110 发布（包内文档取传递闭包）— 四平台真实产物验证
+
+- tag `v0.9.110` → **首次发布失败**：Windows 打包报
+  `cp: cannot stat 'CONTRIBUTING.md'\r: No such file or directory`。
+  根因：Windows 上 python `print` 输出 CRLF，下游 `IFS= read -r` 把 `\r` 留在了文件名末尾。
+  修复：`pack-docs.sh` 改用 `sys.stdout.write`，两处调用侧再剥一次 CR；新增门禁查输出无 CR。
+  重打 tag 后成功。
+- **下载四平台真实产物核对**：
+  | 包 | 文档数 |
+  | --- | --- |
+  | aarch64-apple-darwin | 16 |
+  | x86_64-apple-darwin | 16 |
+  | **x86_64-pc-windows-msvc** | **16**（CRLF 修复生效） |
+  | x86_64-unknown-linux-gnu | 16 |
+- 逐个跑 `verify-artifact.sh`：四平台**全部通过**（含 daemon 启动 + 建会话收输出）。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.110
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
