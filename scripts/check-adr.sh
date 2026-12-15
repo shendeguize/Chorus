@@ -42,5 +42,18 @@ for f in docs/adr/00*.md; do
   fi
 done
 
-[ "$fail" = "0" ] && echo "ok   ADR 与实现一致（数据库/容器断言 + 状态行）"
+# 3) 状态仍是 Proposed 的 ADR 必须写明「当前实施状态」或「复核」记录。
+#    实测：0021 写「M1 前二选一」，而项目早已过 M1 —— 决策悬了一年多没人动，
+#    实际走的是 A/B 之外的第三种状态（沿用原依赖），文档里完全查不到。
+for f in docs/adr/00*.md; do
+  case "$(basename "$f")" in 0000-*) continue ;; esac
+  if grep -q '状态：Proposed' "$f"; then
+    if ! grep -qE '当前实施状态|复核' "$f"; then
+      echo "FAIL $(basename "$f") 状态仍是 Proposed 但没有「当前实施状态」或「复核」记录"
+      fail=1
+    fi
+  fi
+done
+
+[ "$fail" = "0" ] && echo "ok   ADR 与实现一致（数据库/容器断言 + 状态行 + 悬空决策复核）"
 exit "$fail"

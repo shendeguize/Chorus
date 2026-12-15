@@ -7388,6 +7388,27 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 14/14 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.103
 
+## V-2026-12-14-571 · 顺差：README 引错的 ADR 编号，与一个悬空一年的决策
+
+- 这轮查「ADR 里承诺但没做的」。25 个 ADR 里 24 个有状态标注，唯一没有的是 README 索引。
+- **查出两处真实问题**：
+  1. **README 引用错 ADR**：Windows 限制写「需要 Job Object，见 **ADR 0021**」，
+     而 Job Object 实际在 **ADR 0020**（标题就叫「进程树回收语义：进程组 / Job Object」）。
+     ADR 0021 讲的是 PTY 依赖 vendor vs 替换，跟 Job Object 无关。
+  2. **ADR 0021 是个悬空决策**：状态 `Proposed`，正文写「M1 前二选一」——
+     而项目早已过 M1（当前 v0.9.103）。核实实现：`chorus-host` 仍写着
+     `portable-pty.workspace = true`，**A（vendor）和 B（切换到 pty-process）都没做**，
+     走的是第三种状态：沿用原依赖。文档里完全查不到这件事。
+- 修复：
+  - README 引用改 0020
+  - ADR 0021 状态改为 `Accepted（部分落地）` 并补「当前实施状态」一节，
+    如实写明「A/B 都还没执行，是权衡而非遗忘」，以及真正的触发条件
+- 新增门禁（check-adr 第 3 项）：**状态仍是 Proposed 的 ADR 必须写明
+  「当前实施状态」或「复核」记录**。反向验证：把 0021 改回 Proposed 并清掉复核词 →
+  `FAIL 0021-pty-dependency-strategy.md 状态仍是 Proposed 但没有复核记录`。
+- 注：README 的「编号存在但内容不符」这类错误无法自动检测（编号是有效的），
+  只能靠人工核对；本轮就是这样发现的。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
