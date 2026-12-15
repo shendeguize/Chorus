@@ -7624,6 +7624,24 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.110
 
+## V-2026-12-14-585 · 包内「先读我」把用户指向不存在的 ADR
+
+- 换方向查「用户拿到平台包后第一眼看到什么」，下载 Windows 包解压：
+  ```
+  先读我-WINDOWS-NOT-READY.txt   ← 用户会先看这个
+  ```
+- **查出两处**：
+  1. 说明里写「Windows 需 Job Object，**见 ADR-0021**」—— 与 README 同一个错误
+     （Job Object 在 **0020**，0021 讲 PTY 选型）
+  2. 说明写「详见 **docs/adr/0021**」，但**包里只有 ADR 0001**，
+     用户按提示去找根本找不到
+- 修复：Windows 说明改为 `ADR 0020` 并去掉指向包内不存在的路径；
+  Linux 说明同样把 `docs/adr/0013` 改成不依赖包内路径的表述。
+- **`check-adr-refs.sh` 原来只扫 `docs/*.md`，不扫 `*.txt`** ——
+  而平台说明恰好都是 `.txt`。补上后立刻报出
+  `「Job Object」应指向 ADR 0020，实际写的是 0021`。
+- 反向验证：把 Windows 说明改回 0021 → 被精确拦下；恢复后通过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

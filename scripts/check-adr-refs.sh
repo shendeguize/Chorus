@@ -24,12 +24,15 @@ for f in adr_dir.glob('00*.md'):
 # 收集所有引用：README、docs/*.md、crates/**/*.rs
 targets = [pathlib.Path('README.md')]
 targets += list(pathlib.Path('docs').glob('*.md'))
+# 平台说明模板是 .txt，但它们会在包里直接呈现给用户
+# （Windows/Linux 的「先读我」），引用错了用户会去找不存在的 ADR。
+targets += list(pathlib.Path('docs').glob('*.txt'))
 targets += list(pathlib.Path('crates').rglob('*.rs'))
 
 # 引用处紧邻 ADR 编号的「主题词」——取编号前 12 个字符里的中文名词。
 # 排除「设计依据 / 最小原型 / 见 / 依据」这类**元词汇**：它们描述的是引用关系本身，
 # 不是被引用 ADR 的主题，拿它们去比对必然误报（实测踩到）。
-META = re.compile(r'设计依据|最小原型|依据|见|参见|详见')
+META = re.compile(r'设计依据|最小原型|依据|原因见|见|参见|详见')
 REF = re.compile(r'([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z ]{0,12})\s*[，,]?\s*(?:见\s*)?ADR[- ]?(\d{4})')
 issues = []
 for t in targets:

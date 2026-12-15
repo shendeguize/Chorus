@@ -3,13 +3,13 @@ Chorus — Windows 版本目前不可用
 
 【现状】
 chorus-daemon.exe 能编译，但一运行就会立即退出并打印：
-  chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）
+  chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR 0020）
 
 也就是说：Windows 上还跑不起会话，chorus-cli / chorus-tui 同样无法使用。
 
 【原因】
 进程树回收依赖 Unix 的 setsid/setpgid；Windows 需要 Job Object，尚未实现。
-详见 docs/adr/0021 与 README 的「已知限制」。
+详见 ADR-0020（README「已知限制」一节同此）。
 
 【现在能用什么】
 - macOS（arm64 / intel）：完整可用
