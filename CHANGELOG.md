@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.108] - 2026-12-15
+
+### Fixed
+- **包里没有 `docs/` 目录，而 README 里 10 个链接点开全是 404**。
+  下载 v0.9.107 的包解压只有：
+  ```
+  CHANGELOG.md  LICENSE-APACHE  LICENSE-MIT  README.md
+  chorus-cli    chorus-daemon  chorus-tui
+  ```
+  但包内 README 链接到 `docs/getting-started.md`（上手文档）、
+  `docs/plan/chorus-solution.md`、`docs/assets/*.png` 等 —— **点开直接 404**。
+  - `release.yml` 打包时带上用户真要看的几份：上手文档、架构方案、性能基线、
+    E2E 矩阵、验证日志索引
+  - `verify-artifact.sh` 新增检查：README 链接到的关键文档必须在包内
+  - 验证（两侧都做）：v0.9.107 旧包 → `FAIL 缺 docs/getting-started.md` ×2；
+    按新逻辑模拟打包 → 体检通过
+
+### Note
+`audit-shell-vars.sh` 又抓到一次「变量紧邻中文」（第 3 次在生产中生效）——
+新写的 `echo "FAIL 缺 $doc（…"` 实际运行会 `unbound variable`。
+
 ## [0.9.107] - 2026-12-15
 
 ### Added
