@@ -7438,6 +7438,14 @@ rn）
 - 接入 check-docs；补 audit-gates 的 probe（审计 14 → **15 项**）。
 - 又一次被二进制新鲜度检查救到：改完 `main.rs` 忘 rebuild，冒烟里 `daemon-flags` 直接拒绝执行。
 
+## V-2026-12-14-574 · v0.9.105 发布（ADR 引用按主题校验）
+
+- tag `v0.9.105` → 发布成功（含发布前冒烟）。
+- 本版：补上 v0.9.104 实际未提交的 README 修正；修掉 daemon 里同一处错误；
+  新增 `check-adr-refs.sh`（主题词 + 高风险术语两层判据），审计 15 项。
+- 全量验证：fmt ✓ clippy ✓ 225 tests ✓ check-docs ✓ 门禁审计 15/15 ✓ 冒烟三项 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.105
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
