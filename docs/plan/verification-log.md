@@ -7493,6 +7493,20 @@ rn）
   2. probe 的恢复命令用了 `head -n -3`（Linux GNU 语法），**macOS 的 BSD head 不支持负数**，
      结果把 `check-claims.sh` 改坏、还留下 `.tmp` 残留。改为「造一个临时脚本」而不是改真实文件。
 
+## V-2026-12-14-578 · v0.9.107 发布（验证脚本不许动我的工作区）
+
+- tag `v0.9.107` → 发布成功（含发布前冒烟）。
+- 本版：新增 `check-worktree-safety.sh`，静态禁止验证脚本使用
+  `git checkout --` / `git restore` / `git reset --hard`；审计 16 项。
+- 三项复核：
+  | 项 | 结果 |
+  | --- | --- |
+  | 跑完全套检查后仓库干净 | ✓ |
+  | 有未提交改动时跑全套检查，改动保留 | ✓ |
+  | `git show HEAD:README.md` 含 ADR 0020 | ✓ |
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.107
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
