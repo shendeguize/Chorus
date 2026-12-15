@@ -5,6 +5,34 @@
 
 ## [Unreleased]
 
+## [0.9.121] - 2026-12-15
+
+### Fixed
+- **CI 在 Windows 上红了：unix-only API 少了 cfg 保护**。
+  ```
+  error[E0433]: cannot find `unix` in `os`
+    --> crates/chorus-desktop/src/app.rs:5224
+  5224 |     std::os::unix::net::UnixStream::connect(socket).is_ok()
+  ```
+  v0.9.113 加 `daemon_candidate_paths` 时给那个函数加了 `#[cfg(unix)]`，
+  但**紧邻的 `socket_alive` 忘了加**。macOS 上编译正常，Windows 上直接失败。
+  - 补 `#[cfg(unix)]` + `#[cfg(not(unix))]` 恒 false 的版本
+
+### Added
+- **门禁 `check-cfg-gates.sh`**（审计 16 → **17 项**）：扫描所有
+  `std::os::unix` / `std::os::windows` 用法，检查是否有 cfg 保护。
+  能识别「模块级 cfg」（`#[cfg(windows)] mod win_job;`）与
+  「函数级 cfg」（`#[cfg(unix)] pub fn connect_unix`）。
+
+- iOS 壳的**跳过逻辑**：原来只查 `uname`，缺 Xcode 或无模拟器运行时都算失败；
+  改为明确 `SKIP`，避免把环境缺失当成产品回归。
+
+### Note（写这个检查时踩的三个坑，都是误报）
+1. 只往上看紧邻行 → `#[cfg]` 与 `use` 隔了 3 行就漏判
+2. 遇到 `fn` 就停 → `connect_unix` 的 cfg 标在函数头、`use` 在函数体内，漏判
+3. **不设 fn 边界 → 把上一个函数的 cfg 当成本函数的保护**，
+   **反向验证时不报错**才发现 —— 这是最危险的一种：检查器假绿
+
 ## [0.9.120] - 2026-12-15
 
 ### Fixed
