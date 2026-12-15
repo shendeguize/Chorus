@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## [0.9.117] - 2026-12-15
+
+### Fixed
+- **WASM 目标一直是编译不过的，没人发现**。
+  ```
+  $ cargo build -p chorus-wasm --target wasm32-unknown-unknown
+  error[E0433]: cannot find module or crate `chorus_core` in this scope
+      --> crates/chorus-wasm/src/lib.rs:1011
+  ```
+  v0.9.101 统一字节格式化时，在 wasm 里写了 `chorus_core::report::human_bytes`，
+  但 `chorus-wasm` 没有这个依赖。**默认 `cargo build` 不构建 wasm32 目标，
+  所以本地和 CI 都一直没报** —— 只在真的按 WASM 目标构建时才炸。
+  - 直接加依赖不可行：`chorus-core` → `chorus-host` → `serial2`，**serial2 不能编译到 wasm**
+  - 修复：把**纯格式化函数**（`human_bytes` / `age_label`）从 `chorus-core::report`
+    移到 `chorus-proto`（依赖只有 serde/ciborium，wasm 已经在用它），5 处调用同步更新
+
+### Verified（本轮健壮性核查，三项均健康）
+| 检查项 | 结果 |
+| --- | --- |
+| 协议畸形请求（未知命令 / 空对象 / `cmd: null`） | 全部返回明确错误，无 panic |
+| **50 并发 × 3 轮 = 150 次** | 150/150 成功，fd 数稳定 8（无泄漏） |
+| 强杀 daemon 后 resume | 能看到崩溃前的输出 |
+
+### Note
+迁移时自己踩了一坑：清理 core 里的旧测试时误删 3 个与「多生态成果识别」相关的测试，
+靠 `git show HEAD:文件 | comm` 对比才发现并恢复。
+
 ## [0.9.116] - 2026-12-15
 
 ### Fixed
