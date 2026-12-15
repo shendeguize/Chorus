@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.124] - 2026-12-15
+
+### Fixed
+- **Windows 和 macOS 的 CI 各自卡在不同地方**（前面几版修完后失败点都变了）：
+  | 平台 | 之前 | 现在 | 处置 |
+  | --- | --- | --- | --- |
+  | Windows | clippy（cfg / dead_code） | **上手命令可跑性** | 该检查测 Unix socket 链路，Windows 上 daemon 本就未实现（ADR 0020）→ 加平台 SKIP |
+  | macOS | 上手命令（缺 timeout） | **iOS 薄壳步骤** | `ios-shell.sh` 用 `aarch64-apple-ios-sim` 构建，CI 没装该 target → 脚本内幂等 `rustup target add`，装不上则 SKIP |
+
+- **CI 现在 9/9 全绿**，三平台首次同时通过：
+  ```
+  rust (ubuntu-latest): success    rust (macos-latest): success
+  rust (windows-latest): success   docs hygiene: success
+  cross-check ×3: success          spikes ×2: success
+  ```
+
+### Note
+这几轮连续修的三个问题（cfg 缺保护 / cfg 桩 dead_code / 缺 GNU timeout），
+共同点都是 **本地环境比 CI 环境更"齐全"** ——
+本机装了 coreutils、装了时间戳工具、装了 iOS target，CI 上都没有。
+**"本地全绿"只对本地环境成立。**
+
 ## [0.9.123] - 2026-12-15
 
 ### Fixed
