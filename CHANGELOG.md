@@ -5,6 +5,35 @@
 
 ## [Unreleased]
 
+## [0.9.126] - 2026-12-15
+
+### Fixed
+- **`clean-cache.sh` 没覆盖新的跨平台 target**。加了 iOS/wasm 构建后 target 涨到 8.7 GB：
+  | 目录 | 大小 |
+  | --- | --- |
+  | debug | 3.1G |
+  | aarch64-apple-darwin | 2.0G |
+  | release | 1.8G |
+  | **aarch64-apple-ios-sim** | **1.5G** |
+  | wasm32 | 197M |
+  | windows | 194M |
+
+  而 `clean-cache.sh` 的 grep 结果里 **0 处**提到这些目录 —— 它只清 `target/debug/build`
+  的历史哈希。细看 iOS 那 1540M：`build/` 占 **1254M**（历史哈希）、`incremental` 77M，
+  全是可安全删除的中间缓存。
+  - 增加 `target/*/debug/build` 与 `target/*/debug/incremental` 的清理（只留最新哈希）
+  - 实测：**8960M → 7387M**，其中 iOS target **1540M → 695M**
+- `ci.sh` 的 target 体积提醒阈值 **8 GB → 6 GB**：本地现在要跑 5 个平台 target，
+  正常一轮就到 7 GB 上下，8 GB 提醒太晚。
+
+### Added
+- 门禁：`clean-cache.sh` 必须含 `target/*/debug/build`（覆盖跨平台目录）。
+  反向验证：改掉该模式 → `FAIL clean-cache.sh 未覆盖跨平台 target 目录`
+
+### Note
+写这段清理时被 `audit-shell-vars` **第 3 次**抓到：
+`echo "  将删除 $inc（…）"` 又是变量紧邻中文 → 运行时报 unbound variable。
+
 ## [0.9.125] - 2026-12-15
 
 ### Fixed
