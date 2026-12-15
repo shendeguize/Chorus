@@ -7675,6 +7675,14 @@ rn）
 - **这轮的价值不在「查出 bug」**（逻辑本身是对的），而在**把不可验证的东西变成可验证的**：
   原来这段只能靠启动 GUI 验证（等于没有自动验证），抽成纯函数后每次 CI 都会跑。
 
+## V-2026-12-14-588 · v0.9.112 发布（双击能不能用，现在有测试兜底）
+
+- tag `v0.9.112` → 发布成功（含发布前冒烟）。
+- 本版：把 `autospawn_daemon` 的 daemon 查找逻辑抽成纯函数并补 4 个单测；
+  测试数 225 → **229**。
+- 全量验证：fmt ✓ clippy ✓ 229 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.112
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
