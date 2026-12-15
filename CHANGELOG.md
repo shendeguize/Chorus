@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## [0.9.123] - 2026-12-15
+
+### Fixed
+- **macOS CI 失败：runner 上没有 `timeout` 命令**。日志铁证：
+  ```
+  FAIL 空状态提示不清晰：check-quickstart.sh: line 105: timeout: command not found
+  ```
+  **GitHub 的 `macos-latest` runner 不装 GNU coreutils，没有 `timeout`。**
+  而本机 `/usr/bin/timeout` 存在（额外装的），所以本地 100% 通过 ——
+  这类差异**只在 CI 上暴露**。
+  - 新增 `scripts/lib-timeout.sh` 提供 `run_with_timeout`：
+    有 `timeout` 就用；没有则退化为后台 + 轮询，超时返回 124
+  - **10 个依赖它的脚本**全部接入
+
+### Added
+- 门禁：脚本不得直接调用 `timeout N`，必须走 `run_with_timeout`。
+  反向验证：往 `check-docs.sh` 塞一行 `timeout 5 true` →
+  `FAIL check-docs.sh 直接调用 GNU timeout（macOS runner 没有该命令）`
+
+### Note
+这轮和 v0.9.120 的 cfg 问题、v0.9.122 的 dead_code 问题属于同一类：
+**本地环境比 CI 环境更"齐全"，于是本地全绿而 CI 红。**
+本机装了 coreutils、装了时间戳工具、装了 binaryen —— CI 上都没有。
+
 ## [0.9.122] - 2026-12-15
 
 ### Fixed
