@@ -7833,6 +7833,15 @@ rn）
 - **迁移时自己踩了一坑**：清理 core 里的旧测试时误删 3 个与「多生态成果识别」相关的测试
   （`other_ecosystems_are_recognised` 等），靠 `git show HEAD:文件 | comm` 对比才发现并恢复。
 
+## V-2026-12-14-599 · v0.9.117 发布（WASM 终于编得过）
+
+- tag `v0.9.117` → 发布成功（含发布前冒烟）。
+- 本版：`human_bytes` / `age_label` 移到 chorus-proto，wasm32 目标构建通过；
+  恢复迁移时误删的 3 个测试。
+- 全量验证：fmt ✓ clippy ✓ 242 tests ✓ check-docs ✓
+  **`cargo build -p chorus-wasm --target wasm32-unknown-unknown` 通过**
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.117
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
