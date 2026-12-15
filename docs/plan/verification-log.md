@@ -7353,6 +7353,13 @@ rn）
 - 清理时踩了一个小坑：删函数时留下了孤立的 `///` doc 注释，
   clippy 报 `empty line after doc comment`；desktop 与 tui 各一处，都已改掉。
 
+## V-2026-12-14-568 · v0.9.102 发布（相对时间只有一份实现）
+
+- tag `v0.9.102` → 发布成功（含发布前冒烟）。
+- 本版：`age_label` 移入 core 供两端共享；0 处本地实现、10 处调用。
+- 全量验证：fmt ✓ clippy ✓ **225 tests** ✓ check-docs ✓ 冒烟三项 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.102
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
