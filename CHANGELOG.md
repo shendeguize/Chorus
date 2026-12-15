@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.110] - 2026-12-15
+
+### Fixed
+- **上版补全了一级链接，二级引用仍然漏**。v0.9.109 已让 README 直接链接的
+  14 个文件全部进包，但 `docs/plan/status-snapshot.md` 内部引用的
+  `functional-walkthrough-2026-12-11.md` 依然缺 —— **只走了一步**。
+  - 实测：从 README 出发**递归可达 15 个文件**，而清单只有 13 个
+  - 修复：新增 `scripts/pack-docs.sh` 计算**传递闭包**（顺着链接一直走直到没有新的），
+    `release.yml` 与 `verify-artifact.sh` 共用它
+  - 验证：v0.9.109 已发布包 → `FAIL 这些文档在包内缺失: docs/plan/functional-walkthrough-2026-12-11.md`；
+    按闭包模拟打包 → 全部可打开（21 文件 / 18 MB）
+
+### Fixed（被自己的门禁抓到的两处）
+1. `check-worktree-safety.sh` 把 `audit-gates.sh` 里**故意写的** probe 字符串
+   误判成真在跑 `git checkout` —— 加了排除规则
+2. README 的 `chorus-ui-kit 占位 crate` 标注**又丢了**（v0.9.103 加过，
+   后来被 `git checkout` 冲掉）—— 门禁如实报了 `FAIL`
+
+### Note
+「手写清单」的教训出现了第三层：**清单 → 一级链接 → 传递闭包**。
+每修一层都会发现「还有更深一层」。**从源头推导要推到底**。
+
 ## [0.9.109] - 2026-12-15
 
 ### Fixed
