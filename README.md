@@ -19,7 +19,10 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
   **其中 `claude-acp` 使用 ACP（stdio JSON-RPC）协议**：由 daemon 的 ACP 后端承载
   （握手 initialize/session-new，用户输入包装为 session/prompt），输出同样汇入统一事件流，
   因此桌面 / TUI / Web / WASM 无需差异处理。
-- **插件化交付**：核心只保留地基，全功能由官方插件集预装交付，可逐项禁用；第三方插件跑在 WASM 沙箱里。
+- **插件化交付（部分）**：第三方插件跑在 WASM 沙箱里（签名可选校验，启动时从
+  `<data>/plugins` 扫描加载）。官方插件集 `chorus-plugins-official` 目前是**骨架**
+  （只实现 agent 适配器的探测与启动规格，编译进 daemon），模型 provider / 通知 / 看板等
+  仍在 M2；**尚无「逐项禁用」的机制**（启动时统一加载，没有启停开关）。
 - **自带供给**：凭据加密存于本地数据目录（`master.key` + `vault.enc`，AES 加密），跨设备同步走端到端加密，服务端不见明文。
 
 > 状态：v0（M1 收尾 / M2 进行中）。四个壳（桌面 / TUI / Web / WASM）已对齐同一套能力，

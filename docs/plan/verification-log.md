@@ -8319,6 +8319,29 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.133
 
+## V-2026-12-14-629 · README 说「官方插件集预装交付，可逐项禁用」—— 实际是骨架
+
+- 继续核 README 的能力承诺。README:22 写着：
+  「**插件化交付**：核心只保留地基，全功能由官方插件集**预装交付，可逐项禁用**；
+  第三方插件跑在 WASM 沙箱里」。
+- 逐条核实：
+  | 说法 | 实际 | 结论 |
+  | --- | --- | --- |
+  | 官方插件集「全功能」 | `chorus-plugins-official` 自述「**骨架**」，只有 agent 适配器探测/启动规格 | ❌ 夸大 |
+  | 「预装交付」 | 它是**编译进 daemon 的 Rust crate**，不是 `<data>/plugins` 里的产物 | ❌ 表述失真 |
+  | 「可逐项禁用」 | 全仓无 disable/enable 开关（`grep` 0 处） | ❌ 不存在 |
+  | 第三方跑 WASM 沙箱 | `WasmPlugin::load` 真实存在 | ✅ 对 |
+- 修复 README：改为「插件化交付（部分）」，如实写明骨架状态、编译进 daemon、
+  以及**尚无逐项禁用机制**。
+- **写门禁时自己先说错一次**：我先写成「能逐项加载/卸载」，查代码发现连 unload API
+  也没有，随即改回准确措辞。
+- 新增能力门禁 `check_capability`（在 check-claims-readme 里）：
+  README 出现「可逐项禁用」这类**能力动词承诺**时，crates/ 里必须有对应实现，
+  否则附近必须标注「尚未/规划」。
+- 反向验证：把旧的夸大句加回 README →
+  `FAIL README 声称「插件可逐项禁用」但 crates/ 里找不到对应实现`。
+  第一版证据正则用 `disabled` 被 HTML 的 `option.disabled` 误匹配，已收紧为插件子系统。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

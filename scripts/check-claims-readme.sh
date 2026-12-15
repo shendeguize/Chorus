@@ -46,5 +46,30 @@ if grep -qi "只存 os keychain" README.md; then
   fail=1
 fi
 
+# 3) 能力动词承诺：「可逐项禁用」「可逐项加载」这类说法，代码里必须有对应开关。
+# 实测 v0.9.134：README 写「官方插件集预装交付，可逐项禁用」，而
+# chorus-plugins-official 只是骨架（编译进 daemon）、且没有任何 disable 开关。
+# 这里只查**高置信度的能力动词**，且允许同段标注「尚未/规划」。
+check_capability() { # $1=正则  $2=实现证据正则  $3=描述
+  grep -qiE "$1" README.md || return 0
+  if grep -rqE "$2" crates/ 2>/dev/null; then
+    return 0
+  fi
+  # 附近有「尚未/未实现/规划」就不算夸大
+  local line from to
+  line=$(grep -inE "$1" README.md | head -1 | cut -d: -f1)
+  from=$((line > 4 ? line - 4 : 1)); to=$((line + 4))
+  if sed -n "${from},${to}p" README.md | grep -qE "尚未|未实现|规划|计划中"; then
+    return 0
+  fi
+  echo "FAIL README 声称「${3}」但 crates/ 里找不到对应实现（也没有标注尚未/规划）"
+  fail=1
+}
+
+# 「可逐项禁用」：需要**插件子系统里**存在某种 disable/enabled 开关。
+# 证据正则不能太宽 —— 用 `disabled` 一词会匹配到 HTML 的 `option.disabled = true`
+# （agent 下拉框的禁用），与「插件可逐项禁用」毫无关系（反向验证时实测误判）。
+check_capability "可逐项禁用" "plugins?\.rs.*disable|PluginManager.*disable|fn .*(dis|un)load" "插件可逐项禁用"
+
 [ "$fail" = "0" ] && echo "ok   README 技术断言均有实现或已标注规划"
 exit "$fail"
