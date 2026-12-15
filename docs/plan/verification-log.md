@@ -7446,6 +7446,21 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 225 tests ✓ check-docs ✓ 门禁审计 15/15 ✓ 冒烟三项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.105
 
+## V-2026-12-14-575 · 找到「修正反复丢失」的真正原因：审计脚本自己会冲掉工作区
+
+- 上轮教训是「改了 ≠ 已提交」，这轮系统性核查前几轮修正是否真在 HEAD 里 ——
+  **发现 README 的 ADR 0020 修正又变回 0021 了**，而这已经是第三次。
+- 不再猜，直接复现：改好 README（含 0020）→ 跑一次 `audit-gates.sh` → **README 变回 0021**。
+- **根因**：`audit-gates.sh` 的 probe 用 `git checkout -- README.md` 恢复被破坏的文件 ——
+  `git checkout` 会**丢掉所有未提交的修改**，包括我正要提交的那份。
+  更糟的是它发生在 commit 之前，于是**提交进去的就是被还原后的旧内容**。
+  两个 probe（check-claims-readme、check-quickstart）和 ADR 那个都用这个恢复方式。
+- 修复：全部改为 `cp` 备份 + `mv` 恢复，不触碰 git 索引与工作区状态。
+- 验证：README 修正后跑 audit，**仍保持 0020**；审计 15/15 通过、无残留备份。
+  提交后用 `git show HEAD:README.md` 复核确认这次真的进去了。
+- **这是本轮最有价值的发现**：整整三轮的「修正」都被自己的工具吃掉了，
+  而每次我都以为是别的环节吞的。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
