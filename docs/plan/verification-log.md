@@ -7731,6 +7731,13 @@ rn）
   补两个测试：6 万样本下每位偏离期望不超过 15%；长度与字符集正确。
 - 测试数 233 → **241**。
 
+## V-2026-12-14-592 · v0.9.114 发布（配对码取值均匀）
+
+- tag `v0.9.114` → 发布成功（含发布前冒烟）。
+- 本版：`random_digits` 改用拒绝采样消除模偏差；`chorus-client` 从零测试到 6 个协议断言。
+- 全量验证：fmt ✓ clippy ✓ **241 tests** ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.114
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
