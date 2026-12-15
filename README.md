@@ -38,7 +38,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
 > 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（264 条）。
 >
-> **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0021），
+> **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0020），
 > 二进制能编译但**一运行就退出**并打印说明 —— 即 Windows 目前无法实际使用，
 > 只有 CI 的编译验证。
 > **Linux 上没有桌面壳**（GPUI 的传递依赖 `xattr 0.2.3` 在 Linux 编译失败，

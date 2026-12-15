@@ -86,13 +86,13 @@ probe "check-docs" "scripts/check-docs.sh" \
 
 # README 技术断言：塞一句「本项目使用 Keychain」但没有实现，必须被拦下
 probe "check-claims-readme" "scripts/check-claims-readme.sh" \
-  "printf '\n本项目凭据只存 OS Keychain。\n' >> README.md" \
-  "git checkout -- README.md 2>/dev/null || true"
+  "cp README.md README.md.auditbak && printf '\n本项目凭据只存 OS Keychain。\n' >> README.md" \
+  "mv -f README.md.auditbak README.md"
 
 # 上手命令：在 README 里塞一行「用 / 拼接多条命令」，必须被结构层拦下
 probe "check-quickstart" "scripts/check-quickstart.sh" \
-  "printf 'chorus-cli doctor / config / storage\n' >> README.md" \
-  "git checkout -- README.md 2>/dev/null || true"
+  "cp README.md README.md.auditbak && printf 'chorus-cli doctor / config / storage\n' >> README.md" \
+  "mv -f README.md.auditbak README.md"
 
 # 设计方向：把成果徽章的条件改掉，必须被拦下
 probe "check-design-intent" "scripts/check-design-intent.sh" \
@@ -106,8 +106,9 @@ probe "check-adr-refs" "scripts/check-adr-refs.sh" \
 
 # ADR 一致性：在 ADR 里塞一句「本项目使用 SQLite」的肯定断言，必须被拦下
 probe "check-adr" "scripts/check-adr.sh" \
-  "printf '\n本项目使用 SQLite 做持久化。\n' >> docs/adr/0009-event-log-and-snapshot.md" \
-  "git checkout -- docs/adr/0009-event-log-and-snapshot.md 2>/dev/null || true"
+  "cp docs/adr/0009-event-log-and-snapshot.md docs/adr/0009-event-log-and-snapshot.md.auditbak && \
+   printf '\n本项目使用 SQLite 做持久化。\n' >> docs/adr/0009-event-log-and-snapshot.md" \
+  "mv -f docs/adr/0009-event-log-and-snapshot.md.auditbak docs/adr/0009-event-log-and-snapshot.md"
 
 probe "check-claims" "scripts/check-claims.sh" \
   "sed -i.bak 's/chorus-cli agents/chorus-cli bogus-cmd-xyz/' docs/getting-started.md" \
