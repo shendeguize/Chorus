@@ -7461,6 +7461,20 @@ rn）
 - **这是本轮最有价值的发现**：整整三轮的「修正」都被自己的工具吃掉了，
   而每次我都以为是别的环节吞的。
 
+## V-2026-12-14-576 · v0.9.106 发布（审计不再吃掉我的修改）
+
+- tag `v0.9.106` → 发布成功（含发布前冒烟）。
+- 本版：`audit-gates.sh` 的 probe 恢复方式从 `git checkout --` 改为备份+恢复，
+  三轮都丢的 README 修正终于真正落地。
+- **本次特别复核了三处**（上轮教训：改了≠已提交）：
+  | 位置 | `ADR 0020` 出现次数 |
+  | --- | --- |
+  | `git show HEAD:README.md` | 1 |
+  | `git show v0.9.106:README.md` | 1 |
+  | `git show origin/main:README.md` | 1 |
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 15/15 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.106
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
