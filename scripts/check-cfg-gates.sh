@@ -84,6 +84,36 @@ for f in pathlib.Path('crates').rglob('*.rs'):
             if not guarded:
                 issues.append(f"{f}:{no}: 用了 {api} 但没有 #[cfg({plat})] 保护")
 
+# 反向检查：`#[cfg(not(<平台>))]` 的桩函数在目标平台上不会被调用，
+# 缺 `allow(dead_code)` 会让 `clippy -D warnings` 在那平台上失败。
+# 实测（v0.9.121）：socket_alive / find_running_daemons 的 not(unix) 桩
+# 让 Windows 的 clippy 报 `function is never used` —— 本地 macOS 完全看不到。
+for f in pathlib.Path('crates').rglob('*.rs'):
+    if '/target/' in str(f):
+        continue
+    # examples/ 不参与 `clippy --all-targets -- -D warnings` 的 dead_code 检查
+    if '/examples/' in str(f):
+        continue
+    # 整个模块被 cfg 排除时（如 Windows 上的 `mod server`），里面的桩函数根本不参与编译
+    if f.stem in GATED:
+        cond = GATED[f.stem]
+        if 'unix' in cond or 'windows' in cond:
+            continue
+    lines = f.read_text(errors='replace').split('\n')
+    for no, line in enumerate(lines):
+        if not re.search(r'#\[cfg\(not\((unix|windows)\)\)\]', line):
+            continue
+        # 看紧随的几行里有没有 allow(dead_code)
+        window = '\n'.join(lines[no:no + 4])
+        # 只有**非 pub** 的桩才会触发 dead_code：`pub fn` 属于对外 API，不报。
+        # examples/ 不参与 `clippy --all-targets -- -D warnings` 的同类检查。
+        is_private_fn = re.search(r'\n\s*\s*fn (?!main\b)[a-z_]', window) is not None
+        if 'allow(dead_code)' not in window and is_private_fn:
+            issues.append(
+                f"{f}:{no + 1}: `#[cfg(not(...))]` 的桩函数缺 allow(dead_code)，"
+                "那个平台上 clippy -D warnings 会失败"
+            )
+
 if issues:
     print("FAIL 平台专属 API 缺少 cfg 保护（其他平台会编译失败）：")
     for i in issues[:15]:

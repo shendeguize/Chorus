@@ -7958,6 +7958,27 @@ rn）
 - 顺带修 iOS 的跳过逻辑：原来只查 `uname`，缺 Xcode / 无模拟器运行时会当失败；
   改为明确 SKIP，避免把环境缺失当成产品回归。
 
+## V-2026-12-14-606 · 上轮的 Windows 修复不完整：cfg 桩函数触发 dead_code
+
+- v0.9.121 修了 `socket_alive` 的 cfg 缺失后推上去，**Windows clippy 仍然红**：
+  ```
+  error: function `find_running_daemons` is never used
+  error: function `socket_alive` is never used
+  ```
+  根因：我给这两个函数加了 `#[cfg(not(unix))]` 的桩版本，但那个分支下
+  **调用方整个被 cfg 排除**，桩函数没有任何调用点 → `clippy -D warnings` 报 dead_code。
+  **本地是 macOS，根本看不到这个分支。**
+- 修复：给 `#[cfg(not(unix))]` 的桩加 `#[allow(dead_code)]`。
+- 顺带查出**第三处同类问题**：`autospawn_daemon` 的 not(unix) 桩也缺 allow。
+- `check-cfg-gates.sh` 新增第二条检查：`#[cfg(not(...))]` 的**非 pub 桩函数**
+  必须带 `allow(dead_code)`。
+- 写这条检查时连踩三轮误报，逐一收紧：
+  1. `pub fn` 不会 dead_code → 只查非 pub
+  2. `examples/` 不参与该检查 → 排除
+  3. `main()` 不报 dead_code → 排除
+  4. 整体被 cfg 排除的模块（Windows 上的 `mod server`）→ 跳过
+- 反向验证：去掉 `socket_alive` 桩的 allow → `FAIL ... 缺 allow(dead_code)`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

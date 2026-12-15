@@ -26,7 +26,9 @@ macro_rules! outln {
 /// 用途：用户忘了 `--socket`（或路径写错）时，能直接指出「daemon 其实在那边」，
 /// 而不是让人以为没启动、再起一个。
 /// 非 Unix 平台没有 unix socket（走 --tcp），恒返回空。
+/// `allow(dead_code)`：对应调用点在 `#[cfg(unix)]` 分支里，Windows 上不会用到它。
 #[cfg(not(unix))]
+#[allow(dead_code)]
 fn find_running_daemons() -> Vec<String> {
     Vec::new()
 }

@@ -5226,12 +5226,17 @@ fn socket_alive(socket: &std::path::Path) -> bool {
 }
 
 /// Windows 上没有 unix socket（走 `--tcp`），恒返回 false。
+/// `allow(dead_code)`：Windows 上 `autospawn_daemon` 整个被 cfg 排除，
+/// 这个桩函数不会被调用，但不加 allow 会让 clippy -D warnings 直接失败（实测）。
 #[cfg(not(unix))]
+#[allow(dead_code)]
 fn socket_alive(_socket: &std::path::Path) -> bool {
     false
 }
 
+/// Windows 上没有 unix socket，不做自动拉起。
 #[cfg(not(unix))]
+#[allow(dead_code)]
 fn autospawn_daemon(_options: &Options) -> Option<String> {
     None
 }
