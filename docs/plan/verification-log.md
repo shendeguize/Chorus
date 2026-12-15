@@ -8110,6 +8110,18 @@ rn）
 - 途中还踩了两次：`git checkout` 误把刚修好的 guard 回退；
   把门禁块插进了注释中间 / 排在了 `exit` 之后导致不可达。
 
+## V-2026-12-14-614 · v0.9.126 发布（跨平台缓存会回收，ACP 测试稳了）
+
+- tag `v0.9.126` → **7/7 job 全部成功**。
+- 本版：`clean-cache.sh` 覆盖 iOS/wasm/Windows 的 target（清理实测 8960M→7387M）；
+  第二个 ACP 测试加跳过保护并新增门禁。
+- **过程中的两次 tag 异常**：首次推 tag 时 pre-push 测试红（ACP 抖动）导致 tag 推到了
+  一个旧提交上（`19cc717`，还含裸 expect）；删 tag 重打后指向正确提交。
+  核对：`git show <tag>:...| grep -c 'expect("启动 ACP")'` = 0。
+- 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓；
+  clean-cache 后 target 5.4 GB、磁盘 225 GB。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.126
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
