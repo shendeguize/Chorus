@@ -99,6 +99,11 @@ probe "check-design-intent" "scripts/check-design-intent.sh" \
   "sed -i.bak 's/health.results > 0/health.results > 999/' crates/chorus-desktop/src/app.rs" \
   "mv -f crates/chorus-desktop/src/app.rs.bak crates/chorus-desktop/src/app.rs"
 
+# 工作区安全：给某个验证脚本塞一条 git checkout，必须被拦下
+probe "check-worktree-safety" "scripts/check-worktree-safety.sh" \
+  "printf '#!/usr/bin/env bash\ngit checkout -- README.md\n' > scripts/zz-probe-tmp.sh" \
+  "rm -f scripts/zz-probe-tmp.sh"
+
 # ADR 引用准确性：把 Job Object 的引用改回错误的 0021，必须被拦下
 probe "check-adr-refs" "scripts/check-adr-refs.sh" \
   "sed -i.bak 's/见 ADR 0020）/见 ADR 0021）/' README.md" \
@@ -152,3 +157,4 @@ if [ "$fail" -gt 0 ]; then
   echo "假绿门禁: ${broken[*]}"
   exit 1
 fi
+

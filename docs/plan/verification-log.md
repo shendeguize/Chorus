@@ -7475,6 +7475,24 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 15/15 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.106
 
+## V-2026-12-14-577 · 把「验证脚本不能吞掉工作区」做成门禁
+
+- 上轮查出根因：`audit-gates.sh` 的 probe 用 `git checkout --` 恢复，会丢弃未提交修改。
+  这轮把它变成**机器可查的规则**，而不是只靠记性。
+- 先做了两项实测核对：
+  | 检查 | 结果 |
+  | --- | --- |
+  | 跑完全套检查后仓库是否干净 | ✓ 干净（无残留文件） |
+  | **有未提交改动时跑全套检查** | ✓ 改动保留 |
+- 新增 `scripts/check-worktree-safety.sh`：静态扫描所有 `scripts/*.sh`，
+  出现 `git checkout --` / `git restore` / `git reset --hard` 就报错。
+  接入 check-docs，审计 15 → **16 项**。
+- **写这个检查时踩了两个坑**：
+  1. 第一版把「跑一遍审计看改动还在不在」写成审计脚本内部的第 7 项自检 ——
+     **审计调用自己 → 无限递归**，跑了两分钟才被我发现并终止。改为独立脚本做静态检查。
+  2. probe 的恢复命令用了 `head -n -3`（Linux GNU 语法），**macOS 的 BSD head 不支持负数**，
+     结果把 `check-claims.sh` 改坏、还留下 `.tmp` 残留。改为「造一个临时脚本」而不是改真实文件。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

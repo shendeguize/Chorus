@@ -438,4 +438,13 @@ if [ -x scripts/check-adr-refs.sh ]; then
   fi
 fi
 
+# 验证脚本不得丢弃未提交改动（v0.9.106 三轮修正都因此丢失）
+if [ -x scripts/check-worktree-safety.sh ]; then
+  if ! ./scripts/check-worktree-safety.sh >/tmp/chorus-wtsafe.log 2>&1; then
+    echo "FAIL 验证脚本会丢弃工作区改动:"; head -5 /tmp/chorus-wtsafe.log; fail=1
+  else
+    tail -1 /tmp/chorus-wtsafe.log
+  fi
+fi
+
 echo "check-docs OK"
