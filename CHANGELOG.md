@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.119] - 2026-12-15
+
+### Fixed
+- **移动端绑定从不在 CI 里验证**。`cargo test --workspace` 覆盖了全部 crate 的
+  编译与单测，但**交付产物**另说：
+  | 产物 | CI 是否验证 |
+  | --- | --- |
+  | wasm 包 | v0.9.118 刚接入 |
+  | **uniffi Swift / Kotlin 绑定** | **从未验证**（0 处提及 bindgen） |
+
+  而 README 明确承诺「Swift 与 Kotlin 绑定均可生成」—— **这条承诺没有任何自动化支撑**。
+  - `ci.yml` 的 docs job 新增「移动端绑定生成（Swift + Kotlin）」：
+    构建 `chorus-mobile-core` → 找到 dylib → 两种语言各生成一次 → 断言产物非空
+  - 本地模拟同一段脚本：**swift 3 个文件（.swift/.h/.modulemap）、
+    kotlin 1 个 1878 行的 .kt**
+
+### Note
+和 v0.9.118 的 wasm 是同一类问题：**只测「能编译」，不测「产物能产出来」**。
+README 里承诺的每一样交付物，都该有一条 CI 步骤真的把它产出来一次。
+
 ## [0.9.118] - 2026-12-15
 
 ### Fixed
