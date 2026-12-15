@@ -8311,6 +8311,14 @@ rn）
 - 新增门禁：检测「条件赋值 + 下一行展开该变量」模式。反向验证：改回旧写法 →
   `FAIL 这些门禁在失败时会用未赋值的变量打印 ok 行：check-hints.sh:44`。
 
+## V-2026-12-14-628 · v0.9.133 发布（门禁失败时不再伪装成功）
+
+- tag `v0.9.133` → **7/7 job 全部成功**。
+- 本版：`check-hints` / `check-reachability` 失败时不再打印 ok 行、不再 unbound variable；
+  新增门禁检测「条件赋值 + 展开」模式。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.133
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
