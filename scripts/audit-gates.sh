@@ -84,6 +84,14 @@ probe "check-docs" "scripts/check-docs.sh" \
   "sed -i.bak -E 's/[0-9]+ 个测试/99999 个测试/' README.md" \
   "mv -f README.md.bak README.md"
 
+# 末段门禁失败必须反映到退出码。
+# 实测（v0.9.132）：check-docs 结尾曾没有 `exit $fail`，第 457 行之后的 24 个门禁
+# 即使输出 FAIL，脚本退出码仍是 0 —— CI 与 ci.sh 只看退出码，等于全部失效。
+# 这里专门破坏**末段**的一个门禁（README 的 spike 数），确认脚本确实返回非零。
+probe "check-docs 末段门禁" "scripts/check-docs.sh" \
+  "sed -i.bak 's/\*\*8 个 spike\*\*/**6 个 spike**/' README.md" \
+  "mv -f README.md.bak README.md"
+
 # README 技术断言：塞一句「本项目使用 Keychain」但没有实现，必须被拦下
 probe "check-claims-readme" "scripts/check-claims-readme.sh" \
   "cp README.md README.md.auditbak && printf '\n本项目凭据只存 OS Keychain。\n' >> README.md" \
