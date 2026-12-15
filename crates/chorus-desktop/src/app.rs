@@ -5196,6 +5196,30 @@ fn save_window_size(cx: &mut gpui::AsyncApp, weak: &gpui::WeakEntity<Desktop>) {
 /// 尝试自动拉起 daemon（GUI 双击场景）。
 /// 返回 Some(说明) 表示我们启动了它；连接失败/已在跑返回 None。
 #[cfg(unix)]
+/// daemon 二进制的候选路径（按优先级）。
+///
+/// 这是「双击 .app 后能不能自动拉起 daemon」的关键：
+/// - `.app/Contents/MacOS/` 下 daemon 与 desktop 同目录（打包时就是这么放的）
+/// - 开发时在 `target/debug` 或 `target/release`
+///
+/// 抽成纯函数是为了能单测 —— 原来这段逻辑内联在 `autospawn_daemon` 里，
+/// 只能靠真的启动 GUI 才能验证，而 GUI 在无窗口会话的环境里根本跑不起来。
+#[cfg(unix)]
+fn daemon_candidate_paths(
+    self_dir: &std::path::Path,
+    cwd: Option<&std::path::Path>,
+) -> Vec<std::path::PathBuf> {
+    let mut candidates = vec![
+        self_dir.join("chorus-daemon"),
+        self_dir.join("../MacOS/chorus-daemon"),
+    ];
+    if let Some(cwd) = cwd {
+        candidates.push(cwd.join("target/debug/chorus-daemon"));
+        candidates.push(cwd.join("target/release/chorus-daemon"));
+    }
+    candidates
+}
+
 fn socket_alive(socket: &std::path::Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
 }
@@ -5227,14 +5251,8 @@ fn autospawn_daemon(options: &Options) -> Option<String> {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             std::path::PathBuf::from(home).join(".chorus")
         });
-    let mut candidates = vec![
-        self_dir.join("chorus-daemon"),
-        self_dir.join("../MacOS/chorus-daemon"),
-    ];
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("target/debug/chorus-daemon"));
-        candidates.push(cwd.join("target/release/chorus-daemon"));
-    }
+    let cwd = std::env::current_dir().ok();
+    let candidates = daemon_candidate_paths(&self_dir, cwd.as_deref());
     let binary = candidates
         .into_iter()
         .find(|path| path.is_file())
@@ -6799,5 +6817,57 @@ mod worktree_merge_tests {
             plain.split("/.chorus/worktrees/").next().unwrap_or(plain),
             "/tmp/other"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod autospawn_tests {
+    use super::daemon_candidate_paths;
+    use std::path::Path;
+
+    /// 打包后的 `.app` 里 daemon 与 desktop 同目录 —— 必须排在第一顺位，
+    /// 否则双击 App 会找不到 daemon（v0.9.47 就踩过：.app 里根本没打进去）。
+    #[test]
+    fn daemon_candidates_prefer_bundle_dir() {
+        let self_dir = Path::new("/Applications/Chorus.app/Contents/MacOS");
+        let paths = daemon_candidate_paths(self_dir, None);
+        assert_eq!(
+            paths[0],
+            Path::new("/Applications/Chorus.app/Contents/MacOS/chorus-daemon")
+        );
+    }
+
+    /// 兼容另一种布局：daemon 放在 `../MacOS/`（某些打包方式会这样）。
+    #[test]
+    fn daemon_candidates_include_parent_macos() {
+        let self_dir = Path::new("/Applications/Chorus.app/Contents/Resources");
+        let paths = daemon_candidate_paths(self_dir, None);
+        assert!(paths.iter().any(|p| p.ends_with("MacOS/chorus-daemon")));
+    }
+
+    /// 开发场景：从 target/debug 找；两个 profile 都要覆盖。
+    #[test]
+    fn daemon_candidates_cover_dev_profiles() {
+        let self_dir = Path::new("/repo/target/debug");
+        let cwd = Path::new("/repo");
+        let paths = daemon_candidate_paths(self_dir, Some(cwd));
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("target/debug/chorus-daemon"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("target/release/chorus-daemon"))
+        );
+    }
+
+    /// 找不到 cwd 时不能 panic，且至少保留 bundle 内的两个候选。
+    #[test]
+    fn daemon_candidates_survive_missing_cwd() {
+        let self_dir = Path::new("/x/Contents/MacOS");
+        let paths = daemon_candidate_paths(self_dir, None);
+        assert_eq!(paths.len(), 2);
     }
 }

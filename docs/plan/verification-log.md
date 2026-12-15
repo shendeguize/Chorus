@@ -7658,6 +7658,23 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.111
 
+## V-2026-12-14-587 · 补上上轮没验证完的关键路径：`.app` 怎么找到 daemon
+
+- 上轮想验证「双击 `.app` 后 daemon 能否被自动拉起」，但 GPUI 需要真实窗口会话，
+  在我的工具环境里跑不起来，`autospawn` 从未被触发 —— 验证失败，结论悬空。
+- **这轮换了个可验证的角度**：`autospawn_daemon` 的**查找逻辑**是纯计算，
+  不需要 GUI。把它内联的候选路径生成抽成 `daemon_candidate_paths()`，然后单测覆盖。
+- 补的 4 个断言：
+  | 场景 | 断言 |
+  | --- | --- |
+  | 打包后的 `.app` | daemon 与 desktop 同目录时排在**第一顺位** |
+  | 另一种布局 | 也覆盖 `../MacOS/chorus-daemon` |
+  | 开发场景 | 同时覆盖 `target/debug` 与 `target/release` |
+  | 取不到 cwd | 不 panic，至少保留 bundle 内两个候选 |
+- 测试数 225 → **229**。
+- **这轮的价值不在「查出 bug」**（逻辑本身是对的），而在**把不可验证的东西变成可验证的**：
+  原来这段只能靠启动 GUI 验证（等于没有自动验证），抽成纯函数后每次 CI 都会跑。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
