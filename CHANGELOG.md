@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.125] - 2026-12-15
+
+### Fixed
+- **本地 `ci.sh` 又落后于 CI**。实测只跑 **7 步**：
+  ```
+  cargo fmt / clippy / test / docs facts / gate self-audit / Windows 交叉检查 / ok
+  ```
+  而 v0.9.118–124 期间 CI 陆续加了 **wasm 构建、uniffi 绑定生成、iOS 壳** 三项 ——
+  **本地「全绿」依旧不含它们**。（和 v0.9.94「门禁藏在 --cross 后面」是同一个病。）
+  - `ci.sh` 默认路径补三步，实测跑通：
+    ```
+    ==> WASM 构建        build-wasm OK (final=250584, limit 260000)
+    ==> 移动端绑定生成    ok uniffi swift（3 个）/ kotlin（1 个）
+    ==> iOS 薄壳          ios-shell-verify OK: 模拟器内的壳真实连上 daemon
+    ```
+
+### Added
+- 门禁：`ci.sh` 必须包含 `chorus-wasm/build.sh`、`chorus-uniffi-bindgen`、
+  `ios-shell.sh` 三个 token。反向验证：改掉其一 →
+  `FAIL scripts/ci.sh 缺少交付产物步骤: chorus-uniffi-bindgen`
+
+### Changed
+- 统一 iOS 步骤的失败策略：`--e2e` 分支里是「失败则提示跳过」，新加的那步却是 `exit 1`。
+  改为一致 —— iOS 依赖模拟器/SDK，缺了不该判失败；真正的可用性由 CI 的 macOS runner 兜底。
+
 ## [0.9.124] - 2026-12-15
 
 ### Fixed
