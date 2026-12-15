@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.109] - 2026-12-15
+
+### Fixed
+- **上一版只补了 5 份文档，包内仍有 8 个 404**。把 README 里所有相对链接逐个比对包内容：
+  ```
+  CONTRIBUTING.md  SECURITY.md  TRADEMARKS.md
+  docs/adr/0001-naming-and-positioning.md
+  docs/assets/desktop-shell.png  docs/assets/web-shell.png   ← 产品截图
+  docs/plan/status-snapshot.md   docs/plan/verification-log.md
+  ```
+  - **根因是「硬编码清单会长歪」**：上一版我挑了 5 份「觉得重要的」，而 README 实际引用 13 个
+  - 修复两侧都改成**从 README 推导**而不是手写清单：
+    1. `release.yml` 按完整清单逐个复制（缺文件时打印警告）
+    2. `verify-artifact.sh` 改为**遍历 README 里每一个相对链接**逐个验证
+  - 验证：v0.9.108 已发布的包 → 列出 8 个缺失、体检未通过；
+    按新逻辑模拟打包 → 全部可打开、体检通过（19 MB）
+
+### Note
+同一个教训已经出现三次（v0.9.108 补 5 份、本轮发现还有 8 个、以及此前多轮「修一处漏一处」）：
+**手写清单 vs 从源头推导**。后者不会漏。
+
 ## [0.9.108] - 2026-12-15
 
 ### Fixed
