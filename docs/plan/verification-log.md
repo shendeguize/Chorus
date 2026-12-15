@@ -7758,6 +7758,13 @@ rn）
 - 另外核对了 `EventRecord` 的长度字段：`payload.len() as u32` 前有
   `MAX_FRAME_LEN` 检查，安全，无需改动。
 
+## V-2026-12-14-594 · v0.9.115 发布（不再接受零尺寸终端）
+
+- tag `v0.9.115` → 发布成功（含发布前冒烟）。
+- 本版：`resize` 校验 `1..=65535`，消除 `as u16` 静默截断。
+- 全量验证：fmt ✓ clippy ✓ 241 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.115
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
