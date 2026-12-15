@@ -7700,6 +7700,13 @@ rn）
   但 `now_unix()` 只有秒精度、`parse_time_ms` 内部用毫秒，差了 12~169ms
   导致假失败。容差放宽到 2 秒才稳定 —— **测试写错也会报「产品有 bug」**。
 
+## V-2026-12-14-590 · v0.9.113 发布（极大 TTL 不再打崩 CLI）
+
+- tag `v0.9.113` → 发布成功（含发布前冒烟）。
+- 本版：`parse_time_ms` 改用 `checked_mul`，极端输入不再 panic；CLI 首次有测试。
+- 全量验证：fmt ✓ clippy ✓ **233 tests** ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.113
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
