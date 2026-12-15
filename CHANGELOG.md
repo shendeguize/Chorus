@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.106] - 2026-12-15
+
+### Fixed
+- **门禁审计会冲掉未提交的修改——三轮修正都是这样丢的**。
+  `audit-gates.sh` 的 probe 用 `git checkout -- <文件>` 恢复被破坏的文件，
+  而 `git checkout` 会**丢掉所有未提交的修改**，包括正要提交的那份。
+  更糟的是它发生在 commit 之前，于是**提交进去的就是被还原后的旧内容**。
+  - 实测复现：改好 README（含 `ADR 0020`）→ 跑一次 `audit-gates.sh`
+    → **README 变回 `ADR 0021`**
+  - 影响 3 个 probe：`check-claims-readme`、`check-quickstart`、`check-adr`
+  - 修复：全部改为 `cp` 备份 + `mv` 恢复，不触碰 git 状态
+  - 验证：README 修正后跑 audit **仍保持 0020**；审计 15/15、无残留备份；
+    提交后用 `git show HEAD:README.md` 复核确认这次真的进去了
+
+- 补上 v0.9.104/105 三轮都没提交成功的 README 修正（`ADR 0021` → `ADR 0020`）。
+
+### Note
+这是本轮最有价值的发现：**整整三轮的「修正」都被自己的工具吃掉了**，
+而每次我都以为是别的环节吞的。
+
 ## [0.9.105] - 2026-12-15
 
 ### Fixed
