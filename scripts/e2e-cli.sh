@@ -4,6 +4,7 @@ set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh
 
 cargo build --quiet -p chorus-daemon -p chorus-cli
 

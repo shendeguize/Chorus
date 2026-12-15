@@ -4,7 +4,8 @@
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 [ "$(uname)" = "Darwin" ] || { echo "e2e-gpui-spike SKIP（仅 macOS）"; exit 0; }
@@ -19,7 +20,7 @@ spike="spikes/m0/s1-gpui"
 
 log=$(mktemp /tmp/chorus-gpui-spike.XXXXXX)
 set +e
-timeout 60 "$spike/target/debug/chorus-spike-s1-gpui" >"$log" 2>&1
+run_with_timeout 60 "$spike/target/debug/chorus-spike-s1-gpui" >"$log" 2>&1
 status=$?
 set -e
 if [ "$status" -eq 124 ]; then

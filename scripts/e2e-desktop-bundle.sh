@@ -4,7 +4,8 @@ set -euo pipefail
 
 [ "$(uname)" = "Darwin" ] || { echo "e2e-desktop-bundle SKIP（仅 macOS）"; exit 0; }
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 # 二进制必须比源码新：本项目多次出现「改完没 rebuild 就测，读到旧二进制」（3 次）。
@@ -68,7 +69,7 @@ PY
 # 开窗冒烟（自动退出）
 if command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
   set +e
-  timeout 60 "$app/Contents/MacOS/chorus-desktop" --socket "$out/d.sock" --auto-quit-ms 1200 >"$out/gui.log" 2>&1
+  run_with_timeout 60 "$app/Contents/MacOS/chorus-desktop" --socket "$out/d.sock" --auto-quit-ms 1200 >"$out/gui.log" 2>&1
   gui_status=$?
   set -e
   [ "$gui_status" -eq 0 ] || { echo "打包应用开窗失败: $gui_status"; tail -8 "$out/gui.log"; exit 1; }

@@ -12,6 +12,9 @@
 # 这类问题只有真的照抄跑一遍才能发现 —— 读代码时每一步都正确。
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# GitHub 的 macos-latest runner 没有 GNU timeout；本机装过就一切正常 ——
+# 这类差异只在 CI 暴露（v0.9.122 实测：line 105: timeout: command not found）。
+. ./scripts/lib-timeout.sh
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/chorus-qs.XXXXXX")
 sock="$work/d.sock"
@@ -102,7 +105,7 @@ empty_sock="$work/empty.sock"
 "$DAEMON" --socket "$empty_sock" --data-dir "$work/empty" >"$work/e.log" 2>&1 &
 pids="$pids $!"
 for _ in $(seq 1 60); do grep -q READY "$work/e.log" 2>/dev/null && break; sleep 0.1; done
-msg=$(timeout 10 "$TUI" --socket "$empty_sock" --snapshot </dev/null 2>&1 || true)
+msg=$(run_with_timeout 10 "$TUI" --socket "$empty_sock" --snapshot </dev/null 2>&1 || true)
 printf '%s' "$msg" | grep -qE "没有会话|demo" \
   && ok "空状态提示可用（提到 --demo）" \
   || bad "空状态提示不清晰：$(printf '%s' "$msg" | head -1)"

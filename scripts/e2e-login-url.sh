@@ -7,7 +7,8 @@ set -euo pipefail
 cursor_bin="/Applications/Cursor.app/Contents/Resources/app/bin/cursor"
 [ -x "$cursor_bin" ] || { echo "e2e-login-url SKIP（未安装 Cursor）"; exit 0; }
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-desktop -p chorus-tui
@@ -44,13 +45,13 @@ if ! $CLI --socket "$tmp/d.sock" snapshot "$sid" 2>/dev/null | grep -q "loginDee
 fi
 
 # 1) TUI：状态栏折叠成长度提示（完整 URL 放不下，由 Ctrl+U 复制）
-tui_line=$(timeout 25 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 800 --session "$sid" | tail -1)
+tui_line=$(run_with_timeout 25 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 800 --session "$sid" | tail -1)
 printf '%s' "$tui_line" | tr -d ' ' | grep -qE "复制链接（[0-9]{3}字符）" \
   || { echo "TUI 未给出登录复制提示: $tui_line"; exit 1; }
 echo "tui-login-hint-ok: 状态栏给出复制提示（含完整长度）"
 
 # 2) 桌面：状态栏提取的 URL 应与 TUI 一致
-timeout 45 "$DESKTOP" --socket "$tmp/d.sock" --copy-url-demo --auto-quit-ms 16000 \
+run_with_timeout 45 "$DESKTOP" --socket "$tmp/d.sock" --copy-url-demo --auto-quit-ms 16000 \
   >"$tmp/gui.log" 2>&1 || true
 desktop_len=$(grep -oE "copy-url-demo url_len=[0-9]+" "$tmp/gui.log" | sed 's/.*=//' | head -1)
 [ "${desktop_len:-0}" -ge 100 ] || { echo "桌面未拼回完整链接（len=${desktop_len:-0}）"; grep copy-url "$tmp/gui.log" || true; exit 1; }

@@ -7979,6 +7979,23 @@ rn）
   4. 整体被 cfg 排除的模块（Windows 上的 `mod server`）→ 跳过
 - 反向验证：去掉 `socket_alive` 桩的 allow → `FAIL ... 缺 allow(dead_code)`。
 
+## V-2026-12-14-607 · macOS runner 上没有 `timeout`，本机装了所以一直全绿
+
+- v0.9.122 发布后 CI 仍有两处红：Windows 与 **macOS**（macOS 是新出现的）。
+- macOS 失败在「上手命令可跑性」。日志给出了铁证：
+  ```
+  FAIL 空状态提示不清晰：check-quickstart.sh: line 105: timeout: command not found
+  ```
+- **根因：GitHub 的 `macos-latest` runner 不装 GNU coreutils，没有 `timeout` 命令。**
+  而我本机 `/usr/bin/timeout` 存在（额外装的），所以本地 100% 通过。
+  这类差异**只在 CI 上暴露**，和 v0.9.120 的 cfg 问题是同一个性质。
+- 修复：新增 `scripts/lib-timeout.sh` 提供 `run_with_timeout`（有 timeout 就用，
+  没有则退化为后台 + 轮询，超时返回 124），并把 **10 个依赖它的脚本**全部接入。
+- 新增门禁：`check-worktree-safety.sh` 追加一条 —— 脚本不得直接调用 `timeout N`，
+  必须走 `run_with_timeout`。反向验证：往 `check-docs.sh` 塞一行 `timeout 5 true`
+  → `FAIL check-docs.sh 直接调用 GNU timeout（macOS runner 没有该命令）`。
+- 顺带修：`lib-timeout.sh` 缺 shebang 导致 shellcheck 报 error 级问题。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

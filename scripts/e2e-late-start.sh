@@ -3,7 +3,8 @@
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
@@ -71,7 +72,7 @@ grep -o "CDP-PASS.*" "$tmp/wasm.out" | tail -1
 if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
   cargo build --quiet -p chorus-desktop
   set +e
-  CHORUS_DESKTOP_DEBUG=1 timeout 60 ./target/debug/chorus-desktop --socket "$tmp/d.sock" --auto-quit-ms 2000 >"$tmp/desk.log" 2>&1
+  CHORUS_DESKTOP_DEBUG=1 run_with_timeout 60 ./target/debug/chorus-desktop --socket "$tmp/d.sock" --auto-quit-ms 2000 >"$tmp/desk.log" 2>&1
   desk_status=$?
   set -e
   [ "$desk_status" -eq 0 ] || { echo "桌面后启动场景退出码异常: $desk_status"; tail -8 "$tmp/desk.log"; exit 1; }

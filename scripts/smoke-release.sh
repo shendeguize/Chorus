@@ -6,12 +6,13 @@
 # 这里挑最快的三个端到端，覆盖「启动参数生效 / 三端能连上 / worktree 合并」。
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh
 
 fail=0
 run() {
   local name=$1 script=$2
   printf '  %-26s ' "$name"
-  if timeout 600 "./scripts/$script" >"/tmp/smoke-$script.log" 2>&1; then
+  if run_with_timeout 600 "./scripts/$script" >"/tmp/smoke-$script.log" 2>&1; then
     echo "ok"
   else
     echo "FAIL（日志 /tmp/smoke-$script.log）"

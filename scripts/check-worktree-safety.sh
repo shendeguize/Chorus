@@ -29,7 +29,20 @@ for f in scripts/*.sh; do
   fi
 done
 
+# 依赖 GNU `timeout`：macOS runner 上**没有**这个命令（GitHub 的 macos-latest
+# 不装 coreutils），而本机若装过就一切正常 —— v0.9.122 实测就是这样在 CI 上失败的。
+# 允许通过 scripts/lib-timeout.sh 的 `run_with_timeout` 间接使用。
+for f in scripts/*.sh; do
+  case "$(basename "$f")" in lib-timeout.sh|check-worktree-safety.sh) continue ;; esac
+  hits=$(grep -nE '(^|[^_[:alnum:]-])timeout +[0-9]' "$f" 2>/dev/null | grep -v '^\s*#' || true)
+  if [ -n "$hits" ]; then
+    echo "FAIL $(basename "$f") 直接调用 GNU timeout（macOS runner 没有该命令）："
+    printf '%s\n' "$hits" | head -2 | sed 's/^/    /'
+    fail=1
+  fi
+done
+
 if [ "$fail" = "0" ]; then
-  echo "ok   验证脚本不会丢弃未提交改动"
+  echo "ok   验证脚本不会丢弃未提交改动，且不依赖 GNU timeout"
 fi
 exit "$fail"

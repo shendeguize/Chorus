@@ -16,7 +16,8 @@ if [ "${CHORUS_REAL_PROMPT:-0}" != "1" ]; then
 fi
 command -v claude >/dev/null 2>&1 || { echo "e2e-real-agent-prompt SKIP（未安装 claude）"; exit 0; }
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui
@@ -40,14 +41,14 @@ wait_for() { # wait_for <grep 模式> <秒数>
   local pattern="$1" limit="$2" i
   for i in $(seq 1 "$limit"); do
     sleep 1
-    if timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" \
+    if run_with_timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" \
       2>/dev/null | tr -d ' ' | grep -q "$pattern"; then return 0; fi
   done
   return 1
 }
 
 # 1) 信任页 → 状态栏提示
-wait_for "询问是否信任目录" 25 || { echo "未出现信任提示"; timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" | tail -3; exit 1; }
+wait_for "询问是否信任目录" 25 || { echo "未出现信任提示"; run_with_timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" | tail -3; exit 1; }
 echo "real-prompt-trust-hint-ok: 检测到信任页"
 
 # 2) 接受信任（↓ 选 Yes → Enter）
@@ -61,7 +62,7 @@ echo "real-prompt-repl-ok: 已进入 REPL"
 # 3) 关键回归：进入 REPL 后「信任提示」必须消失（曾是永久卡住的缺陷）
 for _ in $(seq 1 20); do
   sleep 1
-  tail_line=$(timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 300 --session "$sid" | tail -1)
+  tail_line=$(run_with_timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 300 --session "$sid" | tail -1)
   if ! printf '%s' "$tail_line" | tr -d ' ' | grep -q "询问是否信任目录"; then
     echo "real-prompt-hint-cleared-ok: 进入 REPL 后信任提示已清除"
     break
@@ -78,7 +79,7 @@ $CLI --socket "$tmp/d.sock" send "$sid" $'\r' >/dev/null
 
 wait_for "$marker" 45 || {
   echo "模型未在限期内回复 $marker"
-  timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" | tail -12
+  run_with_timeout 20 "$TUI" --socket "$tmp/d.sock" --snapshot --wait-ms 400 --session "$sid" | tail -12
   exit 1
 }
 echo "real-prompt-reply-ok: 模型回复了 $marker"

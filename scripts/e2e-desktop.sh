@@ -3,7 +3,8 @@
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 . scripts/lib-e2e.sh
 cd "$repo"
 
@@ -107,7 +108,7 @@ PY
 if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
   # 2a) 自动退出冒烟：窗口创建 + 存活
   set +e
-  timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 1500 >"$tmp/gui.log" 2>&1
+  run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 1500 >"$tmp/gui.log" 2>&1
   gui_status=$?
   set -e
   [ "$gui_status" -eq 0 ] || { echo "桌面窗口退出码异常: $gui_status"; tail -8 "$tmp/gui.log"; exit 1; }
@@ -118,7 +119,7 @@ if [ "$(uname)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1 && xcrun -f met
   # 2a2) 窗口尺寸记忆：预置 1240x800 → 启动后应读取并回写该尺寸（而非默认 1180x780）
   printf '{"width":1240.0,"height":800.0,"rem":19.0}' >"$tmp/window-state.json"
   set +e
-  CHORUS_DESKTOP_STATE="$tmp/window-state.json" timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 3000 >"$tmp/gui-state.log" 2>&1
+  CHORUS_DESKTOP_STATE="$tmp/window-state.json" run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 3000 >"$tmp/gui-state.log" 2>&1
   state_status=$?
   set -e
   [ "$state_status" -eq 0 ] || { echo "窗口尺寸记忆场景退出码异常: $state_status"; tail -8 "$tmp/gui-state.log"; exit 1; }
@@ -134,7 +135,7 @@ PY
   # 2a3) 新建会话对话框：--dialog-demo 走「打开对话框→选 shell→提交」路径
   # （E2E 不启动真实 agent CLI，避免消耗账号额度；真实映射由单测覆盖）
   set +e
-  CHORUS_DESKTOP_DEBUG=1 timeout 30 $DESKTOP --socket "$tmp/d.sock" --dialog-demo --auto-quit-ms 3000 >"$tmp/gui-dialog.log" 2>&1
+  CHORUS_DESKTOP_DEBUG=1 run_with_timeout 30 $DESKTOP --socket "$tmp/d.sock" --dialog-demo --auto-quit-ms 3000 >"$tmp/gui-dialog.log" 2>&1
   dialog_status=$?
   set -e
   [ "$dialog_status" -eq 0 ] || { echo "新建会话对话框场景退出码异常: $dialog_status"; tail -8 "$tmp/gui-dialog.log"; exit 1; }
@@ -149,7 +150,7 @@ PY
   approval_session=$(./target/debug/chorus-cli --socket "$tmp/d.sock" list | head -1 | cut -f1)
   ./target/debug/chorus-cli --socket "$tmp/d.sock" approval "$approval_session" "write outside workspace" >/dev/null
   set +e
-  CHORUS_DESKTOP_DEBUG=1 timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 2000 >"$tmp/gui-approval.log" 2>&1
+  CHORUS_DESKTOP_DEBUG=1 run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 2000 >"$tmp/gui-approval.log" 2>&1
   approval_status=$?
   set -e
   [ "$approval_status" -eq 0 ] || { echo "历史审批场景退出码异常: $approval_status"; tail -8 "$tmp/gui-approval.log"; exit 1; }
@@ -159,7 +160,7 @@ PY
 
   # 2a5) 审批结论反馈条：--approval-feedback-demo 渲染绿色「已批准」
   set +e
-  timeout 60 $DESKTOP --socket "$tmp/d.sock" --approval-feedback-demo --auto-quit-ms 1800 >"$tmp/gui-feedback.log" 2>&1
+  run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --approval-feedback-demo --auto-quit-ms 1800 >"$tmp/gui-feedback.log" 2>&1
   feedback_status=$?
   set -e
   [ "$feedback_status" -eq 0 ] || { echo "审批反馈场景退出码异常: $feedback_status"; tail -8 "$tmp/gui-feedback.log"; exit 1; }
@@ -169,7 +170,7 @@ PY
 
   # 2a6) 命令面板：--palette-demo 打开 Cmd+K 面板并渲染动作列表
   set +e
-  timeout 60 $DESKTOP --socket "$tmp/d.sock" --palette-demo --auto-quit-ms 1800 >"$tmp/gui-palette.log" 2>&1
+  run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --palette-demo --auto-quit-ms 1800 >"$tmp/gui-palette.log" 2>&1
   palette_status=$?
   set -e
   [ "$palette_status" -eq 0 ] || { echo "命令面板场景退出码异常: $palette_status"; tail -8 "$tmp/gui-palette.log"; exit 1; }
@@ -179,7 +180,7 @@ PY
 
   # 2a7) 分享链接：--share-demo 走「命令面板分享动作」→ 生成可打开的只读 URL
   set +e
-  timeout 60 $DESKTOP --socket "$tmp/d.sock" --share-demo --auto-quit-ms 2500 >"$tmp/gui-share.log" 2>&1
+  run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --share-demo --auto-quit-ms 2500 >"$tmp/gui-share.log" 2>&1
   share_status=$?
   set -e
   [ "$share_status" -eq 0 ] || { echo "分享链接场景退出码异常: $share_status"; tail -8 "$tmp/gui-share.log"; exit 1; }
@@ -215,7 +216,7 @@ PY
   spawn_dir="$tmp/autospawn"
   mkdir -p "$spawn_dir"
   rm -f "$spawn_dir/d.sock" "$spawn_dir/data" -rf
-  CHORUS_DATA_DIR="$spawn_dir" CHORUS_DESKTOP_DEBUG=1 timeout 30 $DESKTOP \
+  CHORUS_DATA_DIR="$spawn_dir" CHORUS_DESKTOP_DEBUG=1 run_with_timeout 30 $DESKTOP \
     --socket "$spawn_dir/d.sock" --auto-quit-ms 2500 >"$spawn_dir/gui.log" 2>&1
   grep -q "autospawn=Some" "$spawn_dir/gui.log" || { echo "自动拉起未生效"; tail -6 "$spawn_dir/gui.log"; exit 1; }
   $CLI --socket "$spawn_dir/d.sock" agents 2>/dev/null | grep -q "claude-code" \
@@ -227,7 +228,7 @@ PY
     --arg "while read l; do echo \"got:\$l\"; done" --agent shell --workspace /tmp)
   sleep 0.5
   set +e
-  CHORUS_DESKTOP_DEBUG=1 timeout 40 $DESKTOP --socket "$tmp/d.sock" --focus-demo \
+  CHORUS_DESKTOP_DEBUG=1 run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --focus-demo \
     --focus-session "$focus_session" --auto-quit-ms 6000 >"$tmp/gui-focus.log" 2>&1
   focus_status=$?
   set -e
@@ -240,7 +241,7 @@ PY
 
   # 2a11) 等待指示：--await-demo 发送后 awaiting 应保持（不被 PTY 回显立即清除）
   set +e
-  timeout 40 $DESKTOP --socket "$tmp/d.sock" --await-demo --auto-quit-ms 6000 \
+  run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --await-demo --auto-quit-ms 6000 \
     >"$tmp/gui-await.log" 2>&1
   await_status=$?
   set -e
@@ -253,7 +254,7 @@ PY
 
   # 2a12) 布局折叠：默认对话优先（成果栏收起），可切换
   set +e
-  timeout 40 $DESKTOP --socket "$tmp/d.sock" --layout-demo --auto-quit-ms 3000 \
+  run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --layout-demo --auto-quit-ms 3000 \
     >"$tmp/gui-layout.log" 2>&1
   layout_status=$?
   set -e
@@ -273,7 +274,7 @@ PY
   echo base >"$wt_repo/f.txt"
   git -C "$wt_repo" add . && git -C "$wt_repo" commit -qm init
   set +e
-  CHORUS_WORKTREE_REPO="$wt_repo" timeout 60 $DESKTOP --socket "$tmp/d.sock" --worktree-demo \
+  CHORUS_WORKTREE_REPO="$wt_repo" run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --worktree-demo \
     --auto-quit-ms 6000 >"$tmp/gui-worktree.log" 2>&1
   wt_status=$?
   set -e
@@ -290,7 +291,7 @@ PY
     --agent results-filter --workspace /tmp)
   sleep 1.5
   set +e
-  CHORUS_RESULTS_SESSION="$rf_session" timeout 40 $DESKTOP --socket "$tmp/d.sock" --results-filter-demo --auto-quit-ms 4000 \
+  CHORUS_RESULTS_SESSION="$rf_session" run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --results-filter-demo --auto-quit-ms 4000 \
     >"$tmp/gui-rfilter.log" 2>&1
   rf_status=$?
   set -e
@@ -306,7 +307,7 @@ PY
     --agent beta --workspace /tmp >/dev/null
   sleep 1.2
   set +e
-  CHORUS_SELECT_AGENT=beta timeout 40 $DESKTOP --socket "$tmp/d.sock" --select-demo \
+  CHORUS_SELECT_AGENT=beta run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --select-demo \
     --auto-quit-ms 14000 >"$tmp/gui-select.log" 2>&1
   sel_status=$?
   set -e
@@ -324,7 +325,7 @@ PY
     --agent qb --workspace /tmp >/dev/null
   sleep 1.2
   set +e
-  CHORUS_SEARCH_QUERY=E0599 timeout 40 $DESKTOP --socket "$tmp/d.sock" --search-demo \
+  CHORUS_SEARCH_QUERY=E0599 run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --search-demo \
     --auto-quit-ms 9000 >"$tmp/gui-search.log" 2>&1
   search_status=$?
   set -e
@@ -342,7 +343,7 @@ PY
   done
   sleep 1
   set +e
-  timeout 40 $DESKTOP --socket "$tmp/d.sock" --scroll-demo --auto-quit-ms 7000 \
+  run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --scroll-demo --auto-quit-ms 7000 \
     >"$tmp/gui-scroll.log" 2>&1
   scroll_status=$?
   set -e
@@ -365,7 +366,7 @@ PY
   done
   [ "$truncated" = "True" ] || { echo "大输出未触发日志压缩"; exit 1; }
   set +e
-  CHORUS_TRUNC_SESSION="$tr_session" timeout 40 $DESKTOP --socket "$tmp/d.sock" --truncation-demo --auto-quit-ms 14000 \
+  CHORUS_TRUNC_SESSION="$tr_session" run_with_timeout 40 $DESKTOP --socket "$tmp/d.sock" --truncation-demo --auto-quit-ms 14000 \
     >"$tmp/gui-trunc.log" 2>&1
   tr_status=$?
   set -e
@@ -379,7 +380,7 @@ PY
     --arg "printf 'quiet-start\n'; sleep 300" --agent quiet --workspace /tmp)
   sleep 1
   set +e
-  CHORUS_QUIET_SESSION="$q_session" timeout 45 $DESKTOP --socket "$tmp/d.sock" --quiet-demo \
+  CHORUS_QUIET_SESSION="$q_session" run_with_timeout 45 $DESKTOP --socket "$tmp/d.sock" --quiet-demo \
     --auto-quit-ms 28000 >"$tmp/gui-quiet.log" 2>&1
   q_status=$?
   set -e
@@ -436,7 +437,7 @@ PY
     --arg "while true; do echo t; sleep 1; done" --agent dc --workspace /tmp >/dev/null
   sleep 1
   set +e
-  CHORUS_DESKTOP_DEBUG=1 timeout 40 $DESKTOP --socket "$dc_dir/d.sock" --auto-quit-ms 22000 \
+  CHORUS_DESKTOP_DEBUG=1 run_with_timeout 40 $DESKTOP --socket "$dc_dir/d.sock" --auto-quit-ms 22000 \
     >"$dc_dir/gui.log" 2>&1 &
   dc_gui=$!
   sleep 6
@@ -456,7 +457,7 @@ PY
 
   # 2b) 交互演示：发送输入 → 刷新 → 快照中出现回显
   set +e
-  timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
+  run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --demo >"$tmp/demo.log" 2>&1
   demo_status=$?
   set -e
   [ "$demo_status" -eq 0 ] || { echo "桌面 demo 失败: $demo_status"; tail -10 "$tmp/demo.log"; exit 1; }

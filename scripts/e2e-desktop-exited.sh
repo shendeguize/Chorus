@@ -3,7 +3,8 @@
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/.."
+. ./scripts/lib-timeout.sh && pwd)"
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-desktop
@@ -27,7 +28,7 @@ if [ "$(uname)" != "Darwin" ] || ! xcrun -f metal >/dev/null 2>&1; then
 fi
 
 set +e
-CHORUS_DESKTOP_DEBUG=1 timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 2500 >"$tmp/desk.log" 2>&1
+CHORUS_DESKTOP_DEBUG=1 run_with_timeout 60 $DESKTOP --socket "$tmp/d.sock" --auto-quit-ms 2500 >"$tmp/desk.log" 2>&1
 status=$?
 set -e
 [ "$status" -eq 0 ] || { echo "已结束会话场景退出码异常: $status"; tail -8 "$tmp/desk.log"; exit 1; }
@@ -43,7 +44,7 @@ daemon_pid=$!
 for _ in $(seq 1 100); do grep -q READY "$tmp/empty-daemon.log" 2>/dev/null && break; sleep 0.1; done
 grep -q READY "$tmp/empty-daemon.log" || { echo "空态 daemon 未就绪"; exit 1; }
 set +e
-CHORUS_DESKTOP_DEBUG=1 timeout 60 $DESKTOP --socket "$tmp/e.sock" --auto-quit-ms 2000 >"$tmp/empty.log" 2>&1
+CHORUS_DESKTOP_DEBUG=1 run_with_timeout 60 $DESKTOP --socket "$tmp/e.sock" --auto-quit-ms 2000 >"$tmp/empty.log" 2>&1
 empty_status=$?
 set -e
 [ "$empty_status" -eq 0 ] || { echo "空态场景退出码异常: $empty_status"; tail -8 "$tmp/empty.log"; exit 1; }
