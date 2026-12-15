@@ -7530,6 +7530,24 @@ rn）
   实际运行时 `unbound variable`。这是它第 3 次在生产中生效。
   （我是在它报错之后才发现这一行的——它先报错，我才去看。）
 
+## V-2026-12-14-580 · v0.9.108 发布（包内文档不再 404）— 真实产物验证
+
+- tag `v0.9.108` → 发布成功。
+- **下载真实产物核对**（不只看 workflow）：
+  ```
+  $ gh release download v0.9.108 --pattern "*aarch64-apple-darwin.tar.gz"
+  $ find chorus-aarch64-apple-darwin -type f
+  CHANGELOG.md  LICENSE-*  README.md  chorus-cli/daemon/tui
+  docs/getting-started.md          ← 新增
+  docs/plan/chorus-solution.md     ← 新增
+  docs/plan/e2e-coverage.md        ← 新增
+  docs/plan/performance-baseline.md ← 新增
+  docs/plan/verification-log-index.md ← 新增
+  ```
+  包内文件从 7 个增至 **12 个**；README 里链接的上手文档现在点得开。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.108
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
