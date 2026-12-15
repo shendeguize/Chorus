@@ -8292,6 +8292,25 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.132
 
+## V-2026-12-14-627 · 又两个门禁失败时打印 ok 行 + unbound variable
+
+- 上轮修了 `check-docs` 的退出码；这轮系统扫**全部门禁的退出路径**。
+- 查出两个真实缺陷（`check-hints.sh`、`check-reachability.sh`）：
+  ```bash
+  [ "$fail" = "0" ] && item_count=$(awk ...)
+  echo "ok   用户提示一致性（${item_count} 类 × 3 端）"
+  exit "$fail"
+  ```
+  失败时 `item_count` 的赋值被短路，下一行仍展开 `${item_count}`：
+  在 `set -u` 下直接 `unbound variable`，**FAIL 信息被这行报错顶掉**，且 `ok` 行照样打印。
+  实测：破坏 Web 的 `detectPromptHint` → 输出只有
+  `line 44: item_count: unbound variable`，看不到真正的 FAIL。
+- 修复：两处改成 `if [ "$fail" = "0" ]; then ... fi`。实测失败时只输出 FAIL、退出码 1、无 unbound。
+- 顺带核对：其余 8 个 `[ "$fail" = "0" ] && echo "ok ..."` 都不展开变量，安全；
+  `check-parity` / `check-dead-code` / `check-quickstart` 用 `if fail != 0 → exit 1`，也安全。
+- 新增门禁：检测「条件赋值 + 下一行展开该变量」模式。反向验证：改回旧写法 →
+  `FAIL 这些门禁在失败时会用未赋值的变量打印 ok 行：check-hints.sh:44`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

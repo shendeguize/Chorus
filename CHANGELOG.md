@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.133] - 2026-12-16
+
+### Fixed
+- **两个门禁在失败时会打印 ok 行，并用未赋值的变量把 FAIL 信息顶掉**
+  （`check-hints.sh`、`check-reachability.sh`）：
+  ```bash
+  [ "$fail" = "0" ] && item_count=$(awk ...)      # 失败时这行被短路
+  echo "ok   用户提示一致性（${item_count} 类 × 3 端）"   # 仍展开 → set -u 报 unbound
+  ```
+  实测破坏 Web 的 `detectPromptHint` 后，输出只有
+  `line 44: item_count: unbound variable` —— **看不到真正的 FAIL**。
+  - 两处改成 `if [ "$fail" = "0" ]; then ... fi`
+  - 实测失败时只输出 FAIL、退出码 1、无 unbound
+
+- 顺带核对其余门禁：8 个 `[ "$fail" = "0" ] && echo "ok ..."` 都不展开变量，安全；
+  `check-parity` / `check-dead-code` / `check-quickstart` 用 `if fail != 0 → exit 1`，也安全。
+
+### Added
+- 门禁：检测「条件赋值 + 下一行展开该变量」模式。
+  反向验证：改回旧写法 → `FAIL 这些门禁在失败时会用未赋值的变量打印 ok 行：check-hints.sh:44`
+
 ## [0.9.132] - 2026-12-16
 
 ### Fixed
