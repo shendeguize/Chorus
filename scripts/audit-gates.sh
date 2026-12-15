@@ -99,6 +99,11 @@ probe "check-design-intent" "scripts/check-design-intent.sh" \
   "sed -i.bak 's/health.results > 0/health.results > 999/' crates/chorus-desktop/src/app.rs" \
   "mv -f crates/chorus-desktop/src/app.rs.bak crates/chorus-desktop/src/app.rs"
 
+# cfg 保护：去掉 socket_alive 的 #[cfg(unix)]，必须被拦下
+probe "check-cfg-gates" "scripts/check-cfg-gates.sh" \
+  "sed -i.bak 's/^#\\[cfg(unix)\\]$//' crates/chorus-desktop/src/app.rs" \
+  "mv -f crates/chorus-desktop/src/app.rs.bak crates/chorus-desktop/src/app.rs"
+
 # 工作区安全：给某个验证脚本塞一条 git checkout，必须被拦下
 probe "check-worktree-safety" "scripts/check-worktree-safety.sh" \
   "printf '#!/usr/bin/env bash\ngit checkout -- README.md\n' > scripts/zz-probe-tmp.sh" \

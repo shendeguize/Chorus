@@ -471,4 +471,13 @@ if [ -x scripts/pack-docs.sh ]; then
   fi
 fi
 
+# 平台专属 API 必须有 cfg 保护（v0.9.120：socket_alive 缺 cfg，Windows clippy 直接失败）
+if [ -x scripts/check-cfg-gates.sh ]; then
+  if ! ./scripts/check-cfg-gates.sh >/tmp/chorus-cfg.log 2>&1; then
+    echo "FAIL 平台专属 API 缺 cfg 保护:"; head -5 /tmp/chorus-cfg.log; fail=1
+  else
+    tail -1 /tmp/chorus-cfg.log
+  fi
+fi
+
 echo "check-docs OK"

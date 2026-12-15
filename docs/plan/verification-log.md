@@ -7934,6 +7934,30 @@ rn）
 - 接入 `ci.yml` 的 rust job（`runner.os == 'macOS'` 才跑）。
 - 本地模拟整段 CI 步骤：通过。
 
+## V-2026-12-14-605 · CI 在 Windows 上红了：unix-only API 少了 cfg
+
+- 执行上轮规则（把 README 承诺的产物逐个对照 CI），给 iOS 补了 CI 步骤。
+- **推上去后 `rust (windows-latest)` 的 clippy 失败**：
+  ```
+  error[E0433]: cannot find `unix` in `os`
+    --> crates/chorus-desktop/src/app.rs:5224
+  5224 |     std::os::unix::net::UnixStream::connect(socket).is_ok()
+  ```
+  根因：v0.9.113 加 `daemon_candidate_paths` 时给**那个函数**加了
+  `#[cfg(unix)]`，但紧邻的 `socket_alive` 忘了加。macOS 上编译正常，
+  **Windows 上直接失败** —— 这正是「本地全绿 ≠ 跨平台可用」。
+- 修复：`socket_alive` 补 `#[cfg(unix)]` + `#[cfg(not(unix))]` 恒 false 的版本。
+- **新增门禁 `check-cfg-gates.sh`**：扫描所有 `std::os::unix` / `std::os::windows` 用法，
+  检查是否有 cfg 保护；识别「模块级 cfg」（`#[cfg(windows)] mod win_job;`）与
+  「函数级 cfg」（`#[cfg(unix)] pub fn connect_unix`）。审计 16 → **17 项**。
+- 写这个检查时踩了三个坑（都是误报）：
+  1. 只往上看紧邻行 → `#[cfg]` 与 `use` 隔了 3 行就漏判
+  2. 遇到 `fn` 就停 → `connect_unix` 的 cfg 标在函数头上、`use` 在函数体内，漏判
+  3. 不加 fn 边界限制 → 把**上一个函数**的 cfg 当成本函数的保护，**反向验证时不报错**
+     才发现（这是最危险的一种：检查器假绿）
+- 顺带修 iOS 的跳过逻辑：原来只查 `uname`，缺 Xcode / 无模拟器运行时会当失败；
+  改为明确 SKIP，避免把环境缺失当成产品回归。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

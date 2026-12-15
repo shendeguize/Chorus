@@ -5220,8 +5220,15 @@ fn daemon_candidate_paths(
     candidates
 }
 
+#[cfg(unix)]
 fn socket_alive(socket: &std::path::Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
+/// Windows 上没有 unix socket（走 `--tcp`），恒返回 false。
+#[cfg(not(unix))]
+fn socket_alive(_socket: &std::path::Path) -> bool {
+    false
 }
 
 #[cfg(not(unix))]
