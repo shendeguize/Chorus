@@ -8067,6 +8067,32 @@ rn）
 - 教训：**自己写的门禁规则，同样约束自己的文档**。写「门禁要求 X」时，
   X 里的路径必须是真实可解析的完整路径。
 
+## V-2026-12-14-612 · clean-cache 没覆盖新的跨平台 target：iOS 的 1.5 GB 没人清
+
+- 上轮加 iOS/wasm 进本地 CI 后，target 涨到 **8.7 GB**。查占用分布：
+  | 目录 | 大小 |
+  | --- | --- |
+  | debug | 3.1G |
+  | aarch64-apple-darwin | 2.0G |
+  | release | 1.8G |
+  | **aarch64-apple-ios-sim** | **1.5G**（本轮新增） |
+  | wasm32 | 197M |
+  | windows | 194M |
+- **查出缺口**：`clean-cache.sh` 的 grep 结果里 **0 处**提到 ios-sim / wasm32 /
+  apple-darwin / windows-msvc —— 它只清 `target/debug/build` 的历史哈希，
+  **完全不碰这些新 target 目录**。
+- 细分看 iOS 那 1540M：`build/` 占 **1254M**（历史哈希），`incremental` 77M ——
+  全是可安全删除的中间缓存，产物本身不变。
+- 修复：`clean-cache.sh` 增加跨平台 `target/*/debug/build` 与
+  `target/*/debug/incremental` 的清理（同样只保留最新哈希）。
+  实测：**8960M → 7387M**，其中 iOS target **1540M → 695M**。
+- 顺带把 `ci.sh` 的 target 体积提醒阈值从 8 GB 收到 **6 GB**：
+  现在本地要跑 5 个平台 target，正常一轮就到了 7 GB 上下，8 GB 提醒太晚。
+- 新增门禁：`clean-cache.sh` 必须含 `target/*/debug/build`（覆盖跨平台目录）。
+  反向验证：改掉该模式 → `FAIL clean-cache.sh 未覆盖跨平台 target 目录`。
+- **写这段时被 `audit-shell-vars` 第 3 次抓到**：
+  `echo "  将删除 $inc（...）"` 又是变量紧邻中文 → 运行时报 unbound variable。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

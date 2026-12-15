@@ -493,4 +493,16 @@ else
   echo "ok   本地 ci.sh 覆盖了 CI 的交付产物步骤"
 fi
 
+# clean-cache.sh 必须覆盖跨平台 target 目录：
+# 本项目有 debug / release / wasm32 / iOS sim / Windows / aarch64-darwin 多个 target，
+# v0.9.125 实测 iOS target 1540 MB 里 1254 MB 是 build 历史哈希，
+# 而当时 clean-cache 只处理 target/debug/build。
+if [ -f scripts/clean-cache.sh ]; then
+  if ! grep -q 'target/\*/debug/build' scripts/clean-cache.sh; then
+    echo "FAIL clean-cache.sh 未覆盖跨平台 target 目录（<triple>/debug/build 会累积）"; fail=1
+  else
+    echo "ok   clean-cache 覆盖跨平台 target 目录"
+  fi
+fi
+
 echo "check-docs OK"

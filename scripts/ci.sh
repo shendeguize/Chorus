@@ -272,7 +272,10 @@ fi
 # 本项目曾到 77 GB 写满磁盘。超过阈值时提示清理（不自动删，避免干扰正在跑的任务）。
 target_kb=$(du -sk target 2>/dev/null | awk '{print $1}' || echo 0)
 target_gb=$((target_kb / 1024 / 1024))
-if [ "$target_gb" -ge 8 ]; then
+# 阈值从 8 GB 收到 6 GB：本地 CI 现在含 debug + release + 5 个交叉 target
+# （wasm / iOS sim / Windows / aarch64-darwin），正常跑一轮就会到 7 GB 上下，
+# 8 GB 的提醒来得太晚（v0.9.125 实测清理前 8.96 GB）。
+if [ "$target_gb" -ge 6 ]; then
   echo "提示：target 已占 ${target_gb} GB，建议运行 ./scripts/clean-cache.sh 回收（不影响产物）"
 fi
 

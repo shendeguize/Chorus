@@ -45,6 +45,37 @@ else
     done
   fi
 
+  # 跨平台 target 目录（<target-triple>/debug/build）也是同样的历史哈希累积。
+  # 本项目加入 wasm / iOS / Windows 交叉构建后，这些目录会吃到大头 ——
+  # 实测 aarch64-apple-ios-sim 1540 M，其中 1254 M 是 build 历史哈希。
+  # 之前 clean-cache 只处理 target/debug/build，完全没覆盖它们。
+  for tdir in target/*/debug/build; do
+    [ -d "$tdir" ] || continue
+    case "$tdir" in target/debug/*) continue ;; esac
+    for crate_dir in "$tdir"/*/; do
+      [ -d "$crate_dir" ] || continue
+      for h in $(ls -1dt "$crate_dir"*/ 2>/dev/null | tail -n +2); do
+        if [ "$mode" = "dryrun" ]; then
+          echo "  将删除 $h"
+        else
+          rm -rf "$h"
+        fi
+        removed=$((removed + 1))
+      done
+    done
+  done
+
+  # 跨平台 target 的 incremental 同理
+  for inc in target/*/debug/incremental; do
+    [ -d "$inc" ] || continue
+    case "$inc" in target/debug/*) continue ;; esac
+    if [ "$mode" = "dryrun" ]; then
+      echo "  将删除 ${inc}（$(du -sh "${inc}" 2>/dev/null | cut -f1)）"
+    else
+      rm -rf "$inc"
+    fi
+  done
+
   # incremental 编译缓存：删掉不影响下次正确构建，只是重编稍慢
   if [ -d target/debug/incremental ]; then
     if [ "$mode" = "dryrun" ]; then
