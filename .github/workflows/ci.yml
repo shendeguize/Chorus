@@ -80,6 +80,9 @@ jobs:
           CARGO_BUILD_TARGET: aarch64-apple-darwin
         run: |
           cargo build --quiet -p chorus-daemon -p chorus-cli
+          # ios-shell.sh 会自己 rustup target add aarch64-apple-ios-sim，
+          # 这里先把它清掉，避免 CARGO_BUILD_TARGET 影响它的内核构建
+          unset CARGO_BUILD_TARGET
           ./scripts/ios-shell.sh verify
       - name: skip
         if: steps.ws.outputs.exists != 'true'

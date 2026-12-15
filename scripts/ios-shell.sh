@@ -21,6 +21,15 @@ if ! xcrun simctl list runtimes 2>/dev/null | grep -qi "ios"; then
   echo "ios-shell SKIP：没有可用的 iOS 模拟器运行时"
   exit 0
 fi
+# Rust 的 iOS 模拟器 target 需要单独装；缺了会在 `cargo build --target` 时报
+# `can't find crate for std`（v0.9.123 在 CI 上实测）。就地安装，幂等。
+if ! rustup target list --installed 2>/dev/null | grep -qx "aarch64-apple-ios-sim"; then
+  echo "==> 安装 Rust target aarch64-apple-ios-sim"
+  rustup target add aarch64-apple-ios-sim || {
+    echo "ios-shell SKIP：无法安装 aarch64-apple-ios-sim"
+    exit 0
+  }
+fi
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
