@@ -7894,6 +7894,23 @@ rn）
 - 顺带确认 `--no-format` 可省略（ktlint 缺失只是警告，不影响生成），
   但保留它能让 CI 日志更干净。
 
+## V-2026-12-14-603 · v0.9.119 发布（承诺的产物都要真的产一次）— CI 侧证据
+
+- tag `v0.9.119` → 发布成功。
+- **从 CI 日志确认 uniffi 绑定生成首次真实执行**：
+  ```
+  移动端绑定生成（Swift + Kotlin）
+    ok   uniffi swift 绑定生成（3 个文件）
+    ok   uniffi kotlin 绑定生成（1 个文件）
+  ```
+  与本地模拟完全一致（swift: .swift/.h/.modulemap；kotlin: 1878 行的 .kt）。
+- 至此 CI 的 docs job 覆盖了 README 承诺的两类交付产物：
+  | 产物 | 验证方式 |
+  | --- | --- |
+  | wasm 包 | `build.sh` + 体积上限 + 新鲜度（v0.9.118） |
+  | uniffi 绑定 | 两种语言各生成一次 + 断言非空（本版） |
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.119
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
