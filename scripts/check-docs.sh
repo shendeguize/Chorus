@@ -429,4 +429,13 @@ else
   echo "ok   空 crate 均已在 README 标注为占位"
 fi
 
+# ADR 引用的编号与主题必须都能对上（v0.9.104 发现 Job Object 被引成 0021）
+if [ -x scripts/check-adr-refs.sh ]; then
+  if ! ./scripts/check-adr-refs.sh >/tmp/chorus-adrrefs.log 2>&1; then
+    echo "FAIL ADR 引用不准:"; head -6 /tmp/chorus-adrrefs.log; fail=1
+  else
+    tail -1 /tmp/chorus-adrrefs.log
+  fi
+fi
+
 echo "check-docs OK"

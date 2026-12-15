@@ -32,6 +32,6 @@ fn main() {
 
 #[cfg(not(unix))]
 fn main() {
-    eprintln!("chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）");
+    eprintln!("chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0020）");
     std::process::exit(2);
 }

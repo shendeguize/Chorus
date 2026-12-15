@@ -7417,6 +7417,27 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 14/14 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.104
 
+## V-2026-12-14-573 · 上轮的 ADR 修正其实没提交成功；同一条错误在代码里也有
+
+- 上轮修了 README 的 `Job Object 见 ADR 0021` → `0020`，但**检查 git 发现那次修改从未进入提交**
+  （提交里仍是 0021）。是后续 `git checkout` 把工作区改回造成的。
+  **教训：修完要以 `git show HEAD:文件` 复核，不能只看当前工作区。**
+- 顺带查出**同一条错误还存在于代码里**：
+  ```rust
+  // crates/chorus-daemon/src/main.rs:35（Windows 用户运行时会直接看到）
+  eprintln!("chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）");
+  ```
+  已改为 ADR-0020。
+- 上轮说「编号对但内容错无法自动化」——这轮把它变成了可自动化的：
+  新增 `scripts/check-adr-refs.sh`，两层判据：
+  1. 从引用处提取主题词，比对目标 ADR 是否出现
+  2. **对高风险术语做精确核对**（`Job Object`→0020、`凭据同步`→0015、`插件签名`→0008 …）
+- **第 1 层单独不够用，实测踩到**：把 README 改回错误的 0021 后，检查器仍报 ok ——
+  因为 ADR 0021 正文里（我上轮加的那句「与本 ADR 的 PTY 选型无关」）
+  也出现了「进程树回收」这个词，主题词比对误通过。加第 2 层后反向验证才真正拦住。
+- 接入 check-docs；补 audit-gates 的 probe（审计 14 → **15 项**）。
+- 又一次被二进制新鲜度检查救到：改完 `main.rs` 忘 rebuild，冒烟里 `daemon-flags` 直接拒绝执行。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

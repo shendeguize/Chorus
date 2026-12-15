@@ -99,6 +99,11 @@ probe "check-design-intent" "scripts/check-design-intent.sh" \
   "sed -i.bak 's/health.results > 0/health.results > 999/' crates/chorus-desktop/src/app.rs" \
   "mv -f crates/chorus-desktop/src/app.rs.bak crates/chorus-desktop/src/app.rs"
 
+# ADR 引用准确性：把 Job Object 的引用改回错误的 0021，必须被拦下
+probe "check-adr-refs" "scripts/check-adr-refs.sh" \
+  "sed -i.bak 's/见 ADR 0020）/见 ADR 0021）/' README.md" \
+  "mv -f README.md.bak README.md"
+
 # ADR 一致性：在 ADR 里塞一句「本项目使用 SQLite」的肯定断言，必须被拦下
 probe "check-adr" "scripts/check-adr.sh" \
   "printf '\n本项目使用 SQLite 做持久化。\n' >> docs/adr/0009-event-log-and-snapshot.md" \
