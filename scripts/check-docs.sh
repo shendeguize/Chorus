@@ -447,4 +447,15 @@ if [ -x scripts/check-worktree-safety.sh ]; then
   fi
 fi
 
+# pack-docs.sh 的输出会被下游 `IFS= read -r` 按行消费；
+# 若带 CR（Windows 上 print 的默认行为），文件名末尾会多一个 \r，
+# 实测导致 Windows 打包失败：`cp: cannot stat 'CONTRIBUTING.md'\r: No such file`
+if [ -x scripts/pack-docs.sh ]; then
+  if ./scripts/pack-docs.sh | od -c | grep -q '\\r'; then
+    echo "FAIL pack-docs.sh 输出含 CR（Windows 上会让打包失败）"; fail=1
+  else
+    echo "ok   pack-docs.sh 输出无 CR（跨平台安全）"
+  fi
+fi
+
 echo "check-docs OK"

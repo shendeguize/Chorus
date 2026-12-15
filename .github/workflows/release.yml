@@ -101,6 +101,7 @@ jobs:
           # 手写清单必漏：v0.9.108 漏 8 个；v0.9.109 换成 README 一级链接后又漏了
           # 二级引用（status-snapshot.md → functional-walkthrough-*.md）。
           while IFS= read -r rel; do
+            rel="${rel%$'\r'}"   # Windows 上可能带 CR
             [ -n "$rel" ] || continue
             mkdir -p "dist/$name/$(dirname "$rel")"
             cp "$rel" "dist/$name/$rel"

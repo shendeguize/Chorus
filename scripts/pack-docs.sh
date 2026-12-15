@@ -27,6 +27,8 @@ while todo:
             continue
         todo.append(os.path.join(base, rel))
 
+# Windows 上 print 会带 \r（CRLF），下游 IFS= read 会把 \r 留在文件名里 ——
+# 实测导致了 Windows 打包失败：`cp: cannot stat 'CONTRIBUTING.md'$'\r'`
 for p in sorted(seen):
-    print(p)
+    sys.stdout.write(p + "\n")
 PY

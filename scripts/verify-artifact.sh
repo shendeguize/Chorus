@@ -40,6 +40,7 @@ done
 if [ -f "$root/README.md" ]; then
   missing=""
   for rel in $(./scripts/pack-docs.sh); do
+    rel="${rel%$'\r'}"   # Windows 上可能带 CR
     [ -f "$root/$rel" ] || missing="$missing $rel"
   done
   if [ -n "$missing" ]; then
