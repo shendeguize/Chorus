@@ -97,26 +97,14 @@ jobs:
             cp "target/${{ matrix.target }}/release/${bin}" "dist/$name/"
           done
           cp README.md LICENSE-MIT LICENSE-APACHE CHANGELOG.md "dist/$name/"
-          # 包里 README 的所有相对链接都必须能在包内打开。
-          # v0.9.108 只补了 5 份 docs，实测仍有 7 个 404：
-          # CONTRIBUTING/SECURITY/TRADEMARKS、docs/assets 的两张产品截图、
-          # docs/adr 的命名 ADR、status-snapshot、verification-log。
-          # 改为「按 README 实际引用逐个复制」—— 新增引用时不会再漏。
-          mkdir -p "dist/$name/docs/assets" "dist/$name/docs/plan" "dist/$name/docs/adr"
-          for rel in \
-            CONTRIBUTING.md SECURITY.md TRADEMARKS.md \
-            docs/getting-started.md \
-            docs/plan/chorus-solution.md docs/plan/performance-baseline.md \
-            docs/plan/e2e-coverage.md docs/plan/verification-log-index.md \
-            docs/plan/verification-log.md docs/plan/status-snapshot.md \
-            docs/adr/0001-naming-and-positioning.md \
-            docs/assets/desktop-shell.png docs/assets/web-shell.png; do
-            if [ -f "$rel" ]; then
-              cp "$rel" "dist/$name/$rel"
-            else
-              echo "警告：README 引用的 $rel 不存在"
-            fi
-          done
+          # 包内文档 = 从 README 出发的**递归可达闭包**（见 scripts/pack-docs.sh）。
+          # 手写清单必漏：v0.9.108 漏 8 个；v0.9.109 换成 README 一级链接后又漏了
+          # 二级引用（status-snapshot.md → functional-walkthrough-*.md）。
+          while IFS= read -r rel; do
+            [ -n "$rel" ] || continue
+            mkdir -p "dist/$name/$(dirname "$rel")"
+            cp "$rel" "dist/$name/$rel"
+          done < <(./scripts/pack-docs.sh)
           # Windows 上 daemon 尚未实现（需 Job Object，见 ADR 0021）。
           # 用户解压后大概率直接双击 exe，不会先读 README —— 同目录放一份显眼说明，
           # 避免「程序一闪就退」被误认为下载损坏。

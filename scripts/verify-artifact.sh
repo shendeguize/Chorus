@@ -35,22 +35,18 @@ for bin in chorus-daemon chorus-cli chorus-tui; do
 done
 
 # 2) 文档必须在
-# **README 里每一个相对链接**都必须在包内能打开。
-# 不硬编码清单：清单会长歪 —— v0.9.108 补了 5 份 docs，实测仍有 7 个 404
-# （CONTRIBUTING/SECURITY/TRADEMARKS、两张产品截图、ADR、status-snapshot、verification-log）。
+# 包内文档必须覆盖「从 README 出发的递归可达闭包」——
+# 只验一级链接会漏二级引用（v0.9.109 的 status-snapshot → functional-walkthrough 就是这样漏的）。
 if [ -f "$root/README.md" ]; then
   missing=""
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
+  for rel in $(./scripts/pack-docs.sh); do
     [ -f "$root/$rel" ] || missing="$missing $rel"
-  done <<EOF
-$(grep -oE '\]\([a-zA-Z0-9_./-]+\)' "$root/README.md" | sed 's/](//;s/)//' | grep -vE '^https?://' | sort -u)
-EOF
+  done
   if [ -n "$missing" ]; then
-    echo "FAIL README 里这些链接在包内不存在（用户点开是 404）:${missing}"
+    echo "FAIL 这些文档在包内缺失（README 可递归到达，用户点开是 404）:${missing}"
     fail=1
   else
-    ok "README 的全部相对链接在包内均可打开"
+    ok "README 递归可达的文档在包内均可打开"
   fi
 fi
 

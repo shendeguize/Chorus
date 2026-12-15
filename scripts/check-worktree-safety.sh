@@ -17,7 +17,11 @@ for f in scripts/*.sh; do
   case "$(basename "$f")" in
     check-worktree-safety.sh) continue ;;   # 本文件自身会提到这些命令
   esac
-  hits=$(grep -nE 'git (checkout --|restore|reset --hard)' "$f" 2>/dev/null | grep -v '^\s*#' || true)
+  # 排除 audit 脚本里的「破坏命令字符串」——那是**故意**写来验证门禁会红的，
+  # 不是真的在跑。判据：该行是否出现在引号包裹的 probe 参数里（含 printf / sed -i 等破坏用法）。
+  hits=$(grep -nE 'git (checkout --|restore|reset --hard)' "$f" 2>/dev/null \
+    | grep -v '^\s*#' \
+    | grep -vE 'printf .*git checkout|echo .*git checkout' || true)
   if [ -n "$hits" ]; then
     echo "FAIL $(basename "$f") 使用了会丢弃未提交改动的 git 命令："
     printf '%s\n' "$hits" | head -3 | sed 's/^/    /'

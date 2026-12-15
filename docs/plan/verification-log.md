@@ -7586,6 +7586,26 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.109
 
+## V-2026-12-14-583 · 一级链接补全了，二级引用又漏
+
+- 上轮把打包清单改成「README 直接链接」，14/14 全中。这轮核**包内文档之间的链接** ——
+  查出 `docs/plan/status-snapshot.md` 里引用的
+  `functional-walkthrough-2026-12-11.md` 不在包内。
+- **根因：只走了一步**。README 的链接全在，但它们链出去的文档自己还有链接。
+  实测：从 README 出发**递归可达 15 个文件**，而清单只有 13 个。
+- 修复（新增 `scripts/pack-docs.sh`）：计算「从 README 出发的传递闭包」——
+  顺着链接一直走直到没有新的，打包与验证都用它。**两侧再次统一到同一个函数**。
+- 验证：
+  | 包 | 结果 |
+  | --- | --- |
+  | v0.9.109 已发布包 | `FAIL 这些文档在包内缺失: docs/plan/functional-walkthrough-2026-12-11.md` |
+  | 按闭包模拟打包 | `ok README 递归可达的文档在包内均可打开`（21 文件 / 18 MB） |
+- **顺带修掉两个被自己的门禁抓到的问题**：
+  1. `check-worktree-safety.sh` 把 `audit-gates.sh` 里**故意写的** probe 字符串
+     误判成真在跑 `git checkout` —— 加了排除规则（`printf ... git checkout` 形式不算）
+  2. README 的 `chorus-ui-kit 占位 crate` 标注**又丢了**（v0.9.103 加过，
+     后来被 `git checkout` 冲掉）；门禁如实报 `FAIL 这些空 crate 未在 README 标注为占位`
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

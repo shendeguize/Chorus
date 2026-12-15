@@ -277,7 +277,10 @@ crates/            Rust workspace
   chorus-sign      ed25519 插件签名
   chorus-secrets   凭据保险库 + 设备 E2EE
   chorus-wasm      浏览器 WASM 客户端（cdylib，构建产物在 www/）
-  chorus-ui-kit / chorus-desktop(GPUI, 阻塞) / chorus-web / chorus-mobile-core
+  chorus-desktop    GPUI 桌面壳（阻塞式，完整可用）
+  chorus-mobile-core  uniffi 移动端内核（Swift/Kotlin 绑定）
+  chorus-web        占位 crate，真实 Web 壳在 crates/chorus-daemon/web/index.html
+  chorus-ui-kit     占位 crate（跨端共享 UI 组件，尚未落地）
 platforms/ios      SwiftUI 薄壳（可构建、模拟器已验证）
 platforms/android  占位目录（未实现，缺 JDK）
 clients/vscode     TS 薄扩展
