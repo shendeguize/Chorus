@@ -10,14 +10,20 @@
 //! 设计取舍（ADR-0010）：协议差异只收敛在 daemon/内核这一层，不要求五个前端各写一套 ACP。
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
 
 use chorus_host::HostError;
 use serde_json::{Value, json};
 
 use crate::session::AgentBackend;
+
+/// 握手（initialize / session/load / session/new）的等待上限。
+///
+/// 握手是**阻塞**的：收不到响应就永远卡住。2026-12-16 的 release 校验就是这样挂了
+/// 85 分钟（ACP 子进程没回话，cargo test 一直等）。给一个明确上界，超时按失败返回。
+const ACP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// ACP 会话：持有子进程、stdin 与后台读线程。
 pub struct AcpSession {
@@ -157,6 +163,16 @@ impl AcpSession {
         workspace: &str,
         resume_session: Option<&str>,
     ) -> Result<Self, HostError> {
+        Self::spawn_resuming_with_timeout(program, workspace, resume_session, ACP_HANDSHAKE_TIMEOUT)
+    }
+
+    /// 同 [`Self::spawn_resuming`]，但握手超时可指定（测试用短超时，别等 60 秒）。
+    fn spawn_resuming_with_timeout(
+        program: &str,
+        workspace: &str,
+        resume_session: Option<&str>,
+        handshake_timeout: Duration,
+    ) -> Result<Self, HostError> {
         let mut child = Command::new(program)
             .current_dir(workspace)
             .stdin(Stdio::piped())
@@ -184,15 +200,26 @@ impl AcpSession {
             acp_session_id: String::new(),
             next_id: 0,
         };
-        // 握手必须在启动读线程之前完成：否则响应会被读线程消费掉，握手永远拿不到结果。
-        let mut reader = BufReader::new(stdout);
+        // 握手期间也需要有东西在读 stdout —— 但要能**等不到就超时**。
+        // 做法：先起一个读线程把每行送进 channel，握手用 recv_timeout 消费。
+        // 握手完成后，把同一个 channel 交给「转文本」线程继续消费。
+        let (line_tx, line_rx) = channel::<String>();
+        let reader = BufReader::new(stdout);
+        std::thread::spawn(move || {
+            for line in reader.lines().map_while(Result::ok) {
+                if line_tx.send(line).is_err() {
+                    break; // 握手侧已经放弃（超时），别再无谓地读
+                }
+            }
+        });
         let init = session.call_sync(
             "initialize",
             json!({
                 "protocolVersion": 1,
                 "clientInfo": {"name": "chorus", "version": env!("CARGO_PKG_VERSION")},
             }),
-            &mut reader,
+            &line_rx,
+            handshake_timeout,
         )?;
         if init.get("result").is_none() {
             return Err(HostError::Io(format!("ACP initialize 失败: {init}")));
@@ -203,7 +230,8 @@ impl AcpSession {
             && let Ok(loaded) = session.call_sync(
                 "session/load",
                 json!({"sessionId": previous, "cwd": workspace, "mcpServers": []}),
-                &mut reader,
+                &line_rx,
+                handshake_timeout,
             )
             && let Some(id) = loaded.pointer("/result/sessionId").and_then(Value::as_str)
         {
@@ -215,7 +243,8 @@ impl AcpSession {
                 let created = session.call_sync(
                     "session/new",
                     json!({"cwd": workspace, "mcpServers": []}),
-                    &mut reader,
+                    &line_rx,
+                    ACP_HANDSHAKE_TIMEOUT,
                 )?;
                 created
                     .pointer("/result/sessionId")
@@ -228,9 +257,10 @@ impl AcpSession {
         };
         session.acp_session_id = id;
 
-        // 握手完成后移交读线程：把后续通知转成文本字节推给会话内核。
+        // 握手完成后：把同一条 line channel 里剩下的行继续转成文本字节推给会话内核。
+        // 读线程是同一个（握手时起的那个），这里只是换了消费者 —— 不会丢行。
         std::thread::spawn(move || {
-            for line in reader.lines().map_while(Result::ok) {
+            for line in line_rx.iter() {
                 // 权限请求必须单独上报：它是 JSON-RPC 请求，需要「回复」而不是显示
                 if let Some(req) = parse_permission(&line) {
                     if perm_tx.send(req).is_err() {
@@ -258,29 +288,44 @@ impl AcpSession {
 
     /// 发送 JSON-RPC 请求并**同步等待**匹配 id 的响应（跳过通知）。
     ///
-    /// 仅用于握手阶段（此时还没有读线程）。
+    /// 仅用于握手阶段。读由一个后台线程负责（它把每行送进 channel），
+    /// 这里用 `recv_timeout` 等 —— **不再无界阻塞**：子进程不回话时按超时失败，
+    /// 而不是把调用方（daemon 的建会话、cargo test）永远卡住。
     fn call_sync(
         &mut self,
         method: &str,
         params: Value,
-        reader: &mut BufReader<ChildStdout>,
+        lines: &Receiver<String>,
+        timeout: Duration,
     ) -> Result<Value, HostError> {
         self.next_id += 1;
         let id = self.next_id;
         self.send_raw(&json!({
             "jsonrpc": "2.0", "id": id, "method": method, "params": params,
         }))?;
-        let mut line = String::new();
+        let deadline = Instant::now() + timeout;
         // ACP 会在响应前先推若干通知，必须按 id 跳过。
         for _ in 0..1000 {
-            line.clear();
-            if reader
-                .read_line(&mut line)
-                .map_err(|err| HostError::Io(format!("ACP 读取失败: {err}")))?
-                == 0
-            {
-                return Err(HostError::Io("ACP 子进程提前退出".into()));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(HostError::Io(format!(
+                    "ACP {method} 超时（{}s 内没有响应）",
+                    timeout.as_secs()
+                )));
             }
+            let line = match lines.recv_timeout(remaining) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(HostError::Io(format!(
+                        "ACP {method} 超时（{}s 内没有响应）",
+                        timeout.as_secs()
+                    )));
+                }
+                // 读线程结束 = 子进程 stdout 关闭，等价于它提前退出
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(HostError::Io("ACP 子进程提前退出".into()));
+                }
+            };
             let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
                 continue;
             };
@@ -529,5 +574,43 @@ mod tests {
     fn surfaces_error_responses() {
         let line = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"boom"}}"#;
         assert!(parse_line(line).unwrap().contains("boom"));
+    }
+    /// 握手超时：子进程不回应时必须按错误返回，而不是永久阻塞。
+    /// 背景：2026-12-16 的 release 校验因 ACP 握手无超时挂了 85 分钟。
+    #[test]
+    fn handshake_times_out_instead_of_hanging() {
+        // 造一个「能启动但永不回话」的假 ACP 程序（读走 stdin 后睡死）。
+        // ACP 的 spawn 不接受额外参数，所以写成一个可执行脚本。
+        let dir = std::env::temp_dir().join(format!("chorus-acp-hang-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let fake = dir.join("fake-acp.sh");
+        std::fs::write(&fake, "#!/bin/sh\ncat >/dev/null\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let started = std::time::Instant::now();
+        let result = AcpSession::spawn_resuming_with_timeout(
+            fake.to_str().unwrap(),
+            dir.to_str().unwrap(),
+            None,
+            Duration::from_secs(2),
+        );
+        let elapsed = started.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(result.is_err(), "无响应的 ACP 应超时失败");
+        let msg = result.err().unwrap().to_string();
+        assert!(
+            msg.contains("超时") || msg.contains("提前退出"),
+            "错误信息应说明超时或退出: {msg}"
+        );
+        // 有超时保护的话会在 ACP_HANDSHAKE_TIMEOUT 内返回，不会永久挂住
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "握手应在 2 秒超时后返回，实际 {elapsed:?}"
+        );
     }
 }

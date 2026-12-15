@@ -454,10 +454,9 @@ if [ -f crates/chorus-wasm/www/chorus_wasm.wasm ]; then
   fi
 fi
 
-if [ "$fail" -ne 0 ]; then
-  echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
-  exit 1
-fi
+# 注意：这里**不能** exit 1。后面还有 24 个门禁 —— 一旦提前退出，
+# 前面某条失败会让后面全部门禁都不执行（实测：测试数对不上时，
+# 同一次运行里 spike 数写错也不会被报出来）。收尾统一 exit "$fail"。
 # 占位 crate 必须在 README 里写明「占位」，否则读者会以为它已经实现。
 placeholder_missing=""
 for d in crates/*/; do
@@ -660,4 +659,21 @@ if bad:
 print("ok   所有 workflow job 都有 timeout-minutes")
 PY
 
+# ACP 握手必须有超时上界。
+# 2026-12-16：release 的发布前校验因 ACP 握手无超时挂了 **85 分钟**
+# （子进程不回话，cargo test 一直等）。修法是把握手读改成 channel + recv_timeout。
+# 这里守住它：改回无界的 read_line 就会重新埋下挂死的风险。
+# 两个条件都要：常量存在，且 call_sync 里确实用了 recv_timeout（反向验证时发现
+# 只查「文件里有没有 recv_timeout」，把 recv_timeout 改名后仍被放行）。
+if grep -q "ACP_HANDSHAKE_TIMEOUT" crates/chorus-core/src/acp.rs \
+   && awk '/fn call_sync/,/^    }$/' crates/chorus-core/src/acp.rs | grep -q "recv_timeout"; then
+  echo "ok   ACP 握手有超时保护（recv_timeout + ACP_HANDSHAKE_TIMEOUT）"
+else
+  echo "FAIL ACP 握手缺少超时保护（子进程不回话会永久阻塞，曾挂 85 分钟）"; fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
+  exit 1
+fi
 echo "check-docs OK"
