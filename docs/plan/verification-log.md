@@ -8028,6 +8028,28 @@ rn）
   这是接入 iOS 验证以来，**三个平台首次同时通过**。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.124
 
+## V-2026-12-14-610 · 本地 ci.sh 7 步 vs CI 全部：本地又落后了
+
+- 上轮终于让三平台 CI 全绿。这轮回头核**本地默认路径**是否也覆盖这些。
+- 实测：`./scripts/ci.sh` 只跑 **7 步**：
+  ```
+  cargo fmt / clippy / test / docs facts / gate self-audit / Windows 交叉检查 / ok
+  ```
+  而 v0.9.118–124 期间 CI 陆续加了 **wasm 构建、uniffi 绑定生成、iOS 壳** 三项 ——
+  **本地「全绿」依旧不含它们**。这和 v0.9.94（门禁藏在 --cross 后面）是同一个病。
+- 修复：`ci.sh` 默认路径补三步，实测跑通：
+  ```
+  ==> WASM 构建        build-wasm OK (final=250584, limit 260000)
+  ==> 移动端绑定生成    ok uniffi swift（3 个文件）/ kotlin（1 个文件）
+  ==> iOS 薄壳          ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话
+  ```
+- 新增门禁：`ci.sh` 必须包含 `chorus-wasm/build.sh`、`chorus-uniffi-bindgen`、
+  `ios-shell.sh` 三个 token。反向验证：把其中一个改掉 →
+  `FAIL scripts/ci.sh 缺少交付产物步骤: chorus-uniffi-bindgen`。
+- 顺带统一 iOS 步骤的失败策略：`--e2e` 分支里是「失败则提示跳过」，
+  我新加的那步却是 `exit 1`，两处不一致。改为一致（iOS 依赖模拟器/SDK，
+  缺了不该判失败；真正的可用性由 CI 的 macOS runner 兜底）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

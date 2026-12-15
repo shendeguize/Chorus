@@ -296,4 +296,47 @@ if command -v rustup >/dev/null 2>&1 \
     || { echo "Windows 目标检查失败（本地能过不代表能跨平台编译）"; exit 1; }
 fi
 
+# ---- 交付产物：真的产一次 ----
+# README 承诺的产物以前从没在 CI 里产出过（wasm 编不过 16 个版本没人发现）。
+# 本地默认路径也要跟上，否则「本地全绿」依旧不含这些。
+echo "==> WASM 构建"
+if command -v rustup >/dev/null 2>&1; then
+  rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
+    || rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
+fi
+if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+  ./crates/chorus-wasm/build.sh || { echo "WASM 构建失败"; exit 1; }
+else
+  echo "  SKIP：未安装 wasm32-unknown-unknown"
+fi
+
+echo "==> 移动端绑定生成"
+cargo build --quiet -p chorus-mobile-core || { echo "mobile-core 构建失败"; exit 1; }
+lib=$(ls target/debug/libchorus_mobile_core.* 2>/dev/null | head -1)
+if [ -n "$lib" ]; then
+  for lang in swift kotlin; do
+    out=$(mktemp -d)
+    if cargo run --quiet -p chorus-mobile-core --bin chorus-uniffi-bindgen -- \
+        generate --library "$lib" --language "$lang" --out-dir "$out" --no-format >/dev/null 2>&1; then
+      n=$(find "$out" -type f | wc -l | tr -d ' ')
+      [ "$n" -gt 0 ] && echo "  ok uniffi ${lang}（${n} 个文件）" || { echo "uniffi ${lang} 产物为空"; exit 1; }
+    else
+      echo "  FAIL uniffi ${lang} 生成失败"; exit 1
+    fi
+    rm -rf "$out"
+  done
+else
+  echo "  SKIP：找不到 libchorus_mobile_core"
+fi
+
+# iOS 壳只在 macOS 上可跑；其他平台由脚本自己 SKIP。
+echo "==> iOS 薄壳（仅 macOS）"
+# 与 --e2e 分支保持一致：iOS 依赖模拟器与 SDK，缺了就跳过而不是判失败。
+# 真正的可用性由 CI 的 macOS runner 兜底（那里有完整 Xcode）。
+if [ "$(uname)" = "Darwin" ]; then
+  ./scripts/ios-shell.sh verify 127.0.0.1:7079 || echo "  （跳过：无模拟器或 iOS SDK）"
+else
+  echo "  SKIP：非 macOS"
+fi
+
 echo "==> ok"

@@ -480,4 +480,17 @@ if [ -x scripts/check-cfg-gates.sh ]; then
   fi
 fi
 
+# 本地 ci.sh 的默认路径必须覆盖 CI 里验证的交付产物：
+# v0.9.118–124 期间 CI 加了 wasm 构建 / 绑定生成 / iOS 壳，而本地 ci.sh 一直没跟上，
+# 「本地全绿」不含这些（实测：本地 7 步 vs CI 全部）。
+missing_steps=""
+for token in "chorus-wasm/build.sh" "chorus-uniffi-bindgen" "ios-shell.sh"; do
+  grep -q "$token" scripts/ci.sh || missing_steps="$missing_steps $token"
+done
+if [ -n "$missing_steps" ]; then
+  echo "FAIL scripts/ci.sh 缺少交付产物步骤:$missing_steps"; fail=1
+else
+  echo "ok   本地 ci.sh 覆盖了 CI 的交付产物步骤"
+fi
+
 echo "check-docs OK"
