@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.104] - 2026-12-15
+
+### Fixed
+- **README 引用了错误的 ADR 编号**。Windows 限制写「需要 Job Object，见 **ADR 0021**」，
+  而 Job Object 实际在 **ADR 0020**（标题就叫「进程树回收语义：进程组 / Job Object」）。
+  ADR 0021 讲的是 PTY 依赖 vendor vs 替换，与 Job Object 无关。
+- **ADR 0021 是一个悬空了一年多的决策**。它标 `Proposed`、正文写「M1 前二选一」，
+  而项目早已过 M1。核实实现：`chorus-host` 仍是 `portable-pty.workspace = true` ——
+  **A（vendor）和 B（切换到 pty-process）都没做**，实际走的是第三种状态：沿用原依赖。
+  - 状态改为 `Accepted（部分落地）`，补「当前实施状态」一节，
+    如实写明「A/B 都还没执行，是权衡而非遗忘」以及真正的触发条件
+
+### Added
+- `check-adr` 第 3 项：**状态仍是 `Proposed` 的 ADR 必须写明「当前实施状态」或「复核」记录**。
+  反向验证：把 0021 改回 Proposed 并清掉复核词 →
+  `FAIL 0021-pty-dependency-strategy.md 状态仍是 Proposed 但没有复核记录`
+
+### Note
+README 里「编号存在但内容不符」这类错误**无法自动检测**（编号本身是有效的），
+只能靠人工核对 —— 本轮就是这样发现的。
+
 ## [0.9.103] - 2026-12-15
 
 ### Fixed
