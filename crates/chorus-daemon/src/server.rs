@@ -1802,8 +1802,24 @@ pub(crate) fn execute(
         }
         "resize" => {
             let session = request.get("session").and_then(Value::as_str).unwrap_or("");
-            let rows = request.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
-            let cols = request.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            // 之前直接 `as u16`：传 65536 会静默截断成 0，
+            // 传 0 也照收 —— 会话会停在 0×0 的终端上，后续渲染全乱。
+            // 实测：`resize <id> 0 0` 返回 ok，snapshot 里 cols 变成 0。
+            let rows_raw = request.get("rows").and_then(Value::as_u64).unwrap_or(24);
+            let cols_raw = request.get("cols").and_then(Value::as_u64).unwrap_or(80);
+            if !(1..=u16::MAX as u64).contains(&rows_raw)
+                || !(1..=u16::MAX as u64).contains(&cols_raw)
+            {
+                return Outcome::Reply(json!({
+                    "ok": false,
+                    "error": format!(
+                        "resize 尺寸必须在 1..={} 之间（收到 rows={rows_raw} cols={cols_raw}）",
+                        u16::MAX
+                    ),
+                }));
+            }
+            let rows = rows_raw as u16;
+            let cols = cols_raw as u16;
             Outcome::Reply(match manager.resize(session, rows, cols) {
                 Ok(()) => json!({"ok": true}),
                 Err(err) => error_json(&err),

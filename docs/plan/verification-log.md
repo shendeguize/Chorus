@@ -7738,6 +7738,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **241 tests** ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.114
 
+## V-2026-12-14-593 · resize 接受 0×0，会话卡在零尺寸终端
+
+- 延续上轮「代码对、数学错」的思路：这轮扫全仓的取模与时间运算 ——
+  **协议层是健康的**（`as u32` 前有 `MAX_FRAME_LEN` 校验），UI 的 `% 2 / % 3` 也安全。
+- 转去实测**用户可见的数值边界**：`resize` 的极端输入。
+  ```
+  $ chorus-cli resize <id> 0 0     → ok
+  $ chorus-cli snapshot <id>       → "cols": 0
+  ```
+  **0×0 被照收**，会话卡在零尺寸终端上，后续渲染行为不可预期。
+- 顺带查出同处的**静默截断**：`as u16`，传 65536 会变成 0。
+- 修复：daemon 侧校验 `1..=65535`，越界直接报错并说明收到的值。
+  实测：
+  ```
+  0x0        → resize 尺寸必须在 1..=65535 之间（收到 rows=0 cols=0）
+  65535x65535 → ok
+  ```
+- 另外核对了 `EventRecord` 的长度字段：`payload.len() as u32` 前有
+  `MAX_FRAME_LEN` 检查，安全，无需改动。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
