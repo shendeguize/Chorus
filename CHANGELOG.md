@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.128] - 2026-12-15
+
+### Fixed
+- **README 说「6 个 spike」，实际 8 个**。`spikes/m0/s*/` 下有
+  s1-gpui / s1b-slint / s2-pty / s3-wasm / s4-proto / s5-uniffi /
+  s6-wasm-client / s7-wasm-web，而 `spikes/m0/README.md` 里还写着「**四项** spike」。
+  两处数字都不符合现状。
+  - README 改为「**8 个 spike**（`ci.sh --spikes` 运行其中 5 个）」
+  - spike README 的「四项」改为「每个 spike」（不再固定数字）
+
+### Verified（这一轮逐项核实了 README 的数字承诺）
+| 承诺 | 实际 | 结论 |
+| --- | --- | --- |
+| 6 个 spike | 8 个目录 | ❌ 已修 |
+| 4 组真实 claude 链路 | 覆盖矩阵恰好 4 条 | ✅ |
+| 264 条验证记录 | 索引条目 264 = 各分节之和 | ✅ |
+| 242 个测试 / 90 组 E2E | 已有门禁校验 | ✅ |
+
+### Added
+- 门禁：README 声称的 spike 数必须等于 `spikes/m0/s*/` 的实际目录数。
+  反向验证：改回 6 → `FAIL README 说 6 个 spike，实际 spikes/m0/s*/ 有 8 个`
+
 ## [0.9.127] - 2026-12-15
 
 ### Fixed
