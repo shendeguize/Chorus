@@ -8247,6 +8247,25 @@ rn）
 - 顺带核实三条性能回归门禁都在：`idle-cpu-ok` / `tui-idle-cpu-ok` 在 ci.sh 里，
   `realistic-load-ok` 按设计手动跑（覆盖矩阵已如实标注），实测通过。
 
+## V-2026-12-14-624 · 一次发布挂了 85 分钟：workflow 没有超时保护
+
+- v0.9.131 打 tag 后，release 的「发布前校验」卡在**测试步骤**，
+  从 16:45 到 18:10 **85 分钟**没有任何更新（正常 2–3 分钟）。
+- 查清两件事：
+  1. **两个 workflow 都没有任何 `timeout-minutes`** — grep 结果是 0。
+     因此一个挂住的步骤会占住 runner 直到 GitHub 的默认上限（6 小时），
+     期间发布无限期挂起，且下一个 tag 的发布还会被 `concurrency` 排队。
+  2. `crates/chorus-core/src/acp.rs` 的 `read_line` 是**阻塞读、无超时** ——
+     ACP 子进程如果不回话，调用方就会一直等。这与前十轮反复处理的上游 API 抖动同源。
+- 处置：`gh run cancel` 取消卡住的 run（确认它没产出任何 job、没有 release）；
+  给 **8 个 job 全部加上 `timeout-minutes`**（release: 20/50/40/15；ci: 40/30/30/30），
+  重打 tag 后发布成功。
+- 新增门禁：**每个 workflow job 都必须有 `timeout-minutes`**。
+  反向验证：删掉 `rust` job 的那行 → `FAIL 这些 job 没有 timeout-minutes: ci.yml:rust`。
+- 观察：重打 tag 后同一套测试 2–3 分钟就过了 —— 说明上次是偶发挂起
+  （大概率又是 ACP 那类外部调用没回来）。**但「偶发」不等于「不用防」**：
+  没有超时的话，偶发一次就挂 6 小时。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
