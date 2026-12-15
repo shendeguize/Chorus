@@ -8164,6 +8164,14 @@ rn）
 - 顺带确认 `ci.sh --spikes` 实际只跑 5 个（s2-pty/s3-wasm/s4-proto/e2e-pipeline/s6-wasm-client），
   已在 README 里写明，避免读者以为 8 个全在 CI 里跑。
 
+## V-2026-12-14-618 · v0.9.128 发布（spike 数从 6 改对为 8）
+
+- tag `v0.9.128` → **7/7 job 全部成功**。
+- 本版：README 的 spike 数改为 8（并注明 `ci.sh --spikes` 只跑其中 5 个）；
+  spike README 的「四项」改为「每个 spike」；新增门禁校验声称数与目录数一致。
+- 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.128
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
