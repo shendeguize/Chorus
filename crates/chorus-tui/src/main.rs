@@ -309,14 +309,14 @@ fn storage_text(value: &serde_json::Value) -> String {
     format!(
         "存储: sessions={} · {} · live={} · exited={} · 数据目录 {}",
         value["sessions"].as_u64().unwrap_or(0),
-        chorus_core::report::human_bytes(bytes),
+        chorus_proto::human_bytes(bytes),
         value["live"].as_u64().unwrap_or(0),
         value["exited"].as_u64().unwrap_or(0),
-        chorus_core::report::human_bytes(data)
+        chorus_proto::human_bytes(data)
     )
 }
 
-// 字节格式化统一走 chorus_core::report::human_bytes
+// 字节格式化统一走 chorus_proto::human_bytes
 
 fn endpoints_text(client: &mut DaemonClient) -> String {
     let info = match client.call(serde_json::json!({"cmd":"info"})) {

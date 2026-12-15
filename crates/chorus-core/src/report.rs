@@ -266,55 +266,6 @@ pub fn block_matches(block: &Block, query: &str) -> bool {
 }
 
 /// 从对话块中汇总「成果」清单（用于右侧成果面板）。
-/// 相对时间文案（**统一入口**）：`12s` / `5m` / `3h` / `2d`。
-///
-/// 这个函数曾在 desktop 与 tui 各有一份**逐字相同**的实现。
-/// 眼下没分叉，但和字节格式化（v0.9.101）是同一类风险：
-/// 只要未来某次只改一边，两端就会显示不同的「多久以前」。
-pub fn age_label(created_ms: u64) -> String {
-    if created_ms == 0 {
-        return String::new();
-    }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    if now <= created_ms {
-        return "now".to_string();
-    }
-    let secs = (now - created_ms) / 1000;
-    match secs {
-        0..=59 => format!("{secs}s"),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86400),
-    }
-}
-
-/// 字节数 → 人类可读（**统一入口**）。
-///
-/// 这个量曾在三处各实现一遍，单位与上限都不同：
-/// - desktop: `KB/MB/GB`（十进制单位名）
-/// - tui:     `KiB/MiB`，**只到 MiB** —— 20 GB 显示成 `20480.0 MiB`
-/// - wasm:    同 tui
-///
-/// 统一后：二进制单位（KiB/MiB/GiB/TiB），四种量级都覆盖，三端显示一致。
-pub fn human_bytes(bytes: u64) -> String {
-    const K: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= K * K * K * K {
-        format!("{:.1} TiB", b / (K * K * K * K))
-    } else if b >= K * K * K {
-        format!("{:.1} GiB", b / (K * K * K))
-    } else if b >= K * K {
-        format!("{:.1} MiB", b / (K * K))
-    } else if b >= K {
-        format!("{:.1} KiB", b / K)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
 /// 会话状态文案（**统一入口**）。
 ///
 /// 同一个量曾在 6 处各自拼装，其中 daemon 的两处漏了 `interrupted` 分支 ——
@@ -849,38 +800,5 @@ mod tests {
     fn plain_prose_is_not_a_result() {
         assert!(classify_result(&["looks ok to me".to_string()]).is_none());
         assert!(classify_result(&["I passed by the store".to_string()]).is_none());
-    }
-    /// 字节格式化必须覆盖全部量级，且三端一致（此前 tui/wasm 只到 MiB，
-    /// 20 GB 会显示成 `20480.0 MiB`）。
-    #[test]
-    fn human_bytes_covers_all_magnitudes() {
-        assert_eq!(super::human_bytes(512), "512 B");
-        assert_eq!(super::human_bytes(1536), "1.5 KiB");
-        assert_eq!(super::human_bytes(2 * 1024 * 1024), "2.0 MiB");
-        assert_eq!(super::human_bytes(5 * 1024 * 1024 * 1024), "5.0 GiB");
-        assert_eq!(super::human_bytes(3 * 1024u64.pow(4)), "3.0 TiB");
-        // 20 GB 必须是可读的 GiB，不是 20480.0 MiB
-        assert_eq!(super::human_bytes(20 * 1024 * 1024 * 1024), "20.0 GiB");
-    }
-    /// 相对时间文案现在由 core 统一提供（此前 desktop 与 tui 各有一份副本）。
-    #[test]
-    fn age_label_is_shared_across_shells() {
-        // 0 表示「未知创建时间」，不显示
-        assert_eq!(super::age_label(0), "");
-        // 未来时间归一成 now
-        let future = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64
-            + 60_000;
-        assert_eq!(super::age_label(future), "now");
-        // 三分钟前 → 3m
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-        assert_eq!(super::age_label(now - 3 * 60 * 1000), "3m");
-        assert_eq!(super::age_label(now - 2 * 3600 * 1000), "2h");
-        assert_eq!(super::age_label(now - 2 * 24 * 3600 * 1000), "2d");
     }
 }

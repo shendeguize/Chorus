@@ -1411,7 +1411,7 @@ impl App {
                 if pending {
                     extra.push_str(" 需审批");
                 }
-                let age = chorus_core::report::age_label(s.created_ms);
+                let age = chorus_proto::age_label(s.created_ms);
                 let age_part = if age.is_empty() {
                     String::new()
                 } else {
@@ -1875,7 +1875,7 @@ impl Bold for &'static str {
     }
 }
 
-// 相对时间统一走 chorus_core::report::age_label（两端一致）
+// 相对时间统一走 chorus_proto::age_label（两端一致）
 
 #[cfg(test)]
 mod agent_panel_tests {

@@ -1007,8 +1007,8 @@ mod wasm_impl {
                 unsafe { PLUGIN_RESULT = format!("result={result}") };
             }
             if value.get("session_bytes").is_some() && value.get("sessions").is_some() {
-                // 字节格式化统一走 chorus_core::report::human_bytes（三端一致）
-                let human = chorus_core::report::human_bytes;
+                // 字节格式化统一走 chorus_proto::human_bytes（三端一致）
+                let human = chorus_proto::human_bytes;
                 let text = format!(
                     "存储: sessions={} · {} · live={} · exited={} · 数据目录 {}",
                     value.get("sessions").and_then(Value::as_u64).unwrap_or(0),
