@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.134] - 2026-12-16
+
+### Fixed
+- **README 把插件「骨架」写成了「全功能预装交付，可逐项禁用」**：
+  | 说法 | 实际 |
+  | --- | --- |
+  | 官方插件集「全功能」 | `chorus-plugins-official` 自述「**骨架**」，只有 agent 适配器探测/启动规格 |
+  | 「预装交付」 | 它是**编译进 daemon 的 Rust crate**，不是 `<data>/plugins` 里的产物 |
+  | 「可逐项禁用」 | 全仓无 disable/enable 开关 |
+  | 第三方跑 WASM 沙箱 | ✅ 这条是真的（`WasmPlugin::load` 存在） |
+
+  - README 改为「插件化交付（部分）」，如实写明骨架状态与「尚无逐项禁用机制」
+  - 写门禁时自己先说错一次：先写「能逐项加载/卸载」，查代码发现连 unload API 也没有
+
+### Added
+- `check-claims-readme` 新增**能力动词门禁**：README 出现「可逐项禁用」这类承诺时，
+  `crates/` 里必须有对应实现，否则附近必须标注「尚未/规划」。
+  - 反向验证：把旧句加回 README →
+    `FAIL README 声称「插件可逐项禁用」但 crates/ 里找不到对应实现`
+  - 第一版证据正则用 `disabled` 被 HTML 的 `option.disabled` 误匹配，已收紧为插件子系统
+
 ## [0.9.133] - 2026-12-16
 
 ### Fixed
