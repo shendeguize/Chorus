@@ -7878,6 +7878,22 @@ rn）
   现在每次 push 都会编一次，并且校验产物不旧于源码。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.118
 
+## V-2026-12-14-602 · 移动端绑定从不在 CI 里验证
+
+- 延续上轮「CI 从不构建某目标」的思路，这轮盘点 17 个 crate 的 CI 覆盖。
+- `cargo test --workspace` 覆盖了全部 crate 的编译与单测，但**交付产物**另说：
+  | 产物 | CI 是否验证 |
+  | --- | --- |
+  | wasm 包 | 上轮刚接入 |
+  | **uniffi Swift / Kotlin 绑定** | **从未验证**（`ci.yml` / `release.yml` 各 0 处提及 bindgen） |
+- 而 README 明确承诺「Swift 与 Kotlin 绑定均可生成；Swift 侧已实测可连 daemon 取数据」——
+  **这条承诺没有任何自动化支撑**。和上轮的 wasm 是同一类：只测「能编译」，不测「产物能产出来」。
+- 修复：`ci.yml` 的 docs job 新增「移动端绑定生成（Swift + Kotlin）」步骤：
+  构建 `chorus-mobile-core` → 找到 dylib → 两种语言各生成一次 → 断言产物非空。
+- 本地模拟同一段脚本：**swift 3 个文件（.swift/.h/.modulemap）、kotlin 1 个文件（1878 行的 .kt）**。
+- 顺带确认 `--no-format` 可省略（ktlint 缺失只是警告，不影响生成），
+  但保留它能让 CI 日志更干净。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -153,6 +153,21 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           ./crates/chorus-wasm/build.sh
+      # 移动端交付的核心产物是 uniffi 绑定。README 承诺「Swift 与 Kotlin 均可生成」，
+      # 但 CI 此前从不验证 —— 和 v0.9.117 的 wasm 同类：只测能编译，不测产物能产出来。
+      - name: 移动端绑定生成（Swift + Kotlin）
+        run: |
+          cargo build --quiet -p chorus-mobile-core
+          lib=$(ls target/debug/libchorus_mobile_core.* 2>/dev/null | head -1)
+          [ -n "$lib" ] || { echo "找不到 libchorus_mobile_core"; exit 1; }
+          for lang in swift kotlin; do
+            out="$(mktemp -d)"
+            cargo run --quiet -p chorus-mobile-core --bin chorus-uniffi-bindgen -- \
+              generate --library "$lib" --language "$lang" --out-dir "$out" --no-format
+            count=$(find "$out" -type f | wc -l)
+            [ "$count" -gt 0 ] || { echo "uniffi $lang 绑定为空"; exit 1; }
+            echo "ok   uniffi $lang 绑定生成（$count 个文件）"
+          done
       - name: 门禁（check-docs 汇总）
         env:
           # Linux 上 chorus-desktop 编译不过（gpui 依赖 xattr，见 ADR 0013），
