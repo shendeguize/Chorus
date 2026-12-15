@@ -8217,6 +8217,15 @@ rn）
   也提取出来了（得到「2 90」），改为「取该行第一个加粗数字」。
 - 反向验证：把测试数改回 144 → `FAIL status-snapshot 的测试数 144 与实际 242 不符`。
 
+## V-2026-12-14-622 · v0.9.130 发布（状态快照不再自说自话）
+
+- tag `v0.9.130` → **7/7 job 全部成功**。
+- 本版：`status-snapshot.md` 的五项过期指标全部更新（测试 144→242、E2E 81→90、
+  提交 661→1199、wasm 249257→250584、验证记录 277→264）；
+  新增门禁校验该文档的测试数 / E2E 数 / wasm 体积 / ADR 末位。
+- 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.130
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
