@@ -8189,6 +8189,13 @@ rn）
 - 反向验证：改回 81 → `FAIL README 里「81 个脚本」与实际 E2E 数 90 不符`。
 - 顺带核了「内置 8 适配器目录」：catalog 里确实是 8 个，准确。
 
+## V-2026-12-14-620 · v0.9.129 发布（README 的 E2E 脚本数对齐）
+
+- tag `v0.9.129` → **7/7 job 全部成功**。
+- 本版：README:61 的「81 个脚本」改为 90；新增门禁覆盖「（N 个脚本）」这种括号写法。
+- 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.129
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
