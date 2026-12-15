@@ -1223,13 +1223,18 @@ fn parse_time_ms(text: &str) -> Option<u64> {
     }
     let (number, unit) = text.split_at(text.len().saturating_sub(1));
     let amount: u64 = number.parse().ok()?;
-    let delta_ms = match unit {
-        "s" => amount * 1000,
-        "m" => amount * 60 * 1000,
-        "h" => amount * 60 * 60 * 1000,
-        "d" => amount * 24 * 60 * 60 * 1000,
+    // 用 checked_mul：用户输入 `999999999999999999d` 这类值时，
+    // 直接 `amount * 24 * 3600 * 1000` 会在 debug 构建下 panic、
+    // release 下静默回绕 —— 前者把 CLI 打崩，后者算出荒谬的过去时间。
+    // 超出 u64 毫秒范围时视为无效输入。
+    let per_unit_ms: u64 = match unit {
+        "s" => 1_000,
+        "m" => 60 * 1_000,
+        "h" => 60 * 60 * 1_000,
+        "d" => 24 * 60 * 60 * 1_000,
         _ => return None,
     };
+    let delta_ms = amount.checked_mul(per_unit_ms)?;
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -1367,4 +1372,55 @@ fn print_help() {
          plugins | plugin-run <id> | audit [--limit N]\n  \
          devices | revoke <device-id>"
     );
+}
+
+#[cfg(test)]
+mod time_parse_tests {
+    use super::parse_time_ms;
+
+    /// 纯数字：当作毫秒原样返回。
+    #[test]
+    fn bare_number_is_millis() {
+        assert_eq!(parse_time_ms("1000"), Some(1000));
+        assert_eq!(parse_time_ms("  0  "), Some(0));
+    }
+
+    /// 各单位的换算关系必须是 1000 / 60s / 60m / 24h。
+    #[test]
+    fn parse_time_ms_handles_units() {
+        for (text, delta) in [
+            ("10s", 10_000u64),
+            ("2m", 120_000),
+            ("1h", 3_600_000),
+            ("1d", 86_400_000),
+        ] {
+            let before = super::now_unix() * 1000;
+            let got = parse_time_ms(text).expect("应能解析");
+            let after = super::now_unix() * 1000;
+            // now_unix() 只有秒精度，而 parse_time_ms 内部用毫秒 ——
+            // 容差放宽到 2 秒，避免时钟精度差异造成假失败（实测踩到）。
+            let lo = before.saturating_sub(delta).saturating_sub(2_000);
+            let hi = after.saturating_sub(delta).saturating_add(2_000);
+            assert!(
+                got >= lo && got <= hi,
+                "{text}: got={got}, 期望 {lo}..={hi}"
+            );
+        }
+    }
+
+    /// 无法解析的输入必须返回 None，而不是 panic。
+    #[test]
+    fn invalid_input_is_none() {
+        for bad in ["", "abc", "10x", "-5", "1.5h", "s"] {
+            assert_eq!(parse_time_ms(bad), None, "输入 {bad:?} 应当返回 None");
+        }
+    }
+
+    /// 极大数值不能 panic（u64 乘法溢出）。
+    /// 注意：debug 构建下 u64 溢出会 panic，这里正是要盯住这个风险点。
+    #[test]
+    fn huge_amount_does_not_panic() {
+        let r = std::panic::catch_unwind(|| parse_time_ms("999999999999999999d"));
+        assert!(r.is_ok(), "极大 TTL 输入导致 panic（u64 乘法溢出）");
+    }
 }

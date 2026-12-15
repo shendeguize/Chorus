@@ -7683,6 +7683,23 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 229 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.112
 
+## V-2026-12-14-589 · CLI 零测试，一试就查出 panic
+
+- 延续上轮「把不可测的拆成可测的」：这轮翻 **CLI 的纯解析函数**。
+  发现 `crates/chorus-cli` **一个测试都没有**（`grep -c '#\[test\]'` = 0）。
+- 给 `parse_time_ms`（`--ttl 10s/2m/1h/1d` 的解析）补 4 个测试，**立刻炸出真缺陷**：
+  ```
+  thread panicked at main.rs:1230: attempt to multiply with overflow
+  ```
+  用户输入 `--ttl 999999999999999999d` 时，`amount * 24 * 60 * 60 * 1000`
+  在 debug 构建下 **panic 把 CLI 打崩**，release 下静默回绕成荒谬的过去时间。
+- 修复：改用 `checked_mul`，超范围视为无效输入返回 `None`（CLI 报参数错）。
+  真实 CLI 实测：极大 TTL 现在输出 `pair-init 需要 --peer <pubkey>`，不再 panic。
+- 测试数 229 → **233**。
+- **写测试过程本身也踩了一次**：最初用 `now_unix() * 1000` 做基准，
+  但 `now_unix()` 只有秒精度、`parse_time_ms` 内部用毫秒，差了 12~169ms
+  导致假失败。容差放宽到 2 秒才稳定 —— **测试写错也会报「产品有 bug」**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
