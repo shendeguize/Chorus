@@ -68,6 +68,15 @@ jobs:
         run: |
           cargo build --quiet -p chorus-daemon -p chorus-cli
           ./scripts/e2e-tcp-portable.sh
+      # README 承诺 iOS 壳「可构建、可安装」「ios-shell.sh verify 可复现」，
+      # 但 CI 此前从不跑它 —— 与 wasm / uniffi 绑定同一类：承诺了产物却没人真产一次。
+      # 只在 macOS runner 上跑；缺 Xcode 时脚本自己 SKIP。
+      - name: iOS 薄壳（构建 + 模拟器连接）
+        if: steps.ws.outputs.exists == 'true' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo build --quiet -p chorus-daemon -p chorus-cli
+          ./scripts/ios-shell.sh verify
       - name: skip
         if: steps.ws.outputs.exists != 'true'
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"

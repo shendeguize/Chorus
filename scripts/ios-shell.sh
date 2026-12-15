@@ -11,6 +11,16 @@
 set -euo pipefail
 
 [ "$(uname)" = "Darwin" ] || { echo "ios-shell 需要 macOS + Xcode"; exit 2; }
+# 只有 macOS 不够：还要有 Swift 工具链与 iOS 模拟器运行时。
+# 缺了就明确 SKIP（退出 0），而不是让调用方（CI）把环境缺失当成产品回归。
+if ! command -v swiftc >/dev/null 2>&1; then
+  echo "ios-shell SKIP：未找到 swiftc（需安装 Xcode 或 Command Line Tools）"
+  exit 0
+fi
+if ! xcrun simctl list runtimes 2>/dev/null | grep -qi "ios"; then
+  echo "ios-shell SKIP：没有可用的 iOS 模拟器运行时"
+  exit 0
+fi
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"

@@ -7911,6 +7911,29 @@ rn）
   | uniffi 绑定 | 两种语言各生成一次 + 断言非空（本版） |
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.119
 
+## V-2026-12-14-604 · 执行上轮提炼的规则：README 承诺的产物逐个对照 CI
+
+- 上轮定的规则是「README 承诺的每一样交付物，都该有一条 CI 步骤真的把它产出来一次」。
+  这轮把 README 里所有「可生成 / 可构建 / 已实测 / 可复现」的说法列出来核对：
+  | 承诺 | CI 是否验证 |
+  | --- | --- |
+  | wasm 包可构建 | ✅ v0.9.118 接入 |
+  | uniffi Swift / Kotlin 绑定 | ✅ v0.9.119 接入 |
+  | **iOS 壳「可构建、可安装」「`ios-shell.sh verify` 可复现」** | ❌ **从未跑过** |
+  | 真实 agent 完整链路 | ⚠️ 故意不接（会消耗模型额度，已有记录） |
+- 实测 `./scripts/ios-shell.sh verify`：**44 秒，完全可用**
+  ```
+  ==> 4/4 打包 .app
+  ios-launch-ok: 已装入并启动（device=...）
+  ios-shell-connected-ok: ios-e2e state=running results=1
+  ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话
+  ```
+- 接入前先补**跳过逻辑**：原来只查 `uname` 是 Darwin，
+  缺 Xcode / 无 iOS 模拟器运行时都算失败。改为缺 `swiftc` 或缺 runtime 时
+  明确 `SKIP`（退出 0），避免把环境缺失当成产品回归。
+- 接入 `ci.yml` 的 rust job（`runner.os == 'macOS'` 才跑）。
+- 本地模拟整段 CI 步骤：通过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
