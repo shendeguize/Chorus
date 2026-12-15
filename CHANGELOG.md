@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.9.105] - 2026-12-15
+
+### Fixed
+- **上轮的 ADR 修正其实没进入提交**。v0.9.104 改了 README 的
+  `Job Object 见 ADR 0021` → `0020`，但 `git show HEAD:README.md` 显示提交里**仍是 0021**
+  —— 后续的 `git checkout` 把工作区改回去了。本轮补上。
+  **教训：修完要用 `git show HEAD:<文件>` 复核，不能只看当前工作区。**
+- **同一条错误还存在于代码里**，而且用户会直接看到：
+  ```rust
+  // crates/chorus-daemon/src/main.rs（Windows 上运行 daemon 时打印）
+  eprintln!("chorus-daemon: 当前平台尚未实现（Windows 需 Job Object，见 ADR-0021）");
+  ```
+
+### Added
+- `scripts/check-adr-refs.sh`：把「编号对但内容错」这类问题变成可自动化的。两层判据：
+  1. 从引用处提取主题词，比对目标 ADR 是否出现
+  2. **对高风险术语做精确核对**（`Job Object`→0020、`凭据同步`→0015、`插件签名`→0008 …）
+  - **第 1 层单独不够用**：把 README 改回错误的 0021 后检查器仍报 ok ——
+    因为 ADR 0021 正文里（「与本 ADR 的 PTY 选型无关」那句）也出现了「进程树回收」，
+    主题词比对误通过。加第 2 层后反向验证才真正拦住
+  - 接入 `check-docs`；补 `audit-gates` 的 probe（审计 14 → **15 项**）
+
 ## [0.9.104] - 2026-12-15
 
 ### Fixed
