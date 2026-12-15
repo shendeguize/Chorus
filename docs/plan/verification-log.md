@@ -7642,6 +7642,22 @@ rn）
   `「Job Object」应指向 ADR 0020，实际写的是 0021`。
 - 反向验证：把 Windows 说明改回 0021 → 被精确拦下；恢复后通过。
 
+## V-2026-12-14-586 · v0.9.111 发布（先读我别指错门）— 真实产物验证
+
+- tag `v0.9.111` → 发布成功。
+- **下载 Windows 包核对说明文件**：
+  ```
+  $ grep -oE "ADR[- ]?0[0-9]{3}" 先读我-WINDOWS-NOT-READY.txt
+  ADR 0020
+  ADR-0020
+  $ grep -c "docs/adr/0021\|docs/adr/0013" ...
+  0
+  ```
+  引用已正确、无失效的包内路径。
+- `check-adr-refs.sh` 现在会扫 `docs/*.txt`，平台说明不会再漏检。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.111
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
