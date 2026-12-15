@@ -7339,6 +7339,20 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **224 tests** ✓ check-docs ✓ 冒烟三项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.101
 
+## V-2026-12-14-567 · 清了上轮记下的 `age_label` 重复
+
+- 上轮末尾记了一条待办：`age_label` 在 desktop 与 tui 各有一份**逐字相同**的实现。
+  这轮清掉。
+- 修复：`age_label` 提到 `chorus_core::report::age_label`，两端删除本地实现、改调统一函数。
+  结果：**0 处本地实现、10 处调用**。
+- 单测锁定行为：`0 → 空串`、未来时间 → `now`、3 分钟前 → `3m`、2 小时前 → `2h`、2 天前 → `2d`。
+  测试数 224 → **225**。
+- 顺带核对 `format_ts_ms` / `civil_from_days`（desktop 有本地实现）：
+  core 的 `format_timestamp` 输出 `YYYY-MM-DD HH:MM:SS UTC`，desktop 输出 `MM-DD HH:MM`，
+  **用途不同（完整时间戳 vs 表格紧凑列）**，是合理差异，不做合并。
+- 清理时踩了一个小坑：删函数时留下了孤立的 `///` doc 注释，
+  clippy 报 `empty line after doc comment`；desktop 与 tui 各一处，都已改掉。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

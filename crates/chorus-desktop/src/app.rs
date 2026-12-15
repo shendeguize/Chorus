@@ -2083,26 +2083,7 @@ fn history_step(
     (next, next.map(|position| history[position].clone()))
 }
 
-/// 会话年龄的人类可读形式（`12s` / `5m` / `3h` / `2d`）；未知返回空串。
-fn age_label(created_ms: u64) -> String {
-    if created_ms == 0 {
-        return String::new();
-    }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    if now <= created_ms {
-        return "now".to_string();
-    }
-    let secs = (now - created_ms) / 1000;
-    match secs {
-        0..=59 => format!("{secs}s"),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86400),
-    }
-}
+// 相对时间统一走 chorus_core::report::age_label（两端一致）
 
 fn short_id(id: &str) -> String {
     if id.len() > 10 {
@@ -3340,7 +3321,7 @@ impl gpui::Render for Desktop {
                                     .text_xs()
                                     .text_color(c(theme::FAINT))
                                     .child({
-                                        let age = age_label(row.created_ms);
+                                        let age = chorus_core::report::age_label(row.created_ms);
                                         if age.is_empty() {
                                             short_id(&row.id)
                                         } else {
@@ -6274,8 +6255,8 @@ pub fn main() {
 #[cfg(test)]
 mod ui_tests {
     use super::{
-        AgentInfo, adaptive_window_size, age_label, history_step, input_preview_lines,
-        match_ranges, render_window, resolve_agent_program, theme,
+        AgentInfo, adaptive_window_size, history_step, input_preview_lines, match_ranges,
+        render_window, resolve_agent_program, theme,
     };
 
     #[test]
@@ -6338,12 +6319,16 @@ mod ui_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap();
-        assert_eq!(age_label(0), "", "未知时间应返回空");
-        assert_eq!(age_label(now + 5_000), "now", "未来时间显示 now");
-        assert!(age_label(now - 5_000).ends_with('s'));
-        assert!(age_label(now - 300_000).ends_with('m'));
-        assert!(age_label(now - 7_200_000).ends_with('h'));
-        assert!(age_label(now - 200_000_000).ends_with('d'));
+        assert_eq!(chorus_core::report::age_label(0), "", "未知时间应返回空");
+        assert_eq!(
+            chorus_core::report::age_label(now + 5_000),
+            "now",
+            "未来时间显示 now"
+        );
+        assert!(chorus_core::report::age_label(now - 5_000).ends_with('s'));
+        assert!(chorus_core::report::age_label(now - 300_000).ends_with('m'));
+        assert!(chorus_core::report::age_label(now - 7_200_000).ends_with('h'));
+        assert!(chorus_core::report::age_label(now - 200_000_000).ends_with('d'));
     }
 
     #[test]
