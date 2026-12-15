@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.118] - 2026-12-15
+
+### Fixed
+- **CI 从不构建 wasm target** —— 这就是上一个缺陷（v0.9.101–v0.9.117 期间
+  `chorus-wasm` 引用了不存在的依赖）能存活 16 个版本的根因。
+  - `ci.yml` 的 docs job 新增 **WASM 构建步骤**
+  - apt 安装加 `binaryen` —— 否则 CI 上没有 `wasm-opt`，未优化的 304 KB
+    会直接超过 260 KB 阈值
+  - `check-docs.sh` 新增 **wasm 产物新鲜度检查**：产物比源码旧就报错，
+    否则体积门禁验的是一个过期文件
+  - 反向验证：把产物时间改旧 → `FAIL wasm 产物比源码旧（体积门禁验的是过期文件）`
+
+### Verified
+| 项 | 状态 |
+| --- | --- |
+| CI 里的 wasm32 构建 | **原来 0 处**，现已接入 |
+| `crates/chorus-wasm/build.sh` | 存在且可用：`raw=304553 final=250584`（阈值 260000） |
+| 3 个 E2E 依赖它 | `e2e-wasm-policy` / `e2e-wasm-client` / `e2e-cross-shell-reconnect` |
+| 提交里的 wasm 产物 | 12-14 的旧构建，源码此后一直在变 |
+
 ## [0.9.117] - 2026-12-15
 
 ### Fixed
