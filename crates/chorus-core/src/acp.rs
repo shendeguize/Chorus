@@ -577,6 +577,9 @@ mod tests {
     }
     /// 握手超时：子进程不回应时必须按错误返回，而不是永久阻塞。
     /// 背景：2026-12-16 的 release 校验因 ACP 握手无超时挂了 85 分钟。
+    ///
+    /// 仅 Unix：用例要造一个「可执行假脚本」（#! /bin/sh），Windows 没有 sh。
+    #[cfg(unix)]
     #[test]
     fn handshake_times_out_instead_of_hanging() {
         // 造一个「能启动但永不回话」的假 ACP 程序（读走 stdin 后睡死）。

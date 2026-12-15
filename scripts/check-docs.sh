@@ -601,8 +601,16 @@ snap_e2e=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '\*\*[0-9]+\*\*' | head -
   if [ "${snap_e2e:-x}" != "$e2e_actual" ]; then
     echo "FAIL status-snapshot 的 E2E 数 ${snap_e2e:-?} 与实际 ${e2e_actual} 不符"; fail=1
   fi
-  if [ -n "$wasm_actual" ] && [ "${snap_wasm:-x}" != "$wasm_actual" ]; then
-    echo "FAIL status-snapshot 的 wasm 体积 ${snap_wasm:-?} 与实际 ${wasm_actual} 不符"; fail=1
+  # wasm 体积**不能精确比对**：它随工具链（rustc/wasm-opt 版本）浮动 ——
+  # 本地 250584、CI 重新构建 250356（差 0.09%），v0.9.130 起 CI 因此连红三轮。
+  # 改为容差 ±2%：能拦住「体积显著变大」这类真实回归，又不被工具链差异误伤。
+  if [ -n "$wasm_actual" ] && [ -n "${snap_wasm:-}" ]; then
+    diff=$(( snap_wasm - wasm_actual ))
+    [ "$diff" -lt 0 ] && diff=$(( -diff ))
+    limit=$(( wasm_actual * 2 / 100 ))
+    if [ "$diff" -gt "$limit" ]; then
+      echo "FAIL status-snapshot 的 wasm 体积 ${snap_wasm} 与实际 ${wasm_actual} 相差超过 2%（工具链浮动通常 < 1%）"; fail=1
+    fi
   fi
   if [ "${snap_adr:-x}" != "${adr_last:-y}" ]; then
     echo "FAIL status-snapshot 的 ADR 范围末位 ${snap_adr:-?} 与实际 ${adr_last:-?} 不符"; fail=1

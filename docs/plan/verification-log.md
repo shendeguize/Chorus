@@ -8350,6 +8350,20 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ check-claims-readme ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.134
 
+## V-2026-12-14-631 · CI 连红三轮：我前几轮加的两个门禁自己坏了
+
+- 这轮查 README 承诺时，顺手发现**最近三个 CI run 都是 failure**（两条 job）：
+  | 失败 job | 根因 |
+  | --- | --- |
+  | `rust (windows-latest)` | v0.9.132 新增的 `handshake_times_out_instead_of_hanging` 用了 `/bin/sh` 假脚本，**没加 `#[cfg(unix)]`** —— Windows 上直接失败 |
+  | `docs hygiene` | v0.9.130 的 wasm 体积门禁做**精确比对**：本地 `www/` 是 250584 字节，CI 重新 `build.sh` 后是 **250356**（差 0.09%）→ 报 `FAIL status-snapshot 的 wasm 体积 250584 与实际 250356 不符` |
+- 修复：
+  1. ACP 超时测试加 `#[cfg(unix)]`
+  2. wasm 体积门禁改为**容差 ±2%**（工具链浮动通常 <1%；能拦住「体积显著变大」的真实回归）
+     验证：把 snapshot 改成 290584 → `FAIL ... 相差超过 2%`；小幅漂移照常通过
+- **教训**：这两处都是**我给门禁/测试加的新东西带来的回归**，且都只在别的平台上暴露
+  （Windows / CI 的工具链），本地 macOS 全绿。CI 红了三轮我才注意到。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
