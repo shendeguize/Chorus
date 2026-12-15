@@ -8012,6 +8012,22 @@ rn）
   给那一步显式 `CARGO_BUILD_TARGET: aarch64-apple-darwin`。
 - 本地模拟修正后的步骤：`ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话`。
 
+## V-2026-12-14-609 · v0.9.124 发布（三平台 CI 首次全绿）
+
+- v0.9.119 接入 iOS 验证后，CI 连续两版红在 Windows 与 macOS。逐个修完：
+  | 平台 | 失败点演进 | 最终处置 |
+  | --- | --- | --- |
+  | Windows | clippy 的 cfg 缺失 → cfg 桩 dead_code → **上手命令可跑性** | 该检查测 Unix socket 链路，Windows 上 daemon 未实现（ADR 0020）→ 平台 SKIP |
+  | macOS | 缺 `timeout` 命令 → **iOS 薄壳步骤** | `ios-shell.sh` 用 `aarch64-apple-ios-sim`，CI 未装该 target → 脚本内幂等 `rustup target add`，装不上则 SKIP |
+- **结果（CI 9/9 全绿）**：
+  ```
+  rust (ubuntu-latest): success    rust (macos-latest): success
+  rust (windows-latest): success   docs hygiene: success
+  cross-check ×3: success          spikes ×2: success
+  ```
+  这是接入 iOS 验证以来，**三个平台首次同时通过**。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.124
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
