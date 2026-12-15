@@ -233,9 +233,20 @@ fn random_hex(bytes: usize) -> Result<String, AuthError> {
 }
 
 fn random_digits(n: usize) -> Result<String, AuthError> {
+    // 不能直接 `b % 10`：256 不是 10 的倍数，0–5 的出现概率会是 26/256、
+    // 6–9 只有 25/256 —— 配对码的取值空间被系统性削弱约 4%。
+    // 这里用拒绝采样：只接受 < 250 的字节（250 = 10 × 25），余数才均匀。
+    let mut out = String::with_capacity(n);
     let mut buf = vec![0u8; n];
-    getrandom::fill(&mut buf).map_err(|_| AuthError::Rng)?;
-    Ok(buf.iter().map(|b| char::from(b'0' + (b % 10))).collect())
+    while out.len() < n {
+        getrandom::fill(&mut buf).map_err(|_| AuthError::Rng)?;
+        for &b in &buf {
+            if b < 250 && out.len() < n {
+                out.push(char::from(b'0' + (b % 10)));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -374,5 +385,45 @@ mod tests {
         let raw = std::fs::read_to_string(dir.join("tokens.json")).expect("read");
         assert!(!raw.contains("super-secret-token"), "不应存明文: {raw}");
         std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod pairing_code_tests {
+    use super::random_digits;
+
+    /// 配对码的每一位必须是**均匀**的。
+    /// 原实现用 `b % 10`（256 不是 10 的倍数）导致 0–5 比 6–9 更容易出现，
+    /// 取值空间被系统性削弱。这里用大样本卡方粗检。
+    #[test]
+    fn random_digits_is_uniform() {
+        let samples = 60_000usize;
+        let mut counts = [0usize; 10];
+        for _ in 0..samples {
+            let code = random_digits(1).expect("生成失败");
+            let d = code.as_bytes()[0] - b'0';
+            counts[d as usize] += 1;
+        }
+        // 每位的期望次数是 6000；允许 ±15% 的抽样波动。
+        let expected = samples / 10;
+        for (d, &c) in counts.iter().enumerate() {
+            let dev = (c as f64 - expected as f64).abs() / expected as f64;
+            assert!(
+                dev < 0.15,
+                "数字 {d} 出现 {c} 次，偏离期望 {expected} 达 {:.1}%（均匀生成不应超过 15%）",
+                dev * 100.0
+            );
+        }
+    }
+
+    /// 长度与字符集必须正确：只含 0–9，长度为请求值。
+    #[test]
+    fn random_digits_shape() {
+        let code = random_digits(6).expect("生成失败");
+        assert_eq!(code.len(), 6);
+        assert!(
+            code.chars().all(|c| c.is_ascii_digit()),
+            "应只含数字: {code}"
+        );
     }
 }

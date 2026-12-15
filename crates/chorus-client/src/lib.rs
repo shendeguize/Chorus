@@ -796,3 +796,85 @@ fn ensure_ok(reply: &Value) -> std::io::Result<()> {
         ))
     }
 }
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::{ensure_ok, read_line};
+    use serde_json::json;
+
+    /// 单行完整消息：读到换行即返回，且不包含换行本身。
+    #[test]
+    fn read_line_splits_on_newline() {
+        let mut input = &b"hello\nworld\n"[..];
+        let mut buf = Vec::new();
+        assert_eq!(
+            read_line(&mut input, &mut buf).unwrap().as_deref(),
+            Some("hello")
+        );
+        assert_eq!(
+            read_line(&mut input, &mut buf).unwrap().as_deref(),
+            Some("world")
+        );
+        assert_eq!(read_line(&mut input, &mut buf).unwrap(), None);
+    }
+
+    /// 消息跨多次 read（模拟 TCP 分片）：必须能正确拼接。
+    #[test]
+    fn read_line_handles_fragmented_stream() {
+        // 每次只能读 1 字节的流
+        struct Drip(&'static [u8], usize);
+        impl std::io::Read for Drip {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                if self.1 >= self.0.len() {
+                    return Ok(0);
+                }
+                out[0] = self.0[self.1];
+                self.1 += 1;
+                Ok(1)
+            }
+        }
+        let mut stream = Drip(b"{\"ok\":true}\n", 0);
+        let mut buf = Vec::new();
+        let line = read_line(&mut stream, &mut buf).unwrap();
+        assert_eq!(line.as_deref(), Some("{\"ok\":true}"));
+    }
+
+    /// 空行必须返回空串而不是被跳过（daemon 可能发空行做心跳）。
+    #[test]
+    fn read_line_returns_empty_line() {
+        let mut input = &b"\n"[..];
+        let mut buf = Vec::new();
+        assert_eq!(
+            read_line(&mut input, &mut buf).unwrap().as_deref(),
+            Some("")
+        );
+    }
+
+    /// 超长行必须报错而不是无限增长内存（8 MiB 上限）。
+    #[test]
+    fn read_line_rejects_oversized_line() {
+        let big = vec![b'x'; 8 * 1024 * 1024 + 10];
+        let mut input = &big[..];
+        let mut buf = Vec::new();
+        let err = read_line(&mut input, &mut buf).expect_err("超长行必须报错");
+        assert!(
+            err.to_string().contains("too long"),
+            "错误信息应说明过长: {err}"
+        );
+    }
+
+    /// `ok: true` 视为成功；其余一律报错，且优先透出 daemon 给的 error 文案。
+    #[test]
+    fn ensure_ok_accepts_true_only() {
+        assert!(ensure_ok(&json!({"ok": true})).is_ok());
+        let err = ensure_ok(&json!({"ok": false, "error": "token 不匹配"})).unwrap_err();
+        assert_eq!(err.to_string(), "token 不匹配");
+    }
+
+    /// 缺少 ok 字段时也要报错（不能当成成功）。
+    #[test]
+    fn ensure_ok_rejects_missing_field() {
+        assert!(ensure_ok(&json!({})).is_err());
+        assert!(ensure_ok(&json!({"ok": "yes"})).is_err());
+    }
+}

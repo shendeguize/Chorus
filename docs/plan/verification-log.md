@@ -7707,6 +7707,30 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **233 tests** ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.113
 
+## V-2026-12-14-591 · 配对码有模偏差：0–5 比 6–9 更容易出现
+
+- 上轮发现 CLI 零测试，这轮**系统统计每个 crate 的测试密度**：
+  | crate | 行数 | 测试数 |
+  | --- | --- | --- |
+  | **chorus-client** | **798** | **0** |
+  | **chorus-daemon** | **4412** | **5** |
+  | chorus-wasm | 1511 | 1 |
+- 先补 `chorus-client` 的协议核心（`read_line` 分帧 / `ensure_ok` 错误处理）6 个测试：
+  跨 read 分片拼接、空行、超长行拒绝、缺 `ok` 字段不得当成功 —— 全部通过。
+- 再查 `chorus-daemon/src/auth.rs` 的安全函数，**发现真实缺陷**：
+  ```rust
+  Ok(buf.iter().map(|b| char::from(b'0' + (b % 10))).collect())
+  ```
+  **256 不是 10 的倍数**，实测 `b % 10` 的分布是：
+  ```
+  0-5 : 26/256 = 10.156%
+  6-9 : 25/256 =  9.766%
+  ```
+  这是 **6 位设备配对码**（`random_digits(6)`），取值空间被系统性削弱约 4%。
+- 修复：改用**拒绝采样**（只接受 `< 250` 的字节，250 = 10×25，余数均匀）。
+  补两个测试：6 万样本下每位偏离期望不超过 15%；长度与字符集正确。
+- 测试数 233 → **241**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
