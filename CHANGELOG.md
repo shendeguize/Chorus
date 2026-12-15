@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.9.111] - 2026-12-15
+
+### Fixed
+- **包内「先读我」把用户指向不存在的 ADR**。下载 Windows 包解压，第一眼看到的是
+  `先读我-WINDOWS-NOT-READY.txt`，其中写：
+  1. 「Windows 需 Job Object，**见 ADR-0021**」—— 与 README 同一个错误
+     （Job Object 在 **0020**，0021 讲的是 PTY 选型）
+  2. 「详见 **docs/adr/0021**」—— 但**包里只有 ADR 0001**，用户按提示找不到
+
+  - Windows 说明改为 `ADR 0020`，并去掉指向包内不存在路径的表述
+  - Linux 说明同样把 `docs/adr/0013` 改成不依赖包内路径的写法
+
+### Added
+- `check-adr-refs.sh` **补扫 `docs/*.txt`** —— 原来只扫 `*.md`，
+  而平台说明恰好都是 `.txt`。补上后立刻报出
+  `「Job Object」应指向 ADR 0020，实际写的是 0021`
+  反向验证：改回 0021 → 被精确拦下
+
 ## [0.9.110] - 2026-12-15
 
 ### Fixed
