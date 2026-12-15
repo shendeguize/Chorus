@@ -97,14 +97,26 @@ jobs:
             cp "target/${{ matrix.target }}/release/${bin}" "dist/$name/"
           done
           cp README.md LICENSE-MIT LICENSE-APACHE CHANGELOG.md "dist/$name/"
-          # README 里有 10 个指向 docs/ 的链接；不打进包的话用户解压后点开全是 404。
-          # 只带上「用户真要看的」几份：上手文档、架构方案、性能基线、验证日志索引。
-          mkdir -p "dist/$name/docs/plan"
-          cp docs/getting-started.md "dist/$name/docs/" 2>/dev/null || true
-          cp docs/plan/chorus-solution.md "dist/$name/docs/plan/" 2>/dev/null || true
-          cp docs/plan/performance-baseline.md "dist/$name/docs/plan/" 2>/dev/null || true
-          cp docs/plan/e2e-coverage.md "dist/$name/docs/plan/" 2>/dev/null || true
-          cp docs/plan/verification-log-index.md "dist/$name/docs/plan/" 2>/dev/null || true
+          # 包里 README 的所有相对链接都必须能在包内打开。
+          # v0.9.108 只补了 5 份 docs，实测仍有 7 个 404：
+          # CONTRIBUTING/SECURITY/TRADEMARKS、docs/assets 的两张产品截图、
+          # docs/adr 的命名 ADR、status-snapshot、verification-log。
+          # 改为「按 README 实际引用逐个复制」—— 新增引用时不会再漏。
+          mkdir -p "dist/$name/docs/assets" "dist/$name/docs/plan" "dist/$name/docs/adr"
+          for rel in \
+            CONTRIBUTING.md SECURITY.md TRADEMARKS.md \
+            docs/getting-started.md \
+            docs/plan/chorus-solution.md docs/plan/performance-baseline.md \
+            docs/plan/e2e-coverage.md docs/plan/verification-log-index.md \
+            docs/plan/verification-log.md docs/plan/status-snapshot.md \
+            docs/adr/0001-naming-and-positioning.md \
+            docs/assets/desktop-shell.png docs/assets/web-shell.png; do
+            if [ -f "$rel" ]; then
+              cp "$rel" "dist/$name/$rel"
+            else
+              echo "警告：README 引用的 $rel 不存在"
+            fi
+          done
           # Windows 上 daemon 尚未实现（需 Job Object，见 ADR 0021）。
           # 用户解压后大概率直接双击 exe，不会先读 README —— 同目录放一份显眼说明，
           # 避免「程序一闪就退」被误认为下载损坏。

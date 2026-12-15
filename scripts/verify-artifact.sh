@@ -35,15 +35,24 @@ for bin in chorus-daemon chorus-cli chorus-tui; do
 done
 
 # 2) 文档必须在
-# README 里指向 docs/ 的链接必须在包内能打开。
-# 实测 v0.9.107 的包只有 README/CHANGELOG/LICENSE，**没有 docs 目录** ——
-# 用户解压后点「上手文档」直接 404。
-for doc in docs/getting-started.md docs/plan/chorus-solution.md; do
-  if [ ! -f "$root/$doc" ]; then
-    echo "FAIL 缺 ${doc}（README 里链接到它，包内没有会让用户点开 404）"
+# **README 里每一个相对链接**都必须在包内能打开。
+# 不硬编码清单：清单会长歪 —— v0.9.108 补了 5 份 docs，实测仍有 7 个 404
+# （CONTRIBUTING/SECURITY/TRADEMARKS、两张产品截图、ADR、status-snapshot、verification-log）。
+if [ -f "$root/README.md" ]; then
+  missing=""
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    [ -f "$root/$rel" ] || missing="$missing $rel"
+  done <<EOF
+$(grep -oE '\]\([a-zA-Z0-9_./-]+\)' "$root/README.md" | sed 's/](//;s/)//' | grep -vE '^https?://' | sort -u)
+EOF
+  if [ -n "$missing" ]; then
+    echo "FAIL README 里这些链接在包内不存在（用户点开是 404）:${missing}"
     fail=1
+  else
+    ok "README 的全部相对链接在包内均可打开"
   fi
-done
+fi
 
 for doc in README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE; do
   [ -f "$root/$doc" ] && ok "包含 $doc" || bad "缺少 $doc"

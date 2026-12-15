@@ -7548,6 +7548,27 @@ rn）
 - 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.108
 
+## V-2026-12-14-581 · 上轮只补了 5 份，还剩 8 个 404
+
+- 上轮给包内补了 5 份 docs，这轮继续核：**把 README 里所有相对链接逐个比对包内容** ——
+  还有 **8 个失效**：
+  ```
+  CONTRIBUTING.md  SECURITY.md  TRADEMARKS.md
+  docs/adr/0001-naming-and-positioning.md
+  docs/assets/desktop-shell.png  docs/assets/web-shell.png   ← 产品截图，用户看不到界面长什么样
+  docs/plan/status-snapshot.md   docs/plan/verification-log.md
+  ```
+- **根因是「硬编码清单会长歪」**：上轮我挑了 5 份「觉得重要的」，
+  而 README 实际引用了 13 个。列表是手写的，就一定会漏。
+- 修复两侧都改成**从 README 推导**而不是手写清单：
+  1. `release.yml` 按完整清单逐个复制（缺文件时打印警告）
+  2. `verify-artifact.sh` 改为**遍历 README 里每一个相对链接**逐个验证
+- 验证（两侧）：
+  | 包 | 结果 |
+  | --- | --- |
+  | v0.9.108 已发布的包 | `FAIL README 里这些链接在包内不存在:${8 个}` → 未通过 |
+  | 按新逻辑模拟打包 | `ok README 的全部相对链接在包内均可打开` → 通过（19 MB） |
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
