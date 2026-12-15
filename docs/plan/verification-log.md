@@ -7409,6 +7409,14 @@ rn）
 - 注：README 的「编号存在但内容不符」这类错误无法自动检测（编号是有效的），
   只能靠人工核对；本轮就是这样发现的。
 
+## V-2026-12-14-572 · v0.9.104 发布（ADR 不再指错门）
+
+- tag `v0.9.104` → 发布成功（含发布前冒烟）。
+- 本版：修正 README 的 ADR 引用（0021→0020）；如实记录 ADR 0021 的实际状态；
+  check-adr 新增「Proposed 必须有复核记录」。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 14/14 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.104
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
