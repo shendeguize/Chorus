@@ -8226,6 +8226,27 @@ rn）
 - 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.130
 
+## V-2026-12-14-623 · 性能基线本身没问题，但复测点停在 91 个版本前
+
+- 继续查「零门禁覆盖的文档」，这轮盯 `performance-baseline.md`
+  （被 README 引用，且声称「所有数字都来自实测」）。
+- **先验证数字是否还成立**（不预设它过期）：
+  | 指标 | 基线 | 本轮实测 | 结论 |
+  | --- | --- | --- | --- |
+  | daemon 空闲 CPU | 0.0% | 0.0% / RSS 5 MB | ✅ |
+  | TUI 空闲 | 0.0% / 4.4 MB | 0.1% / 4 MB | ✅ |
+  | `list health`（40 会话） | 0.5ms | **daemon 端中位 0.56ms** / 最大 7.7ms | ✅ |
+- **一个测量口径的坑**：先用 `chorus-cli list --health` 命令行测，得到中位 **4.4ms**，
+  看起来比基线差 9 倍。直接对 daemon 发请求才看清是 **0.56ms** ——
+  差值几乎全是 **CLI 进程启动开销**。已在文档里补上口径提醒。
+- **真正的问题不是数据，是复测机制**：文档的复测点停在 **v0.9.39**，
+  而当前 v0.9.130 —— **91 个版本没人重新测过**。
+- 修复：重新实测并把复测点推进到 v0.9.130；新增门禁
+  **复测版本与当前版本的 patch 差超过 60 就报错**。
+  反向验证：改回 v0.9.39 → `FAIL 性能基线复测点在 v0.9.39，当前 v0.9.130（差 91 个 patch）`。
+- 顺带核实三条性能回归门禁都在：`idle-cpu-ok` / `tui-idle-cpu-ok` 在 ci.sh 里，
+  `realistic-load-ok` 按设计手动跑（覆盖矩阵已如实标注），实测通过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

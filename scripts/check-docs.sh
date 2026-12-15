@@ -611,4 +611,25 @@ snap_e2e=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '\*\*[0-9]+\*\*' | head -
   [ "$fail" = "0" ] && echo "ok   status-snapshot 的指标与现状一致"
 fi
 
+# 性能基线的复测版本不能离当前版本太远。
+# 实测 v0.9.130 期间发现：`performance-baseline.md` 的复测点停在 **v0.9.39**，
+# 中间跨了 91 个版本没人重新测过 —— 而它被 README 直接引用、且声称「所有数字都来自实测」。
+# 这里不校验具体数值（数值本身实测是对的），只检查**复测记录是否新鲜**。
+perf=docs/plan/performance-baseline.md
+if [ -f "$perf" ]; then
+  perf_ver=$(grep -oE '回归复测（v[0-9]+\.[0-9]+\.[0-9]+' "$perf" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  cur_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+  if [ -n "$perf_ver" ] && [ -n "$cur_ver" ]; then
+    # 只比对 patch 段的差距：超过 60 个 patch 视为太久没复测
+    perf_p=${perf_ver##*.}; cur_p=${cur_ver##*.}
+    gap=$((cur_p - perf_p))
+    if [ "$gap" -gt 60 ]; then
+      echo "FAIL 性能基线复测点在 v${perf_ver}，当前 v${cur_ver}（差 ${gap} 个 patch，太久没复测）"
+      fail=1
+    else
+      echo "ok   性能基线复测点 v${perf_ver} 尚未过期（当前 v${cur_ver}）"
+    fi
+  fi
+fi
+
 echo "check-docs OK"
