@@ -8342,6 +8342,14 @@ rn）
   `FAIL README 声称「插件可逐项禁用」但 crates/ 里找不到对应实现`。
   第一版证据正则用 `disabled` 被 HTML 的 `option.disabled` 误匹配，已收紧为插件子系统。
 
+## V-2026-12-14-630 · v0.9.134 发布（README 不再夸大插件能力）
+
+- tag `v0.9.134` → **7/7 job 全部成功**。
+- 本版：README 的「官方插件集全功能预装交付，可逐项禁用」改为如实的「骨架 / 编译进 daemon /
+  尚无逐项禁用机制」；`check-claims-readme` 新增能力动词门禁。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ check-claims-readme ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.134
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
