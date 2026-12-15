@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## [0.9.120] - 2026-12-15
+
+### Fixed
+- **iOS 壳的承诺从未在 CI 里验证过**。README 写着 iOS 壳「**可构建、可安装**」、
+  「`./scripts/ios-shell.sh verify` **可复现**」，但 CI 里 0 处提及它。
+  - 实测该脚本：**44 秒，完全可用**
+    ```
+    ==> 4/4 打包 .app
+    ios-launch-ok: 已装入并启动
+    ios-shell-connected-ok: ios-e2e state=running results=1
+    ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话
+    ```
+  - 接入前先补**跳过逻辑**：原来只检查 `uname` 是 Darwin，缺 Xcode 或
+    无 iOS 模拟器运行时都算失败。改为明确 `SKIP`（退出 0），
+    避免把环境缺失当成产品回归
+  - 接入 `ci.yml` 的 rust job（`runner.os == 'macOS'` 才跑）
+
+### Verified（README 承诺的交付产物，现在逐个有 CI 步骤）
+| 承诺 | CI 验证 |
+| --- | --- |
+| wasm 包可构建 | ✅ v0.9.118 |
+| uniffi Swift / Kotlin 绑定 | ✅ v0.9.119 |
+| iOS 壳可构建可安装 | ✅ 本版 |
+| 真实 agent 完整链路 | ⚠️ 故意不接（消耗模型额度） |
+
 ## [0.9.119] - 2026-12-15
 
 ### Fixed
