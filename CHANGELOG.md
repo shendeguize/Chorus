@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.113] - 2026-12-15
+
+### Fixed
+- **CLI 的 `--ttl` 遇到大数值会 panic**。`parse_time_ms` 用
+  `amount * 24 * 60 * 60 * 1000` 直接做 u64 乘法 ——
+  用户输入 `--ttl 999999999999999999d` 时，debug 构建下 **panic 把 CLI 打崩**，
+  release 下静默回绕成荒谬的过去时间。
+  - 改用 `checked_mul`，超出范围视为无效输入（CLI 正常报参数错误）
+  - 真实 CLI 实测：极大 TTL 现在输出 `pair-init 需要 --peer <pubkey>`，不再 panic
+
+### Test
+- `crates/chorus-cli` 此前**一个测试都没有**（`grep -c '#[test]'` = 0）。
+  给 `parse_time_ms` 补 4 个测试后**立刻炸出**上述缺陷。测试数 229 → **233**。
+
+### Note（写测试也踩了一次）
+最初用 `now_unix() * 1000` 做基准，但 `now_unix()` 只有秒精度、
+`parse_time_ms` 内部用毫秒，差了 12~169ms 导致假失败。
+容差放宽到 2 秒才稳定 —— **测试写错也会报「产品有 bug」**。
+
 ## [0.9.112] - 2026-12-15
 
 ### Added
