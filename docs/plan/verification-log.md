@@ -7861,6 +7861,23 @@ rn）
      产物比源码旧就报错 —— 否则体积门禁验的是一个过期文件
 - 反向验证：把产物时间改旧 → `FAIL wasm 产物比源码旧（体积门禁验的是过期文件）`。
 
+## V-2026-12-14-601 · v0.9.118 发布（CI 真的编 wasm 了）— CI 侧证据
+
+- tag `v0.9.118` → 发布成功。
+- **从 CI 日志确认 wasm 构建首次真实执行**：
+  ```
+  WASM 构建（真的按 wasm32 目标编一次）
+    info: downloading component rust-std         ← rustup target add 生效
+    build-wasm: 警告 250356 已达阈值 260000 的 95%
+    build-wasm OK (raw=304493 final=250356 bytes, limit 260000)
+  门禁（check-docs 汇总）
+    ok   wasm 体积: 250356 < 260000
+    ok   wasm 产物不旧于源码
+  ```
+- 这是上轮缺陷（存活 16 个版本）的**根治**：以前 CI 从不按 wasm32 构建，
+  现在每次 push 都会编一次，并且校验产物不旧于源码。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.118
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
