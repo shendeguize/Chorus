@@ -8145,6 +8145,25 @@ rn）
 - 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.127
 
+## V-2026-12-14-617 · README 说「6 个 spike」，实际 8 个
+
+- 延续上轮「先查清两边依据再改」的做法，核对 README 的数字承诺。
+- 逐项核实：
+  | 承诺 | 实际 | 结论 |
+  | --- | --- | --- |
+  | **6 个 spike** | `spikes/m0/s*/` 有 **8 个**（s1-gpui/s1b-slint/s2-pty/s3-wasm/s4-proto/s5-uniffi/s6-wasm-client/s7-wasm-web） | ❌ 错 |
+  | 4 组真实 claude 链路 | 覆盖矩阵里恰好 4 条描述含「真实 claude」 | ✅ 对 |
+  | 264 条验证记录 | 索引条目 264、各分节之和 264 | ✅ 对 |
+  | 242 个测试 / 90 组 E2E | 已有门禁校验 | ✅ 对 |
+- **「6 个」的由来**：`spikes/m0/README.md` 写「**四项** spike 必须给出通过/失败 + 数据」
+  （只指 S1-S4 那四类）。两处数字都不符合现在 8 个目录的事实。
+- 修复：README 改为「**8 个 spike**（`ci.sh --spikes` 运行其中 5 个）」；
+  spike README 的「四项」改成「每个 spike」（不再固定数字）。
+- 新增门禁：README 声称的 spike 数必须等于 `spikes/m0/s*/` 的实际目录数。
+  反向验证：改回 6 → `FAIL README 说 6 个 spike，实际 spikes/m0/s*/ 有 8 个`。
+- 顺带确认 `ci.sh --spikes` 实际只跑 5 个（s2-pty/s3-wasm/s4-proto/e2e-pipeline/s6-wasm-client），
+  已在 README 里写明，避免读者以为 8 个全在 CI 里跑。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

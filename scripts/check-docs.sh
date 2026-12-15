@@ -557,4 +557,17 @@ PY
   [ "$fail" = "0" ] && echo "ok   doctor 项数：文档的 ${doctor_claims}与实际 daemon 侧 ${actual_daemon} 项一致"
 fi
 
+# README 声称的 spike 数必须与实际 spike 目录数一致。
+# 实测：README 长期写「6 个 spike」，而 spikes/m0/ 下有 8 个（s1-gpui/s1b-slint/
+# s2-pty/s3-wasm/s4-proto/s5-uniffi/s6-wasm-client/s7-wasm-web）。
+rm -f /tmp/chorus-spike.log
+spike_claim=$(grep -oE '[0-9]+ 个 spike' README.md | grep -oE '[0-9]+' | head -1)
+spike_actual=$(ls -d spikes/m0/s*/ 2>/dev/null | wc -l | tr -d ' ')
+if [ -n "$spike_claim" ] && [ "$spike_claim" != "$spike_actual" ]; then
+  echo "FAIL README 说 ${spike_claim} 个 spike，实际 spikes/m0/s*/ 有 ${spike_actual} 个"
+  fail=1
+elif [ -n "$spike_claim" ]; then
+  echo "ok   spike 数目一致（文档 ${spike_claim} / 实际 ${spike_actual}）"
+fi
+
 echo "check-docs OK"
