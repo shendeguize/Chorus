@@ -584,4 +584,31 @@ elif [ -n "$spike_claim" ]; then
   echo "ok   spike 数目一致（文档 ${spike_claim} / 实际 ${spike_actual}）"
 fi
 
+# status-snapshot.md 的指标表必须与现状一致。
+# 这份文档被 README 引用（用户会看），但此前**完全没被校验** ——
+# 实测 v0.9.129 时它已系统性过期：测试 144（实际 242）、E2E 81（实际 90）、
+# 提交 661（实际 1199）、wasm 249257（实际 250584）、验证记录 277（实际 264）。
+snap=docs/plan/status-snapshot.md
+if [ -f "$snap" ]; then
+  snap_tests=$(grep -oE '测试 \| \*\*[0-9]+\*\*' "$snap" | grep -oE '[0-9]+' | head -1)
+  # 只取该行**第一个加粗数字**：整行里还有 `--e2e`、`87 + 1 + 2` 等数字（实测误取过 2）
+snap_e2e=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '\*\*[0-9]+\*\*' | head -1 | grep -oE '[0-9]+')
+  snap_wasm=$(grep -oE 'WASM 产物 \| [0-9,]+' "$snap" | grep -oE '[0-9,]+' | tr -d ',' | head -1)
+  snap_adr=$(grep -oE 'ADR 0001–[0-9]{4}' "$snap" | grep -oE '[0-9]{4}' | tail -1)
+  wasm_actual=$(wc -c < crates/chorus-wasm/www/chorus_wasm.wasm 2>/dev/null | tr -d ' ' || echo "")
+  if [ -n "${tests_actual:-}" ] && [ "${snap_tests:-x}" != "$tests_actual" ]; then
+    echo "FAIL status-snapshot 的测试数 ${snap_tests:-?} 与实际 ${tests_actual} 不符"; fail=1
+  fi
+  if [ "${snap_e2e:-x}" != "$e2e_actual" ]; then
+    echo "FAIL status-snapshot 的 E2E 数 ${snap_e2e:-?} 与实际 ${e2e_actual} 不符"; fail=1
+  fi
+  if [ -n "$wasm_actual" ] && [ "${snap_wasm:-x}" != "$wasm_actual" ]; then
+    echo "FAIL status-snapshot 的 wasm 体积 ${snap_wasm:-?} 与实际 ${wasm_actual} 不符"; fail=1
+  fi
+  if [ "${snap_adr:-x}" != "${adr_last:-y}" ]; then
+    echo "FAIL status-snapshot 的 ADR 范围末位 ${snap_adr:-?} 与实际 ${adr_last:-?} 不符"; fail=1
+  fi
+  [ "$fail" = "0" ] && echo "ok   status-snapshot 的指标与现状一致"
+fi
+
 echo "check-docs OK"
