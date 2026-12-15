@@ -7996,6 +7996,22 @@ rn）
   → `FAIL check-docs.sh 直接调用 GNU timeout（macOS runner 没有该命令）`。
 - 顺带修：`lib-timeout.sh` 缺 shebang 导致 shellcheck 报 error 级问题。
 
+## V-2026-12-14-608 · Windows/macOS 的 CI 各自卡在不同的地方
+
+- v0.9.123 后 CI 仍两处红，但**失败点都变了**（说明前面的修复生效了）：
+  | 平台 | 之前失败 | 现在失败 |
+  | --- | --- | --- |
+  | Windows | clippy（cfg / dead_code） | **上手命令可跑性** |
+  | macOS | 上手命令（缺 timeout） | **iOS 薄壳步骤** |
+- **Windows**：`FAIL 第3步 建会话失败` + `chorus-tui failed: 非 Unix 平台请使用 --tcp`。
+  这不是回归 —— **Windows 上 daemon 本来就未实现**（ADR 0020），
+  而 `check-quickstart.sh` 测的是 Unix socket 完整链路。
+  **它本就不该在 Windows 上跑。** 加平台 SKIP。
+- **macOS**：`can't find crate for 'std'` + 提示 `rustup target add aarch64-apple-ios-sim`。
+  该 job 的环境把默认 target 指到了 iOS，而我只写了裸 `cargo build`。
+  给那一步显式 `CARGO_BUILD_TARGET: aarch64-apple-darwin`。
+- 本地模拟修正后的步骤：`ios-shell-verify OK: 模拟器内的壳真实连上 daemon 并取到会话`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

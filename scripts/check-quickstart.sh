@@ -12,6 +12,14 @@
 # 这类问题只有真的照抄跑一遍才能发现 —— 读代码时每一步都正确。
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# Windows 上 daemon 未实现（进程树回收需要 Job Object，见 ADR 0020），
+# 这个检查测的是 Unix socket 上的完整链路，在 Windows 上必然失败。
+# 明确 SKIP 而不是让它红 —— 否则 CI 会长期挂着一个"已知不可用"的失败。
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "check-quickstart SKIP：Windows 上 daemon 尚未实现（ADR 0020）"
+    exit 0 ;;
+esac
 # GitHub 的 macos-latest runner 没有 GNU timeout；本机装过就一切正常 ——
 # 这类差异只在 CI 暴露（v0.9.122 实测：line 105: timeout: command not found）。
 . ./scripts/lib-timeout.sh

@@ -74,6 +74,10 @@ jobs:
       - name: iOS 薄壳（构建 + 模拟器连接）
         if: steps.ws.outputs.exists == 'true' && runner.os == 'macOS'
         shell: bash
+        env:
+          # 构建 daemon/cli 走宿主 target；不显式指定时会被 rust-toolchain 的
+          # 默认 target 影响，报 `can't find crate for std`（v0.9.123 实测）。
+          CARGO_BUILD_TARGET: aarch64-apple-darwin
         run: |
           cargo build --quiet -p chorus-daemon -p chorus-cli
           ./scripts/ios-shell.sh verify
