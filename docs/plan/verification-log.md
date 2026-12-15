@@ -7569,6 +7569,23 @@ rn）
   | v0.9.108 已发布的包 | `FAIL README 里这些链接在包内不存在:${8 个}` → 未通过 |
   | 按新逻辑模拟打包 | `ok README 的全部相对链接在包内均可打开` → 通过（19 MB） |
 
+## V-2026-12-14-582 · v0.9.109 发布（包内文档从 README 推导）— 真实产物全链接核对
+
+- tag `v0.9.109` → 发布成功。
+- **下载真实产物，逐条核对 README 的每个相对链接**（不是看 workflow）：
+  ```
+  ✓ CONTRIBUTING.md  ✓ SECURITY.md  ✓ TRADEMARKS.md
+  ✓ docs/adr/0001-naming-and-positioning.md
+  ✓ docs/assets/desktop-shell.png  ✓ docs/assets/web-shell.png
+  ✓ docs/getting-started.md  ✓ docs/plan/chorus-solution.md
+  ✓ docs/plan/e2e-coverage.md  ✓ docs/plan/performance-baseline.md
+  ✓ docs/plan/status-snapshot.md  ✓ docs/plan/verification-log-index.md
+  ✓ docs/plan/verification-log.md  ✓ LICENSE-MIT
+  ```
+  **14/14 全部可打开**，包内文件 12 → **20 个**。
+- 全量验证：fmt ✓ 225 tests ✓ check-docs ✓ 门禁审计 16/16 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.109
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
