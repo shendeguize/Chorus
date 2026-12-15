@@ -8172,6 +8172,23 @@ rn）
 - 全量验证：fmt ✓ 242 tests ✓ check-docs ✓ 门禁审计 17/17 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.128
 
+## V-2026-12-14-619 · README 同一份里 90 与 81 并存
+
+- 继续上两轮的「核对数字承诺」。查 README 的括号写法时发现：
+  ```
+  README:37  ... **90 组 E2E** ...
+  README:61  E2E 覆盖清单见 ...（81 个脚本，含运行方式与覆盖点）
+  ```
+  **同一份 README 里两个数字不一致**，而实际是 **90 个脚本 / 90 条矩阵**。
+- **为什么门禁没抓到**：check-docs 只抓 `**N 组 E2E**` 与矩阵条目两种写法，
+  **抓不到「（N 个脚本）」这种括号写法** —— 所以 81 一直留在那里。
+- 修复：README:61 的 81 → 90；新增门禁覆盖「（N 个脚本）」这种写法。
+- 写这个门禁时踩了一坑：`grep -oE '覆盖矩阵[^）]{0,30}（[0-9]+ 个脚本'` 把链接
+  `e2e-coverage.md` 里的 `2` 也提取出来（得到「2 90」），门禁误报
+  `README 里「2 个脚本」与实际 90 不符`。改为只取括号内紧贴「个脚本」的数字。
+- 反向验证：改回 81 → `FAIL README 里「81 个脚本」与实际 E2E 数 90 不符`。
+- 顺带核了「内置 8 适配器目录」：catalog 里确实是 8 个，准确。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -70,6 +70,20 @@ e2e_scripts_doc=$(grep -cE '^\| `e2e-[a-z0-9-]+\.sh`' docs/plan/e2e-coverage.md 
 [ -n "${tests_actual:-}" ] && report "单元/集成测试数" "${tests_doc:-?}" "$tests_actual"
 report "E2E 覆盖矩阵条目" "${e2e_scripts_doc:-?}" "$e2e_scripts_actual"
 report "E2E 组数" "${e2e_doc:-?}" "$e2e_actual"
+# README 里还有一处括号写法「（N 个脚本，含运行方式与覆盖点）」指向 E2E 覆盖矩阵 ——
+# 上面的 report 只抓 `**N 组 E2E**` 与矩阵条目，**抓不到这种括号写法**。
+# 实测：README:61 长期写「81 个脚本」而实际 90（同文件第 37 行的 90 组是对的）。
+# 只取括号内紧贴「个脚本」的那个数：路径里的 `.md` 会带出别的数字（实测提取到「2 90」）
+script_claims=$(grep -oE '（[0-9]+ 个脚本' README.md | grep -oE '[0-9]+' || true)
+if [ -n "$script_claims" ]; then
+  for n in $script_claims; do
+    if [ "$n" != "$e2e_actual" ]; then
+      echo "FAIL README 里「${n} 个脚本」与实际 E2E 数 ${e2e_actual} 不符"
+      fail=1
+    fi
+  done
+  [ "$fail" = "0" ] && echo "ok   README 的 E2E 脚本数（${script_claims}）与实际一致"
+fi
 report "ADR 范围末位" "${adr_doc:-?}" "${adr_last:-?}"
 report "ADR 决策数" "${decisions_doc:-?}" "$adr_count"
 
