@@ -56,7 +56,11 @@ resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume
 多设备配对|${CLI}:pair|${DESK}:devices|${WEB}:pair-initiate|${TUI}:pairing
 MATRIX
 
-[ "$fail" = "0" ] && # 项数动态统计，避免「声称 12 项、实际 22 项」这种漂移（实测踩到）。
-item_count=$(awk '/^# 能力\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
-echo "ok   命令可达性（${item_count} 项 × 4 端）"
+# 失败时不再打印 ok 行（旧写法里 item_count 的赋值被 `[ "$fail" = "0" ] &&` 短路、
+# 而下一行仍会展开 ${item_count} → set -u 报 unbound variable）。
+if [ "$fail" = "0" ]; then
+  # 项数动态统计，避免「声称 12 项、实际 22 项」这种漂移（实测踩到）。
+  item_count=$(awk '/^# 能力\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
+  echo "ok   命令可达性（${item_count} 项 × 4 端）"
+fi
 exit "$fail"

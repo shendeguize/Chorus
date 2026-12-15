@@ -40,6 +40,9 @@ done <<MATRIX
 历史会话可见|${TUI_M}:include_history|${DESK}:SetHistory|${WEB}:historical
 MATRIX
 
-[ "$fail" = "0" ] && item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
-echo "ok   用户提示一致性（${item_count} 类 × 3 端）"
+# 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
+if [ "$fail" = "0" ]; then
+  item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
+  echo "ok   用户提示一致性（${item_count} 类 × 3 端）"
+fi
 exit "$fail"

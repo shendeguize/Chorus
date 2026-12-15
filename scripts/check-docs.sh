@@ -676,4 +676,25 @@ if [ "$fail" -ne 0 ]; then
   echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
   exit 1
 fi
+# 门禁失败时不得再打印 ok 行。
+# v0.9.133 实测两个：(a) [ "$fail" = "0" ] && item_count=... 短路后下一行仍 echo "ok ..."；
+# (b) 更糟的是 `${item_count}` 未赋值 → set -u 直接 unbound variable，把 FAIL 信息顶掉。
+# 模式：`[ "$fail" = "0" ] && VAR=$(...)` 后面紧跟一行 echo "ok ...  ${VAR}"。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+bad = []
+for f in sorted(pathlib.Path('scripts').glob('check-*.sh')):
+    lines = f.read_text(errors='replace').split('\n')
+    for i, line in enumerate(lines):
+        # 找「条件赋值」写法： [ "$fail" = "0" ] && item_count=$( ...
+        if re.match(r'\s*\[ "\$fail" = "0" \] && \w+=', line) and i + 1 < len(lines):
+            nxt = lines[i + 1]
+            if nxt.lstrip().startswith('echo "ok') and '${item_count}' in nxt:
+                bad.append(f"{f.name}:{i + 1}")
+if bad:
+    print("FAIL 这些门禁在失败时会用未赋值的变量打印 ok 行（应改成 if [ \"$fail\" = \"0\" ]; then ...; fi）：" + " ".join(bad))
+    sys.exit(1)
+print("ok   门禁失败时不会误打印 ok 行")
+PY
+
 echo "check-docs OK"
