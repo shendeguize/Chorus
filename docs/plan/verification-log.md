@@ -8050,6 +8050,23 @@ rn）
   我新加的那步却是 `exit 1`，两处不一致。改为一致（iOS 依赖模拟器/SDK，
   缺了不该判失败；真正的可用性由 CI 的 macOS runner 兜底）。
 
+## V-2026-12-14-611 · v0.9.125 首次发布被门禁拦下（CHANGELOG 里写了简写路径）
+
+- 补齐本地 ci.sh 后重打 tag，**release 的「发布前校验」失败了**：
+  ```
+  FAIL 文档与实现不一致:
+  FAIL CHANGELOG 引用了不存在的文件: chorus-wasm/build.sh
+  ```
+- 根因：我在 CHANGELOG 里写的门禁说明用了**简写路径** `chorus-wasm/build.sh`，
+  而实际路径是 `crates/chorus-wasm/build.sh`。`check-claims` 会把 CHANGELOG 里
+  反引号包裹的 `.sh/.rs/.md/.toml/.html/.yml` 路径逐个查存在性，简写自然查不到。
+- **这是门禁在正常工作**：它拦住了一次「把错误路径写进发布说明」的发布。
+  （本地也能复现 —— 我之前没跑到 check-claims 这一步，因为它是 ci.sh 的第 4 项、
+  而我改完只看了新加的三步。）
+- 修复：CHANGELOG 改用完整路径；重打 tag 后发布成功。
+- 教训：**自己写的门禁规则，同样约束自己的文档**。写「门禁要求 X」时，
+  X 里的路径必须是真实可解析的完整路径。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
