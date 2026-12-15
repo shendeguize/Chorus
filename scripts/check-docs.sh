@@ -532,4 +532,29 @@ fi
 
 
 
+# 文档里 doctor 的项数必须与实际一致（v0.9.127 实测：文档写「10 项」，
+# 而用户看到 12 行 —— 因为 daemon 侧 10 项 + 客户端补的 ipc_rtt/proto_match 2 项。
+# 数字本身不算错，但表述有歧义，需要写清「daemon 侧 10 项 + 客户端 2 项」）。
+doctor_claims=$(grep -ohE 'doctor[^）]{0,12}[0-9]+ 项' README.md docs/getting-started.md 2>/dev/null | grep -oE '[0-9]+' | sort -u | tr '\n' ' ')
+if [ -n "$doctor_claims" ]; then
+  actual_daemon=$(python3 - <<'PY'
+import re, pathlib
+s = pathlib.Path('crates/chorus-daemon/src/server.rs').read_text()
+i = s.find('fn doctor_report')
+body = s[i:s.find('\nfn ', i + 10)]
+names = set(re.findall(r'push\(\s*"([a-z_]+)"', body))
+names |= set(re.findall(r'push\(\s*\n\s*"([a-z_]+)"', body))
+print(len(names))
+PY
+)
+  # 逐个声明的数字比对：任一不等于实际就报错（含把写错数字误写成别的值）
+  for n in $doctor_claims; do
+    if [ "$n" != "$actual_daemon" ]; then
+      echo "FAIL doctor 项数：文档写 ${n} 项，实际 daemon 侧 ${actual_daemon} 项"
+      fail=1
+    fi
+  done
+  [ "$fail" = "0" ] && echo "ok   doctor 项数：文档的 ${doctor_claims}与实际 daemon 侧 ${actual_daemon} 项一致"
+fi
+
 echo "check-docs OK"

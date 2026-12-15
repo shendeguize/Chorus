@@ -8122,6 +8122,21 @@ rn）
   clean-cache 后 target 5.4 GB、磁盘 225 GB。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.126
 
+## V-2026-12-14-615 · doctor 说「10 项」而用户看到 12 行
+
+- 本轮回到用户体验，核对 README/help 里「`doctor` 10 项自检」的承诺。
+- 实测输出 **12 行**。**但先别急着改成 12** —— 查清来源：
+  - daemon 的 `doctor` 返回 **10 项**（`data_dir_writable/storage/config/audit_limit/disk_space/server/session_logs/plugins/plugin_trust/vault`）
+  - 客户端（CLI）**再补 2 项**：`ipc_rtt`、`proto_match`
+  - **所以「10 项」原本是对的**（指 daemon 侧）。我第一反应把它改成 12 —— 反而改错了。
+- 正解是**消除歧义**：三处文档改为「daemon 侧 10 项自检 + 客户端 2 项」。
+- 新增门禁：文档里 doctor 的项数必须与实际一致。
+  - 实际数怎么来：从 `doctor_report()` 里抽 `push("name"` 的**唯一名字**（含多行形式），
+    得到 10。注意**不能数 `push(` 的出现次数** —— 那是 12 次（成功/失败等分支各一次），
+    会把分支数当成检查项数。
+  - 第一版门禁只打印比对结果、**没设 `fail=1`**，反向验证时它「发现不一致却报 ok」；
+    补上 fail 后才真正拦得住：`FAIL doctor 项数：文档写 99 项，实际 daemon 侧 10 项`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

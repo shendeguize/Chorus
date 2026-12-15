@@ -30,7 +30,7 @@ chorus-daemon --socket /tmp/chorus.sock --data-dir ~/.chorus/data &
 自检：
 
 ```bash
-chorus-cli --socket /tmp/chorus.sock doctor    # 10 项运行时检查
+chorus-cli --socket /tmp/chorus.sock doctor    # 10 项 daemon 自检 + 2 项客户端检查
 ```
 
 ## 第 2 步：创建一个会话

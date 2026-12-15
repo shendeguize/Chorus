@@ -32,7 +32,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 > - **健康与审批**：会话行显示成果数/待审批；审批卡片带触发上下文，结论有绿/红反馈条
 > - **体验**：桌面命令面板（`Cmd+K`）、UI 字号缩放（`Cmd +/-`）、窗口尺寸记忆、空态引导
 >
-> 运维：`doctor`（10 项自检）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
+> 运维：`doctor`（daemon 侧 10 项自检 + 客户端 2 项）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
 > 验证规模：**242 个测试**、**90 组 E2E**（含 4 组真实 claude 二进制链路）、**6 个 spike**。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --strict-latency`。
@@ -214,7 +214,7 @@ chorus-cli --socket /tmp/chorus.sock export-results --to report.md
 chorus-cli --socket /tmp/chorus.sock export-html --to report.html
 chorus-cli --socket /tmp/chorus.sock share <id> --ttl 86400   # 输出只读分享链接
 chorus-cli --socket /tmp/chorus.sock search E0599            # 跨会话搜索输出（支持 --session/--json）
-chorus-cli --socket /tmp/chorus.sock doctor              # 10 项运行时自检
+chorus-cli --socket /tmp/chorus.sock doctor              # 10 项 daemon 自检 + 2 项客户端检查
 chorus-cli --socket /tmp/chorus.sock diagnostics --to diag.json   # 诊断包（JSON 文本）
 chorus-cli --socket /tmp/chorus.sock config              # 生效中的环境变量
 chorus-cli --socket /tmp/chorus.sock storage             # 会话体积与磁盘剩余
