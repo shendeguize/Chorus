@@ -7331,6 +7331,14 @@ rn）
 - 顺带发现 `age_label` 在 desktop 与 tui 各有一份**逐字相同**的实现 ——
   目前没有分叉，但存在同样的风险，记入待办。
 
+## V-2026-12-14-566 · v0.9.101 发布（每个端说的单位一样）
+
+- tag `v0.9.101` → 发布成功（含发布前冒烟）。
+- 本版：字节格式化收敛为 `report::human_bytes`（覆盖到 TiB），
+  20 GB 不再显示成 `20480.0 MiB`；三端单位一致。
+- 全量验证：fmt ✓ clippy ✓ **224 tests** ✓ check-docs ✓ 冒烟三项 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.101
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
