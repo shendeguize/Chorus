@@ -7360,6 +7360,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ **225 tests** ✓ check-docs ✓ 冒烟三项 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.102
 
+## V-2026-12-14-569 · 两个空 crate 被当成已实现，README 目录树看不出区别
+
+- 上轮说「同一量多处计算」这条线接近尾声，这轮换方向查 **Web 壳**（最容易被忽略的一端）。
+- **Web 壳本身是健康的**：
+  - `chorus-daemon/web/index.html` 1237 行，HTTP 200 / 54 KB / 本地 1ms
+  - check-parity 要求 Web 端有的 9 项能力，逐个 grep **全部存在**；
+    `worktree-merge` 的点击处理确实绑定了（第 1098 行）
+  - token 不匹配时页面有明确文案「连接被拒绝：token 不匹配」
+- **但查出两处文档与事实不符**：
+  1. `crates/chorus-web/src/lib.rs` 注释写「当前为骨架，接口将在 M1 落地」——
+     那是 M1 之前的状态，**真实 Web 壳早已在 daemon 目录下完整实现**
+  2. README 目录树把 `chorus-ui-kit` / `chorus-web` 与完整可用的桌面壳并列，
+     **看不出其中两个是空的**（`chorus-ui-kit` 6 行 0 个 pub API、零依赖零引用）
+- 修复：两处注释/文档改为如实说明（占位 crate 明确标注，Web 壳指向真实位置）。
+- 新增门禁：**空 crate（<12 行且 0 个 pub API）必须在 README 里逐条标注「占位 crate」**。
+- **这个门禁自己踩了一个坑**：最初写成「全 README grep 占位标注」，
+  因为 `chorus-web` 那行已标注过，导致**所有空 crate 都被放行** ——
+  反向验证时才发现。改为检查「这个 crate 自己那一行」。反向验证：
+  去掉 ui-kit 的标注 → `FAIL 这些空 crate 未在 README 标注为占位: chorus-ui-kit`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

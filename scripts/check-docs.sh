@@ -406,4 +406,27 @@ if [ "$fail" -ne 0 ]; then
   echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
   exit 1
 fi
+# 占位 crate 必须在 README 里写明「占位」，否则读者会以为它已经实现。
+placeholder_missing=""
+for d in crates/*/; do
+  f="$d/src/lib.rs"
+  [ -f "$f" ] || continue
+  name=$(basename "$d")
+  lines=$(wc -l < "$f" | tr -d ' ')
+  api=$(grep -cE "pub fn |pub struct |pub enum |pub trait " "$f" 2>/dev/null || true)
+  api=${api:-0}
+  if [ "$lines" -lt 12 ] && [ "$api" = "0" ]; then
+    # 必须检查**这个 crate 自己那一行**有没有占位标注。
+    # 实测：早期写成全 README grep，因为另一个占位 crate 已标注过，
+    # 所有空 crate 都会被放行 —— 门禁形同虚设。
+    grep -E "^\s+${name}\b.*占位 crate" README.md >/dev/null \
+      || placeholder_missing="$placeholder_missing $name"
+  fi
+done
+if [ -n "$placeholder_missing" ]; then
+  echo "FAIL 这些空 crate 未在 README 标注为占位:$placeholder_missing"; fail=1
+else
+  echo "ok   空 crate 均已在 README 标注为占位"
+fi
+
 echo "check-docs OK"
