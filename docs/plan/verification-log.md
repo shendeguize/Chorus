@@ -8792,6 +8792,13 @@ rn）
   CI（49870860126）9/9 成功，但不在 v0.9.150 tag 里。
 - 结论：v0.9.151 带上锚定修复。
 
+## V-2026-12-17-660 · v0.9.151 发布（锚定门禁生效：再 commit 也不失效）
+
+- tag `v0.9.151` → **7/7 job 全部成功**。
+- 本版带上锚定修复：快照写「1263 / 331（截至 e42ffee）」，门禁校验那个提交。
+  发布后 main 又多了几个 commit，`check-docs` 仍然 **OK** —— 锚定不再自指。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.151
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

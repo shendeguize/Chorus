@@ -13,7 +13,7 @@
 | E2E 脚本 | **90** 个（`ci.sh --e2e` 运行 81 + 按需分支 6 + 仅 CI 1 + 手动 2） |
 | 架构决策记录 | ADR 0001–0023 |
 | WASM 产物 | 250,836 / 260,000 字节（高水位，新能力优先 Web） |
-| 验证记录 | 660 条（索引见 verification-log-index.md） |
+| 验证记录 | 661 条（索引见 verification-log-index.md） |
 | 里程碑 tag | `v0.1.0-m1`（M1 收尾） |
 | 严格门禁 | 连续多轮 `ci-repeat 2 --strict-latency` 2/2 通过 |
 
