@@ -655,18 +655,26 @@ snap_e2e=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '\*\*[0-9]+\*\*' | head -
   # 验证记录 264 而实际 657、E2E 分解 87 而实际 81）。只查「有没有」不查「对不对」
   # 是最典型的假绿 —— 数字会一直停在被写下的那天。
   #
-  # 提交数在浅克隆下是 1（CI 的 checkout@v4 默认 depth=1），会被误判 —— 只在本机查。
+  # 提交数/文件数 **必须锚定到一个具体提交**（`（截至 <sha>）`），只校验那个提交。
+  # 实测踩到（v0.9.150 同一天）：先按 HEAD 校验 → 改完文档要 commit → commit 让
+  # 提交数 +1 → 又对不上 → 永远修不完（自指）。而且 CI 是浅克隆，rev-list 只数到 1。
+  # 锚定后数字是历史事实，不会因为后来新增提交而失效。
   shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)
-  if [ "$shallow" != "true" ]; then
-    commits_actual=$(git rev-list --count HEAD 2>/dev/null || echo "")
-    snap_commits=$(grep -oE '受版本管理文件 \| [0-9]+' "$snap" | grep -oE '[0-9]+' | head -1)
-    snap_files=$(grep -oE '受版本管理文件 \| [0-9]+ / ([0-9]+)' "$snap" | sed -E 's/.*\/ ([0-9]+)/\1/')
-    files_actual=$(git ls-files | wc -l | tr -d ' ')
-    if [ -n "$commits_actual" ] && [ -n "${snap_commits:-}" ] && [ "$snap_commits" != "$commits_actual" ]; then
-      echo "FAIL status-snapshot 的提交数 ${snap_commits} 与实际 ${commits_actual} 不符"; fail=1
-    fi
-    if [ -n "${snap_files:-}" ] && [ "$snap_files" != "$files_actual" ]; then
-      echo "FAIL status-snapshot 的受版本管理文件数 ${snap_files} 与实际 ${files_actual} 不符"; fail=1
+  snap_anchor=$(grep -oE '受版本管理文件 \| [0-9]+ / [0-9]+（截至 [0-9a-f]+）' "$snap" | grep -oE '截至 [0-9a-f]+' | awk '{print $2}')
+  if [ -n "${snap_anchor:-}" ] && [ "$shallow" != "true" ]; then
+    if git cat-file -e "${snap_anchor}^{commit}" 2>/dev/null; then
+      commits_actual=$(git rev-list --count "$snap_anchor" 2>/dev/null || echo "")
+      files_actual=$(git ls-tree -r --name-only "$snap_anchor" | wc -l | tr -d ' ')
+      snap_commits=$(grep -oE '受版本管理文件 \| [0-9]+' "$snap" | grep -oE '[0-9]+' | head -1)
+      snap_files=$(grep -oE '受版本管理文件 \| [0-9]+ / ([0-9]+)' "$snap" | sed -E 's/.*\/ ([0-9]+)/\1/')
+      if [ -n "$commits_actual" ] && [ "$snap_commits" != "$commits_actual" ]; then
+        echo "FAIL status-snapshot 的提交数 ${snap_commits} 与锚点 ${snap_anchor} 的实际 ${commits_actual} 不符"; fail=1
+      fi
+      if [ -n "${snap_files:-}" ] && [ "$snap_files" != "$files_actual" ]; then
+        echo "FAIL status-snapshot 的文件数 ${snap_files} 与锚点 ${snap_anchor} 的实际 ${files_actual} 不符"; fail=1
+      fi
+    else
+      echo "FAIL status-snapshot 的锚点提交 ${snap_anchor} 不存在"; fail=1
     fi
   fi
 

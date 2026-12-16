@@ -8771,6 +8771,19 @@ rn）
   `FAIL ... E2E 分解「运行 87」与 --e2e 实际 81 不符` /
   `FAIL verification-log-index.md 过期`
 
+## V-2026-12-17-658 · 自己加的提交数门禁是自指的：commit 一次就失效
+
+- 上一步把快照的提交数改成 1261、并把「提交数 == git rev-list --count HEAD」写成门禁。
+  随后为这次修改本身 commit → 提交数变 1263 → **门禁立刻 FAIL**。
+  文件数同理（新增 gen-verification-index.sh → 330→331）。
+  **这是自指的：文档里的数字只能描述它被提交前的世界。**
+- 修复：数字**锚定到一个具体提交**（`1263 / 331（截至 e42ffee）`），
+  门禁改为 `git rev-list --count <anchor>` + `git ls-tree -r <anchor> | wc -l`。
+  锚点是历史事实，后来再提交也不影响。
+  CI 浅克隆下 `git cat-file -e <anchor>` 可能缺对象 → 该检查只在非浅克隆执行。
+- 反向验证：把 1263 改成 1261 → `FAIL ... 与锚点 e42ffee 的实际 1263 不符`；
+  文件数 331→330 → `FAIL ... 文件数 330 与锚点 e42ffee 的实际 331 不符`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
