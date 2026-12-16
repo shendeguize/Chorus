@@ -8716,6 +8716,24 @@ rn）
   刚下载的 crate 判成未使用而删掉 → 今晚 registry 缓存反复从 1000+ 掉到 400。
   本地跑 cargo 时加 `CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never` 规避。
 
+## V-2026-12-17-655 · 第二次 subscribe 修了，接着撞上「续订回放不为空」的另一个竞态
+
+- v0.9.148 的 release 校验又失败在同一个测试，但换了一行断言（365）：
+  ```
+  assertion `left == right` failed: 从 last_seq+1 续订不应有旧回放:
+  {"ok":true,"replay":[{"event":{"SessionExited":{"code":0,...}},"seq":6,...}]}
+  ```
+- **根因**：断言「replay 必须为空」是错的。`snap_last` 是快照时的 seq（5），
+  之后 shell 退出产生了 `SessionExited` seq 6 —— 从 `last_seq+1` 订阅**当然**会回放
+  它；那不是「重复旧事件」，是正确续订。本地通过只是退出事件没赶上。
+- 修复：断言改成「回放里**没有 seq <= snap_last 的旧事件**」：
+  ```rust
+  let stale: Vec<u64> = replay.iter().filter_map(|r| r["seq"].as_u64())
+      .filter(|s| *s <= snap_last).collect();
+  assert!(stale.is_empty(), ...);
+  ```
+- 本地连跑 8 次 web_e2e 全过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

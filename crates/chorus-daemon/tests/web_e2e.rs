@@ -361,8 +361,23 @@ fn serves_page_and_ws_control_plane() {
         json!({"cmd":"subscribe","session":session,"from":snap_last + 1}),
     );
     let resumed = recv_json(&mut resumed_conn);
-    let replay_len = resumed["replay"].as_array().map(|a| a.len()).unwrap_or(0);
-    assert_eq!(replay_len, 0, "从 last_seq+1 续订不应有旧回放: {resumed}");
+    // 断言「**没有旧事件**」，而不是「回放为空」。
+    // 快照之后会话还可能产生新事件（v0.9.148 实测：shell 退出多了 SessionExited seq 6），
+    // 从 snap_last+1 订阅当然会回放它们 —— 那不是重复，是正确的续订。
+    // 原断言要求 replay 为空，CI 上撞上退出事件就红。
+    let stale: Vec<u64> = resumed["replay"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r.get("seq").and_then(|v| v.as_u64()))
+                .filter(|seq| *seq <= snap_last)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        stale.is_empty(),
+        "从 last_seq+1 续订不应回放旧事件（<= {snap_last}）: {resumed}"
+    );
 
     drop(daemon);
     std::fs::remove_dir_all(dir).ok();
