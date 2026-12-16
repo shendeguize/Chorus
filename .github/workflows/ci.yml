@@ -86,6 +86,18 @@ jobs:
           # 这里先把它清掉，避免 CARGO_BUILD_TARGET 影响它的内核构建
           unset CARGO_BUILD_TARGET
           ./scripts/ios-shell.sh verify
+      # 跨壳一致性（CLI/TUI/桌面/Web/WASM 五端同一条会话的成果数/审批/健康徽章）。
+      # 之前只有 ubuntu 的 docs job 跑它 —— 那里 "没有桌面壳"，日志明晃晃写着
+      # 「（跳过桌面 probe：本平台无桌面壳）」。于是 README 说的「四个壳都在常规 CI
+      # 里做端到端验证」对桌面壳从来没有成立过（v0.9.147 实测）。
+      # 这里在 macOS runner 上补上，脚本会按平台把 chorus-desktop 也 build 进去并跑 probe。
+      - name: 跨壳一致性（含桌面 probe）
+        if: steps.ws.outputs.exists == 'true' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          # 注意：上一 iOS 步骤的 CARGO_BUILD_TARGET 是 **step 级 env**，不会带到这步
+          cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-tui -p chorus-desktop
+          ./scripts/e2e-cross-shell-health.sh
       - name: skip
         if: steps.ws.outputs.exists != 'true'
         run: echo "no Cargo.toml yet — workspace scaffold 之前 CI 空转"

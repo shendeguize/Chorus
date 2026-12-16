@@ -8672,6 +8672,29 @@ rn）
 - 全量验证：fmt ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.146
 
+## V-2026-12-16-653 · README 说四壳都在 CI 里端到端验证 —— 桌面壳其实没有
+
+- 上轮修了四端能力矩阵后，这轮回头核 README 那句
+  「四个壳（桌面 / TUI / Web / WASM）已对齐同一套能力，**并且都在常规 CI 里做端到端验证**」。
+- 查最近一次成功 CI（run 49824222873）的 docs job 日志：
+  ```
+  （跳过桌面 probe：本平台无桌面壳）
+  CDP-PASS script result="step-web-health,step-web-search"
+  CDP-PASS script result="step-wasm-health"
+  e2e-cross-shell-health OK: 成果数=2、审批提示与 agent 探测在 CLI/桌面/TUI/Web/WASM 一致
+  ```
+  `e2e-cross-shell-health.sh` 只在 **ubuntu 的 docs job** 跑；那里没有桌面壳，
+  所以桌面 probe 永远被跳过。**macOS runner 上从没跑过它** ——
+  桌面壳从未在 GitHub Actions 里做过端到端验证。
+- 本地实测这个脚本在 macOS 上**确实跑桌面 probe**（`desktop-health-ok: results=2`），73 秒。
+- 修复：在 rust job 加一个 `if: runner.os == 'macOS'` 的 step
+  「跨壳一致性（含桌面 probe）」：构建 chorus-desktop 后跑 e2e-cross-shell-health.sh。
+  （macOS rust job 用时 ~15 分钟，timeout 40 分钟，有空间加。）
+- 新增门禁：README 说「都在常规 CI 里做端到端验证」时，ci.yml 里必须有一个带
+  macOS 条件的跨壳一致性 step 跑 e2e-cross-shell-health.sh。
+  反向验证：去掉该 step 的 macOS 条件 →
+  `FAIL README 说四壳都在常规 CI 里做端到端验证，但 CI 里没有 macOS 的跨壳一致性 step`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

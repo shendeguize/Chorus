@@ -71,5 +71,18 @@ check_capability() { # $1=正则  $2=实现证据正则  $3=描述
 # （agent 下拉框的禁用），与「插件可逐项禁用」毫无关系（反向验证时实测误判）。
 check_capability "可逐项禁用" "plugins?\.rs.*disable|PluginManager.*disable|fn .*(dis|un)load" "插件可逐项禁用"
 
+# 6) README 说「四个壳……都在常规 CI 里做端到端验证」→ GitHub Actions 里必须
+#    真有一个 macOS step 会跑带桌面壳的跨壳检查。
+#    实测 v0.9.147：e2e-cross-shell-health.sh 只在 ubuntu 的 docs job 跑，
+#    日志写着「（跳过桌面 probe：本平台无桌面壳）」—— 桌面壳从未在 CI 里验证过。
+if grep -qE "都在常规 CI 里做端到端验证" README.md; then
+  if awk '/name: 跨壳一致性/{f=1} f&&/runner\.os == .macOS./{ok=1} f&&/e2e-cross-shell-health\.sh/{f=0} END{exit !ok}' .github/workflows/ci.yml; then
+    echo "ok   README 四壳 CI 端到端：macOS 有跨壳一致性 step（含桌面 probe）"
+  else
+    echo "FAIL README 说四壳都在常规 CI 里做端到端验证，但 CI 里没有 macOS 的跨壳一致性 step（桌面壳不会被验证）"
+    fail=1
+  fi
+fi
+
 [ "$fail" = "0" ] && echo "ok   README 技术断言均有实现或已标注规划"
 exit "$fail"
