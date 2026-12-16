@@ -8932,6 +8932,14 @@ rn）
     反向验证：删掉 WASM 的「可能已卡住」「控制连接断开，正在重连…」→ 两条 FAIL
 - 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-670 · v0.9.156 发布（WASM 也有静默与断连提示）
+
+- tag `v0.9.156` → **7/7 job 全部成功**；ci.yml（49917954013）9/9 成功。
+- 本版：WASM 页补 `#quiet-hint` / `#conn-banner` + `wasmRenderQuiet` / `wasmShowConnBanner`；
+  e2e-wasm-reconnect 加 `step-reconnected-banner`；check-hints 第 6 节四端静默/断连门禁。
+- 全量：248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.156
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
