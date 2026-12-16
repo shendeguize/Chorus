@@ -8820,6 +8820,13 @@ rn）
   反向验证：去掉 `PtyChunk` 的 bump → 该测试 FAIL。
 - `e2e-tui-export.sh` 通过（`tui-idle-cpu-ok: 空闲 CPU 0.0%`）；全仓 **245** 测试通过。
 
+## V-2026-12-17-662 · v0.9.152 发布（TUI 缓存登录链接扫描）
+
+- tag `v0.9.152` → **7/7 job 全部成功**；ci.yml（49887719630）9/9 成功。
+- 本版：`login_url()` 按 output 世代缓存（2.5ms/次 → 8µs/200 次），
+  新增缓存失效单测，测试数 244 → **245**。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.152
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
