@@ -8909,6 +8909,14 @@ rn）
 - README 的 Agent 前置提示 bullet 改为包含 WASM。
 - e2e-wasm-ops 通过；全仓 248 测试通过；check-docs / audit-gates 全绿。
 
+## V-2026-12-17-668 · v0.9.155 发布（WASM 也有信任/登录提示了）
+
+- tag `v0.9.155` → **7/7 job 全部成功**；ci.yml（49912014047）9/9 成功。
+- 本版：WASM 页补 `detectPromptHint` + `#prompt-hint` + 200ms tick 渲染；
+  e2e-wasm-ops 加 `step-wasm-prompt-hint` 断言；check-hints 加四端「可见提示」门禁。
+- 全量：248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.155
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
