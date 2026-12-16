@@ -8402,6 +8402,22 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.136
 
+## V-2026-12-14-635 · 真跑 --e2e：第 12 步就断，doctor 断言写死旧字节格式
+
+- 上轮结论是「`--e2e` 那条 87 步路径从没走过」。这轮**真的跑了一遍**：
+  ```
+  11 步后中断 → e2e-doctor: 磁盘空间检查缺失
+  ==> e2e: doctor self-check
+  磁盘空间检查缺失: ... [ok] disk_space: free=216.9 GiB
+  ```
+- **根因**：v0.9.101 统一字节格式化后，doctor 输出 `free=216.9 GiB`；
+  而 `e2e-doctor.sh:34` 的断言写死 `free=[0-9]* MiB`。
+  **这个 E2E 自 v0.9.101 起就是坏的** —— 一直没人跑 `--e2e`。
+- 修复：断言改为 `free=[0-9.]+ (B|KiB|MiB|GiB|TiB)`（量级无关）。
+- 修完 `e2e-doctor` 通过；又手工跑了它之后的 3 个（tui-diagnostics / tui-filter / stress-sessions），
+  再把**剩余 77 个 E2E 脚本逐个跑完**：**77/77 全过**。
+- 于是本轮首次确认：**90 个 E2E 里被 `--e2e` 覆盖的部分，现在全部能跑通**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
