@@ -106,6 +106,29 @@ for pair in "TUI 静默:crates/chorus-tui/src/app.rs:可能已卡住" \
   fi
 done
 
+# 7) 会话中断入口必须在四端都有（v0.9.157 实测：WASM 页之前没有 interrupt 按钮）。
+#    Web/WASM 需要有「再点确认中断」二次确认（破坏性操作不能一点就发 Ctrl+C）。
+#    TUI/桌面端是键盘原语（Ctrl+C / 裸按键转发），用各自的入口标志。
+for pair in \
+  "TUI 中断:crates/chorus-tui/src/app.rs:Some(vec![0x03])" \
+  "桌面 中断:crates/chorus-desktop/src/app.rs:Request::SendRaw" \
+  "Web 中断:crates/chorus-daemon/web/index.html:id=\"interrupt\"" \
+  "WASM 中断:crates/chorus-wasm/www/index.html:id=\"interrupt\""; do
+  label="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; needle="${rest#*:}"
+  if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+    echo "FAIL ${label}: 缺少会话中断入口（${file} 中未找到「${needle}」）"
+    fail=1
+  fi
+done
+for pair in "Web 中断二次确认:crates/chorus-daemon/web/index.html:再点确认中断" \
+            "WASM 中断二次确认:crates/chorus-wasm/www/index.html:再点确认中断"; do
+  label="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; needle="${rest#*:}"
+  if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+    echo "FAIL ${label}: 中断没有二次确认（${file} 中未找到「${needle}」）"
+    fail=1
+  fi
+done
+
 # 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
 if [ "$fail" = "0" ]; then
   item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')

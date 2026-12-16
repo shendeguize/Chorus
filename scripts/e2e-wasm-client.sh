@@ -269,4 +269,42 @@ grep -o "CDP-PASS.*" "$tmp/cdp-sync.out" | tail -1
 [ "$(./target/debug/chorus-cli --socket "$tmp/d.sock" vault-get wasm.key)" = "sk-wasm" ] \
   || { echo "浏览器写入的 wasm.key 不可读"; exit 1; }
 
-echo "e2e-wasm-client OK: wasm_size=${wasm_size}（会话/输入/切换/重连/新建/错误/配对/凭据/插件/同步均通过）"
+# 第五场景：中断按钮（Ctrl+C，二次确认）—— v0.9.157 之前 WASM 没有这个入口
+# 建一个读循环，点击中断后应收到 \x03；再验证按钮文字/二次确认。
+./target/debug/chorus-cli --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "trap '' INT; printf 'interrupt-ready\\n'; while read l; do printf 'got:%s\\n' \"\$l\"; done" \
+  --agent wasm-int --workspace /tmp >/dev/null
+int_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const rows = () => (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\\n').filter(Boolean);
+  if (!(await wait(() => rows().some((l) => l.includes('wasm-int'))))) return 'FAIL no-int-session';
+  const idx = rows().findIndex((l) => l.includes('wasm-int'));
+  if (!window.s7_select(idx)) return 'FAIL select-int';
+  if (!(await wait(() => window.s7_out().includes('interrupt-ready')))) return 'FAIL no-ready';
+  const btn = document.getElementById('interrupt');
+  if (!btn) return 'FAIL no-button';
+  btn.click();
+  if (btn.textContent !== '再点确认中断') return 'FAIL no-confirm: ' + btn.textContent;
+  btn.click();
+  // 第一次点击只武装（不发），第二次才发 \x03；等页面输出里出现 ^C
+  if (!(await wait(() => window.s7_out().includes('^C')))) {
+    return 'FAIL no-ctrlc: ' + JSON.stringify(window.s7_out().slice(-200));
+  }
+  window.s7_send('after-int');
+  if (!(await wait(() => window.s7_out().includes('got:after-int')))) {
+    return 'FAIL no-after-int: ' + JSON.stringify(window.s7_out().slice(-200));
+  }
+  return 'step-interrupt-armed,step-interrupt-after';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$int_script" "step-interrupt-armed|step-interrupt-after" \
+  "!!document.getElementById('interrupt')" \
+  >"$tmp/cdp-int.out" 2>"$tmp/cdp-int.err" || { echo "WASM 中断场景失败"; tail -8 "$tmp/cdp-int.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/cdp-int.out" | tail -1
+
+echo "e2e-wasm-client OK: wasm_size=${wasm_size}（会话/输入/切换/重连/新建/错误/配对/凭据/插件/同步/中断均通过）"

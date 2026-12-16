@@ -8940,6 +8940,22 @@ rn）
 - 全量：248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.156
 
+## V-2026-12-17-671 · WASM 没有「中断」入口（check-parity 的「会话中断」只列三端）
+
+- 上轮补了静默/断连；本轮继续逐项对：check-parity 的「会话中断」行是
+  `TUI:interrupt | 桌面:SendRaw | Web:id="interrupt"` —— 没有 WASM 列。
+  WASM 页 grep `interrupt` 只有 `interrupted` 状态字样，**没有任何中断入口**。
+- 修复：WASM 页加「中断」按钮（与 Web 同款二次确认：首点变「再点确认中断」，
+  3 秒内再点才发 `\u0003`）+ `s7_interrupt()`；发 Ctrl+C 用单独的
+  `wasmSendInterrupt`（不能走 `s7_send_to` —— 它会补 `\n`，变成 Ctrl+C + 回车）。
+- 验证：`e2e-wasm-client.sh` 第五场景：建 `trap '' INT` 会话 → 选它 → 点按钮
+  → 断言出现 `^C` → 再发 `after-int` 得 `got:after-int`
+  → **`CDP-PASS step-interrupt-armed,step-interrupt-after`**（e2e-wasm-client 全过）。
+  第一次失败是 `sh` 收到 SIGINT 退出（`trap '' INT` 照桌面 E2E 的写法修好）。
+- `check-hints.sh` 第 7 节：四端都必须有中断入口 + Web/WASM 必须二次确认。
+  反向验证：删掉 WASM 的 interrupt 按钮 → `FAIL WASM 中断: 缺少会话中断入口`。
+- 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

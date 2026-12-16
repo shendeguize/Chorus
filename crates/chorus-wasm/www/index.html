@@ -17,7 +17,7 @@
   <button id="bad-session">故意创建失败</button>
   <input id="session-index" placeholder="会话下标" size="6">
   <button id="switch">切换会话</button>
-  <input id="input" placeholder="发送到会话"><button id="send">发送</button>
+  <input id="input" placeholder="发送到会话"><button id="send">发送</button><button id="interrupt" title="向会话发送 Ctrl+C（首次点击需再点一次确认）">中断</button>
 </div>
 <div id="status" style="color:#b00;font-size:12px;margin-bottom:6px"></div>
 <div class="row">
@@ -407,6 +407,36 @@ document.getElementById("bad-session").onclick = () => window.s7_create_bad();
 document.getElementById("send").onclick = () => {
   if (s7Send(document.getElementById("input").value)) document.getElementById("input").value = "";
 };
+// 中断：破坏性操作，首次点击只提示，再点一次才真正发送 Ctrl+C（与 Web 同款二次确认）。
+// v0.9.157 之前 WASM 页没有中断入口（TUI / 桌面 / Web 都有）。
+let wasmInterruptArmed = 0;
+document.getElementById("interrupt").onclick = () => {
+  const sess = window.__currentSessionId
+    || (window.s7_sessions_text ? (window.s7_sessions_text().split("\n").filter(Boolean)[instance.exports.current_index()] || "").split("|")[0] : "");
+  if (!sess) return;
+  const btn = document.getElementById("interrupt");
+  const now = Date.now();
+  if (now - wasmInterruptArmed > 3000) {
+    wasmInterruptArmed = now;
+    btn.textContent = "再点确认中断";
+    setTimeout(() => { wasmInterruptArmed = 0; btn.textContent = "中断"; }, 3000);
+    return;
+  }
+  wasmInterruptArmed = 0;
+  btn.textContent = "中断";
+  wasmSendInterrupt(sess);
+};
+// Ctrl+C 等价于 ETX，与终端语义一致。
+// 注意不能走 s7_send_to —— 它会给文本补 "\n"（那会变成 Ctrl+C + 回车）。
+function wasmSendInterrupt(sess) {
+  if (!sess) return false;
+  const payload = JSON.stringify({ cmd: "input", session: sess, data: "\u0003" });
+  const ws = ensureControlChannel();
+  if (ws && ws.readyState === 1) { ws.send(payload); return true; }
+  pendingSends[0].push(payload);
+  return true;
+}
+window.s7_interrupt = () => wasmSendInterrupt(window.__currentSessionId);
 document.getElementById("switch").onclick = () => {
   const index = Number(document.getElementById("session-index").value);
   window.s7_select(Number.isInteger(index) ? index : 0);
