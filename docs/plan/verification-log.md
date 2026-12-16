@@ -8446,6 +8446,15 @@ rn）
 - 单独跑 `LATENCY_STRICT=1 ./scripts/e2e-latency.sh` 实测通过
   （rtt_avg=34ms echo=15ms stream=12ms tui_ready=264ms）。
 
+## V-2026-12-14-638 · v0.9.138 发布（稳定性体检命令真的会体检）
+
+- tag `v0.9.138` → **7/7 job 全部成功**。
+- 本版：README 的 `ci-repeat --strict-latency` 补上 `--e2e`；`ci.sh` 加守卫
+  （缺 `--e2e` 时报错退出 2）；新增门禁检测该组合。
+- 本轮实测通过的推荐命令：`ci.sh --cross`（6 目标）/ `--spikes`（5 个）/
+  `--e2e`（90 个）/ `LATENCY_STRICT=1 e2e-latency.sh`。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.138
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
