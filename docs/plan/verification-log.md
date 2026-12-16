@@ -8418,6 +8418,14 @@ rn）
   再把**剩余 77 个 E2E 脚本逐个跑完**：**77/77 全过**。
 - 于是本轮首次确认：**90 个 E2E 里被 `--e2e` 覆盖的部分，现在全部能跑通**。
 
+## V-2026-12-14-636 · v0.9.137 发布（真跑 --e2e 才发现第 12 步就断）
+
+- tag `v0.9.137` → **7/7 job 全部成功**。
+- 本版：修 `e2e-doctor` 写死旧字节格式（`free=N MiB` → 量级无关）的断言；
+  剩余 77 个 E2E 逐个跑过，**77/77 全过**。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.137
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
