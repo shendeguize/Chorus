@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.148] - 2026-12-17
+
+### Fixed
+- **上轮加的超时生效了：ws 测试失败在「10 秒内没有收到 JSON 响应」**
+  （不再是无限挂起）。根因是**测试自己的竞态**：同一条 WS 连接上发了**第二个**
+  `subscribe`，而 daemon 的 `Outcome::Stream` 让 `handle_ws` 订阅后进入
+  「转发事件直到连接结束」的循环，**不再读该连接上的后续命令** → 永远等不到回复。
+  原先能过只是「事件流恰好没到」的运气（本地 5/5 通过，CI 偶发）。
+  - 修复：第二个 `subscribe` 另开一条连接（hello → subscribe → 读 replay）
+  - 本地 `cargo test -p chorus-daemon --test web_e2e` 5/5 通过（0.66s）
+  - 同步 `Cargo.lock` 里 workspace 各 crate 的版本（bump 提交只改了 Cargo.toml）
+
+### Note
+cargo 1.100 的**自动缓存 GC**（`cache.auto-clean-frequency` 默认 1 天）会把刚下载的
+crate 判成未使用而删除 → 本机 registry 缓存反复从 1000+ 掉到 400 个。
+本地跑 cargo 时设 `CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never` 规避。
+
 ## [0.9.147] - 2026-12-16
 
 ### Fixed
