@@ -8395,6 +8395,13 @@ rn）
   **第一版正则只匹配单行**（原 bug 跨两行）→ 反向验证没触发；改用签名
   `lib-timeout.sh && pwd)` 后有效。
 
+## V-2026-12-14-634 · v0.9.136 发布（--e2e 终于能跑完）
+
+- tag `v0.9.136` → **7/7 job 全部成功**。
+- 本版：修 7 个 e2e 脚本的 lib-timeout 子 shell 问题；新增门禁。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.136
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
