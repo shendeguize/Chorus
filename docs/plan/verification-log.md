@@ -8850,6 +8850,14 @@ rn）
   反向验证：去掉 PtyChunk 的 bump → 3 个测试 FAIL（缓存变陈旧）。
   测试数 245 → **247**。
 
+## V-2026-12-17-664 · v0.9.153 发布（TUI output_text 缓存 + prompt 检测快路径）
+
+- tag `v0.9.153` → **7/7 job 全部成功**；ci.yml（49896201251）9/9 成功。
+- 本版：`output_text()` 按 output 世代缓存（24ms → 16µs/200 次）；
+  `detect_prompt_hint` 纯文本快路径（90 → 49µs）；测试数 245 → **247**。
+- `e2e-tui-export.sh` 通过（`tui-idle-cpu-ok: 空闲 CPU 0.0%`）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.153
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
