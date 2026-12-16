@@ -8523,6 +8523,14 @@ rn）
 - 新增门禁：**「运行方式」列必须与真实分支归属一致**（三档逐条比对）。
   反向验证：把 `e2e-perf` 改回「是」→ `FAIL e2e-perf.sh: 标「是」但不在 --e2e 分支`。
 
+## V-2026-12-14-643 · v0.9.141 发布（覆盖矩阵三档运行方式说清了）
+
+- tag `v0.9.141` → **7/7 job 全部成功**。
+- 本版：矩阵「运行方式」列 83→81 修正（daemon-flags 仅 CI、perf 手动）、
+  补三档图例、文末 87→81；新增门禁逐条比对真实分支。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.141
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
