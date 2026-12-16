@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.9.154] - 2026-12-17
+
+### Fixed
+- **桌面的「信任/登录提示」只检测不显示**（TUI 状态栏 / Web `#prompt-hint` 都有）：
+  - `prompt_hint` 在桌面上**只在 Cmd+Shift+U 复制 URL 时被读取**，界面从不渲染
+  - 流式 `PtyChunk` 分支**不调用 `detect_hint`** —— 只有订阅回放那两处检测，
+    因此运行中才出现的提示永远看不到
+  - 修复：流式路径补 `detect_hint`；render 的 banner 链加 `prompt_hint` 横幅分支；
+    `--probe` 输出 `prompt_hint`；`e2e-desktop.sh` 加 `prompt-hint-ok` 断言
+  - `check-hints` 加门禁：桌面必须有渲染 `prompt_hint` 的分支
+    （反向验证：删掉分支 → `FAIL 桌面：prompt_hint 有检测但没在界面上渲染`）
+  - 新单测 `prompt_hint_text_for_trust_and_login`；测试数 247 → **248**
+  - README 四壳 bullet 补「Agent 前置提示」（TUI / Web / 桌面；WASM 仍未做）
+
 ## [0.9.153] - 2026-12-17
 
 ### Performance
