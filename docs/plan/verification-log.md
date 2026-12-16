@@ -8956,6 +8956,15 @@ rn）
   反向验证：删掉 WASM 的 interrupt 按钮 → `FAIL WASM 中断: 缺少会话中断入口`。
 - 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-672 · v0.9.157 发布（WASM 也有中断按钮了）
+
+- tag `v0.9.157` → **7/7 job 全部成功**；ci.yml（49924553386）9/9 成功。
+- 本版：WASM 页加「中断」按钮（二次确认）+ `s7_interrupt()` + `wasmSendInterrupt`；
+  e2e-wasm-client 第五场景（trap INT → 点两次 → 见 ^C → got:after-int）；
+  check-hints 第 7 节四端中断入口门禁。
+- `e2e-wasm-client` 全过；248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.157
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
