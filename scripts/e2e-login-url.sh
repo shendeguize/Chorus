@@ -7,8 +7,10 @@ set -euo pipefail
 cursor_bin="/Applications/Cursor.app/Contents/Resources/app/bin/cursor"
 [ -x "$cursor_bin" ] || { echo "e2e-login-url SKIP（未安装 Cursor）"; exit 0; }
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.."
-. ./scripts/lib-timeout.sh && pwd)"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+# lib-timeout 必须在**顶层** source：放进 `repo="$(cd ... && . lib && pwd)"`
+# 的命令替换里只会定义在子 shell 中，父进程用不到 run_with_timeout（实测 command not found）。
+. ./scripts/lib-timeout.sh
 cd "$repo"
 
 cargo build --quiet -p chorus-daemon -p chorus-cli -p chorus-desktop -p chorus-tui

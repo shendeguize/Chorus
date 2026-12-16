@@ -45,4 +45,18 @@ done
 if [ "$fail" = "0" ]; then
   echo "ok   验证脚本不会丢弃未提交改动，且不依赖 GNU timeout"
 fi
+
+# 脚本库必须在**顶层** source：放进 repo="$(cd ...; . lib && pwd)" 的命令替换里
+# 只会定义在子 shell，父进程调用 run_with_timeout 会 command not found
+# （v0.9.136 实测：7 个 e2e 脚本因此全坏，--e2e 走不完）。
+# 原 bug 是**跨两行**的（repo="$(cd ..." 换行接 ". ./scripts/lib-timeout.sh && pwd)"
+# —— 单行正则匹配不到（反向验证时实测没触发）。改用签名 `lib-timeout.sh && pwd)`。
+bad_source=$(grep -rnE 'lib-timeout\.sh && pwd\)' scripts/*.sh 2>/dev/null \
+  | grep -vE ':[0-9]+:[[:space:]]*#' || true)
+if [ -n "$bad_source" ]; then
+  echo "FAIL 这些脚本在命令替换里 source lib-timeout.sh（函数只在子 shell 生效）:"
+  printf '%s\n' "$bad_source" | head -4 | sed 's/^/    /'
+  fail=1
+fi
+
 exit "$fail"

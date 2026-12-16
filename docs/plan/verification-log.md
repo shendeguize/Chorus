@@ -8375,6 +8375,26 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.135
 
+## V-2026-12-14-633 · 7 个 E2E 脚本全坏：lib-timeout 被 source 进了子 shell
+
+- 本轮本想核 README 的“四壳在常规 CI 做端到端验证”，却在检查过程中发现
+  `e2e-desktop.sh` 跑到 GUI 段直接 `command not found: run_with_timeout`。
+- **根因**：v0.9.123 批量接入可移植 timeout 时，把 lib 的 source 写成了
+  ```bash
+  repo="$(cd "$(dirname "$0")/.."
+  . ./scripts/lib-timeout.sh && pwd)"
+  ```
+  函数在**命令替换的子 shell** 里定义，父进程根本看不到。
+  实测 `e2e-desktop.sh` 跑了 63 秒后 rc=143，最后一行报 `line 111: run_with_timeout: command not found`。
+- **影响 7 个脚本**：e2e-desktop / e2e-desktop-exited / e2e-desktop-bundle /
+  e2e-gpui-spike / e2e-late-start / e2e-login-url / e2e-real-agent-prompt。
+  其中 6 个在 `ci.sh --e2e` 里，它在 `set -e` 下 → **`--e2e` 这条路径一直走不完**。
+- 修复：7 个脚本都改为「先算 repo，再在顶层 `. ./scripts/lib-timeout.sh`」。
+  实测 e2e-desktop.sh 通过（183s，含 GUI 开窗），e2e-desktop-exited.sh 也通过。
+- 新增门禁：禁止在命令替换里 source lib-timeout.sh。
+  **第一版正则只匹配单行**（原 bug 跨两行）→ 反向验证没触发；改用签名
+  `lib-timeout.sh && pwd)` 后有效。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

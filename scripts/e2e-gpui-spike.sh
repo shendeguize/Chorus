@@ -4,8 +4,10 @@
 set -euo pipefail
 
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-repo="$(cd "$(dirname "$0")/.."
-. ./scripts/lib-timeout.sh && pwd)"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+# lib-timeout 必须在**顶层** source：放进 `repo="$(cd ... && . lib && pwd)"`
+# 的命令替换里只会定义在子 shell 中，父进程用不到 run_with_timeout（实测 command not found）。
+. ./scripts/lib-timeout.sh
 cd "$repo"
 
 [ "$(uname)" = "Darwin" ] || { echo "e2e-gpui-spike SKIP（仅 macOS）"; exit 0; }
