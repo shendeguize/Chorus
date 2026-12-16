@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.136] - 2026-12-16
+
+### Fixed
+- **7 个 E2E 脚本全坏：`lib-timeout.sh` 被 source 进了命令替换（子 shell）**。
+  v0.9.123 批量接入可移植 timeout 时写成了：
+  ```bash
+  repo="$(cd "$(dirname "$0")/.."
+  . ./scripts/lib-timeout.sh && pwd)"
+  ```
+  `run_with_timeout` 只在**子 shell** 里定义，父进程调用时 `command not found`。
+  - 实测 `e2e-desktop.sh` 跑 63 秒后 rc=143，末行报 `line 111: run_with_timeout: command not found`
+  - 影响 7 个脚本（desktop / desktop-exited / desktop-bundle / gpui-spike / late-start /
+    login-url / real-agent-prompt），其中 6 个在 `ci.sh --e2e` 里 ——
+    **`--e2e` 在 `set -e` 下第一个失败就中断，这条路一直走不完**
+  - 修复：7 处改为「先算 repo，再在顶层 `. ./scripts/lib-timeout.sh`」
+  - 实测：`e2e-desktop.sh` 通过（183s，含 GUI 开窗）、`e2e-desktop-exited.sh` 通过
+
+### Added
+- 门禁：禁止在命令替换里 source `lib-timeout.sh`。
+  （第一版正则只匹配单行、原 bug 跨两行 → 反向验证没触发；改用签名 `lib-timeout.sh && pwd)` 后有效）
+
 ## [0.9.135] - 2026-12-16
 
 ### Fixed
