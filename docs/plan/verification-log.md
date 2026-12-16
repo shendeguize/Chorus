@@ -8827,6 +8827,29 @@ rn）
   新增缓存失效单测，测试数 244 → **245**。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.152
 
+## V-2026-12-17-663 · TUI 的 apply 每 chunk 322µs：output_text 和 strip_ansi 也在重复算
+
+- 上轮缓存了 `login_url()`（2.5ms/次）。这轮继续量 `apply()`（每个 PtyChunk 都调）
+  与 `render()`，拆出每次的开销（64KB output）：
+  ```
+  BENCH apply 1500 chunks = 399ms → 322µs/chunk
+    emulator.feed          126µs
+    output_text()          122µs   ← emulator.screen_text() 66KB
+    detect_prompt_hint      90µs   ← strip_ansi 39µs + normalize
+    其余 (extend+drain)     76µs
+  BENCH terminal.draw x200 = 237ms (full) vs 121ms (empty)
+  ```
+- 两处优化，都复用上轮已有的 `output_gen` 世代：
+  1. `output_text()` 带世代缓存：同世代连续读 **24ms → 16µs**（200 次）；
+     `terminal.draw` 一帧 **237 → 208ms/200**（约 -12%）
+  2. `detect_prompt_hint` 纯文本快路径：`output_text()` 是终端仿真器渲染的纯文本
+     （实测 `screen.contains('\x1b') == false`），`strip_ansi` 只是白重建一遍 String。
+     含 ESC 才 strip → **90µs → 49µs**
+- 新增单测：`output_text_cache_invalidates_when_screen_changes`、
+  `detect_prompt_hint_strips_ansi_when_present`（确认带 ANSI 的提示仍检出）。
+  反向验证：去掉 PtyChunk 的 bump → 3 个测试 FAIL（缓存变陈旧）。
+  测试数 245 → **247**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

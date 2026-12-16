@@ -33,6 +33,26 @@
 缓存键是 `output_gen`：`PtyChunk` / `SessionResized` / `seed_screen` / `clear_output`
 都会 `bump`，输出变了立刻失效（单测 `login_url_cache_invalidates_when_output_changes`）。
 
+### 同一个世代缓存的第二层：`output_text()` 和 prompt 检测（v0.9.153）
+
+抽查 `apply()`（每个 PtyChunk）发现它每次都要：
+
+| 每 PtyChunk 的工作 | 实测 |
+| --- | --- |
+| `emulator.feed` | 126 µs |
+| `output_text()`（= `emulator.screen_text()`，66 KB） | 122 µs |
+| `detect_prompt_hint`（= `strip_ansi` 39 µs + normalize 等） | 90 µs |
+| 其余（`output.extend` + `drain(..cut)`） | ~76 µs |
+| **合计** | **~322 µs/chunk** |
+
+- `output_text()` 也用同一个 `output_gen` 缓存 → 同世代连续读 **24 ms → 16 µs**（200 次）。
+  `terminal.draw` 一帧 **237 → 208 ms/200**（约 -12%）。
+- `detect_prompt_hint` 走**纯文本快路径**：`output_text()` 是终端仿真器渲染出的纯文本，
+  不含 ESC（实测 screen.contains('\x1b') == false）；`strip_ansi` 只是白重建一遍 String。
+  含 ESC 时才 strip（保留对原始流调用的兼容）—— 90 µs → 49 µs。
+- 新增单测：`output_text_cache_invalidates_when_screen_changes`
+  与 `detect_prompt_hint_strips_ansi_when_present`；测试数 245 → **247**。
+
 ## 回归复测（v0.9.130，2026-12-16）
 
 代码经过 150+ 轮改动后重新实测，确认基线仍成立：

@@ -298,6 +298,11 @@ pub struct App {
     /// login_url()，而后者要 `from_utf8_lossy(64KB)` + `reflow_urls` 两次 ——
     /// 实测 64KB 输出时 **2.5ms/次**（基准见验证日志）。缓存后空闲/无变化帧几乎为 0。
     login_url_cache: RefCell<(u64, Option<String>)>,
+    /// `output_text()` 的缓存：(世代, 屏幕文本)。
+    /// 实测 `apply()` 每个 PtyChunk 都会调一次 `output_text()`（检测提示），
+    /// 66KB 输出下 122µs/次 —— 实测 1500 chunk 的 apply 耗时 399ms，其中一半在这。
+    /// 同一世代的屏幕文本不变，直接复用。
+    screen_text_cache: RefCell<(u64, String)>,
 }
 
 impl App {
@@ -345,6 +350,7 @@ impl App {
             running: true,
             output_gen: Cell::new(0),
             login_url_cache: RefCell::new((u64::MAX, None)),
+            screen_text_cache: RefCell::new((u64::MAX, String::new())),
         }
     }
 
@@ -454,8 +460,21 @@ impl App {
     }
 
     /// 当前屏幕文本（由终端仿真维护，已解析光标/清屏等控制序列）。
+    ///
+    /// 带世代缓存：`apply()` 每个 PtyChunk 都会调用它，`render()` 每帧也要用一次。
+    /// 屏幕只在 output_gen 变化时才变（所有改屏的地方都 bump 过）。
     pub fn output_text(&self) -> String {
-        self.emulator.screen_text()
+        let generation = self.output_gen.get();
+        if let Ok(cache) = self.screen_text_cache.try_borrow()
+            && cache.0 == generation
+        {
+            return cache.1.clone();
+        }
+        let text = self.emulator.screen_text();
+        if let Ok(mut cache) = self.screen_text_cache.try_borrow_mut() {
+            *cache = (generation, text.clone());
+        }
+        text
     }
 
     /// 用户回话（发送输入）后清除「需要关注」状态。
@@ -1861,7 +1880,14 @@ fn strip_ansi(input: &str) -> String {
 /// 与桌面共用 `chorus_core::prompt`：CLI 输出常把单词拆开并插入光标移动序列，
 /// 登录链接还会被终端宽度折行 —— 这些都收敛在共享实现里，避免两端行为漂移。
 fn detect_prompt_hint(text: &str) -> Option<String> {
-    chorus_core::prompt::detect_hint(&strip_ansi(text))
+    // 快路径：`output_text()` 是终端仿真器渲染出的**纯文本**（没有 ESC 序列），
+    // `strip_ansi` 只是白白重建一遍 String（实测占 detect 的一半：90µs → 49µs）。
+    // 只有确实含 ESC 时（别的调用方/测试传入原始流）才走 strip。
+    if text.contains('\u{1b}') {
+        chorus_core::prompt::detect_hint(&strip_ansi(text))
+    } else {
+        chorus_core::prompt::detect_hint(text)
+    }
 }
 
 /// 把按键编码为终端字节（原始按键转发用）。
@@ -2095,6 +2121,40 @@ mod tests {
         let text = app.output_text();
         assert!(text.contains("hello"), "text={text:?}");
         assert!(!text.contains('\u{1b}'), "不应残留控制序列: {text:?}");
+    }
+
+    /// detect_prompt_hint 的纯文本快路径不能把「带 ANSI 的原文」也当纯文本：
+    /// 含 ESC 时仍要 strip 后再检测（否则被光标序列拆开的提示词会漏检）。
+    #[test]
+    fn detect_prompt_hint_strips_ansi_when_present() {
+        // 提示词被光标移动序列拆开（模拟 CLI 输出）
+        let with_ansi = "Do you tr\x1b[1Gust this fo\x1b[2Glder?";
+        let plain = "Do you trust this folder?";
+        assert!(
+            detect_prompt_hint(with_ansi).is_some(),
+            "带 ANSI 的信任提示应被检出"
+        );
+        assert!(detect_prompt_hint(plain).is_some(), "纯文本也应被检出");
+        assert!(detect_prompt_hint("hello world").is_none());
+    }
+
+    /// `output_text()` 带世代缓存：同一世代重复读相同；新输出后必须变。
+    #[test]
+    fn output_text_cache_invalidates_when_screen_changes() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        app.apply(&chunk(1, "first-line\n"));
+        let a = app.output_text();
+        assert!(a.contains("first-line"), "text={a:?}");
+        assert_eq!(app.output_text(), a, "同世代重复读应一致");
+        app.apply(&chunk(2, "second-line\n"));
+        let b = app.output_text();
+        assert!(b.contains("second-line"), "新输出必须立刻可见: {b:?}");
+        // 清空屏幕后缓存也必须失效
+        app.clear_output();
+        assert!(
+            !app.output_text().contains("second-line"),
+            "clear_output 后不应有旧屏幕"
+        );
     }
 
     #[test]
