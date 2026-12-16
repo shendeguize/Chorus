@@ -8632,6 +8632,16 @@ rn）
   `FAIL WASM 的事件分派未处理 LogTruncated（会静默丢掉「历史已压缩」）`。
 - 重建 wasm 产物（250836 字节）并同步 status-snapshot 的体积数字。
 
+## V-2026-12-14-650 · v0.9.145 发布（第四个壳也有压缩提示了）
+
+- tag `v0.9.145` → **7/7 job 全部成功**。
+- 本版：WASM 的 `on_ws_binary` 不再静默丢掉 `LogTruncated`（加 TRUNCATED_TEXT +
+  `truncated_text_ptr/len` + www 的 `#truncated-notice`）；`check-hints` 补四端一致检查。
+- 顺带确认压缩链路：长会话 1MB 日志压缩后 tail/snapshot/export 均正常，
+  且能读到 `LogTruncated` 标记。
+- 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.145
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
