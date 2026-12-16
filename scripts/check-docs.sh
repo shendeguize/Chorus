@@ -650,6 +650,54 @@ snap_e2e=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '\*\*[0-9]+\*\*' | head -
   if [ "${snap_adr:-x}" != "${adr_last:-y}" ]; then
     echo "FAIL status-snapshot 的 ADR 范围末位 ${snap_adr:-?} 与实际 ${adr_last:-?} 不符"; fail=1
   fi
+
+  # 这几个字段以前从没被校验过（v0.9.150 实测：提交数 1199 而实际 1261、
+  # 验证记录 264 而实际 657、E2E 分解 87 而实际 81）。只查「有没有」不查「对不对」
+  # 是最典型的假绿 —— 数字会一直停在被写下的那天。
+  #
+  # 提交数在浅克隆下是 1（CI 的 checkout@v4 默认 depth=1），会被误判 —— 只在本机查。
+  shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)
+  if [ "$shallow" != "true" ]; then
+    commits_actual=$(git rev-list --count HEAD 2>/dev/null || echo "")
+    snap_commits=$(grep -oE '受版本管理文件 \| [0-9]+' "$snap" | grep -oE '[0-9]+' | head -1)
+    snap_files=$(grep -oE '受版本管理文件 \| [0-9]+ / ([0-9]+)' "$snap" | sed -E 's/.*\/ ([0-9]+)/\1/')
+    files_actual=$(git ls-files | wc -l | tr -d ' ')
+    if [ -n "$commits_actual" ] && [ -n "${snap_commits:-}" ] && [ "$snap_commits" != "$commits_actual" ]; then
+      echo "FAIL status-snapshot 的提交数 ${snap_commits} 与实际 ${commits_actual} 不符"; fail=1
+    fi
+    if [ -n "${snap_files:-}" ] && [ "$snap_files" != "$files_actual" ]; then
+      echo "FAIL status-snapshot 的受版本管理文件数 ${snap_files} 与实际 ${files_actual} 不符"; fail=1
+    fi
+  fi
+
+  # 验证记录条数：snapshot + README + 索引 三处必须一致，且等于日志里的 `## V-` 条数。
+  # 实测 v0.9.150：三处都写 264，日志已有 657 条 —— 索引自 2026-12-11 建好后再没更新。
+  records_actual=$(grep -c '^## V-' docs/plan/verification-log.md || true)
+  snap_records=$(grep -oE '验证记录 \| [0-9]+ 条' "$snap" | grep -oE '[0-9]+' | head -1)
+  readme_records=$(grep -oE 'verification-log-index\.md\)（[0-9]+ 条）' README.md | grep -oE '[0-9]+' | head -1)
+  index_records=$(grep -oE '共 \*\*[0-9]+\*\* 条验证记录' docs/plan/verification-log-index.md | grep -oE '[0-9]+' | head -1)
+  for pair in "status-snapshot:${snap_records:-x}" "README:${readme_records:-x}" "索引:${index_records:-x}"; do
+    label="${pair%%:*}"; n="${pair#*:}"
+    if [ "$n" != "$records_actual" ]; then
+      echo "FAIL ${label} 的验证记录数 ${n} 与实际 ${records_actual} 不符"; fail=1
+    fi
+  done
+  # 索引必须与日志同步（由 gen-verification-index.sh 生成）
+  if ! ./scripts/gen-verification-index.sh --check >/dev/null 2>&1; then
+    echo "FAIL verification-log-index.md 过期（跑 ./scripts/gen-verification-index.sh 重新生成）"; fail=1
+  fi
+
+  # E2E 分解：快照那行写「90 个（--e2e 81 + 按需分支 6 + 仅 CI 1 + 手动 2）」，
+  # 早先写着「87 + 1 + 2」—— 只校验第一个粗体 90 的门禁看不见括号里的错。
+  snap_e2e_parts=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '运行 [0-9]+' | grep -oE '[0-9]+' | head -1)
+  snap_e2e_other=$(grep -E '^\| E2E 脚本' "$snap" | grep -oE '按需分支 [0-9]+' | grep -oE '[0-9]+' | head -1)
+  if [ -n "$snap_e2e_parts" ] && [ -n "${ran_e2e:-}" ] && [ "$snap_e2e_parts" != "$ran_e2e" ]; then
+    echo "FAIL status-snapshot 的 E2E 分解「运行 ${snap_e2e_parts}」与 --e2e 实际 ${ran_e2e} 不符"; fail=1
+  fi
+  if [ -n "$snap_e2e_other" ] && [ -n "${other_branch:-}" ] && [ "$snap_e2e_other" != "$other_branch" ]; then
+    echo "FAIL status-snapshot 的 E2E 分解「按需分支 ${snap_e2e_other}」与实际 ${other_branch} 不符"; fail=1
+  fi
+
   [ "$fail" = "0" ] && echo "ok   status-snapshot 的指标与现状一致"
 fi
 

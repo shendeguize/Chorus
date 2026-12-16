@@ -8745,6 +8745,32 @@ rn）
   `CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never` 规避。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.149
 
+## V-2026-12-17-657 · status-snapshot 的 4 项指标全是旧数字，因为一半字段没有门禁
+
+- 本轮核 status-snapshot 的指标表，发现 4 项过期：
+  | 字段 | 文档 | 实际 |
+  | --- | --- | --- |
+  | 提交数 | 1199 | **1261** |
+  | 验证记录 | 264 | **657** |
+  | E2E 分解 | `--e2e` 运行 **87** + 仅 CI 1 + 手动 2 | 运行 **81** + 按需 6 + 仅 CI 1 + 手动 2 |
+  | 状态快照日期 | 2026-12-15 | 2026-12-17 |
+- **根因**：check-docs 只校验测试数/E2E 总数/wasm 体积/ADR 尾号四项 ——
+  提交数、验证记录数、E2E 分解都不在门禁里。只查「有没有」不查「对不对」。
+- 验证记录索引更严重：**是 2026-12-11 手工建的一份 264 条静态列表**，
+  之后 393 条记录从未补入（日志 657 条 / 索引 264 条），README 也跟着写 264。
+- 修复：
+  1. 新增 `scripts/gen-verification-index.sh`（按日期分组，从日志标题生成；
+     `--check` 供门禁比对）→ 索引重生成 657 条 / 6 个日期
+  2. 更新 snapshot 的提交数、验证记录数、E2E 分解、日期；README 的 657
+  3. check-docs 新增门禁：提交数 + 受版本文件数（**浅克隆下跳过**，CI 的
+     checkout@v4 默认 depth=1 会让 rev-list 只数到 1）、验证记录数三处一致、
+     索引与日志一致、E2E 分解与真实分支一致
+- 反向验证四条全部触发：
+  `FAIL ... 验证记录数 264 与实际 657 不符` /
+  `FAIL ... 提交数 1199 与实际 1261 不符` /
+  `FAIL ... E2E 分解「运行 87」与 --e2e 实际 81 不符` /
+  `FAIL verification-log-index.md 过期`
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
