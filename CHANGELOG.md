@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.149] - 2026-12-17
+
+### Fixed
+- **续订回放的断言太严**：v0.9.148 的 release 校验失败在同一测试的另一行：
+  ```
+  从 last_seq+1 续订不应有旧回放: {"replay":[{"event":{"SessionExited":{"code":0}},"seq":6}]}
+  ```
+  `snap_last` 是快照时的 seq（5），之后 shell 退出产生了 `SessionExited` seq 6 ——
+  从 `last_seq+1` 订阅**当然**会回放它。那不是「重复旧事件」，是正确续订。
+  - 断言改为「回放里**没有 seq <= snap_last 的旧事件**」
+  - 本地连跑 8 次 `web_e2e` 全过
+
+### Note
+v0.9.147 / v0.9.148 两次 release 都是被这一个 web_e2e 测试拦下的
+（先是 10 秒 deadline 暴露同连接第二个 subscribe，再是过严的回放断言）。
+超时 deadline 让第一处从「无限挂」变成「10 秒后报错」——快了，但也让问题可见了。
+
 ## [0.9.148] - 2026-12-17
 
 ### Fixed
