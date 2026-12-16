@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.159] - 2026-12-17
+
+### Fixed
+- **另外两道同类的门禁也不看 WASM**（上轮只修了 check-parity）：
+  - `check-reachability.sh`：22 项矩阵是 `CLI|桌面|Web|TUI` 四列，**没有 WASM** ——
+    它却是「命令可达性」的主门禁
+  - `check-interactive.sh` 第 1 节（Web 按钮必须有 onclick 处理器）**只读 Web 页**，
+    WASM 页 17 个按钮从未被检查
+  - 修复：
+    - reachability 加 **第 6 列 WASM**（22 项 × 5 端）：17 项真实证据 +
+      5 项已声明缺口（历史会话 / 清理已退出 / 分享链接 / 分享列表 / 分享撤销）
+    - check-interactive 加 1b 节：WASM 页每个 `<button id>` 都必须有 onclick 绑定
+  - 反向验证：WASM 审计标志改 nonexistent → `FAIL 安全审计：WASM 没有入口`；
+    interrupt handler 改名 → `FAIL WASM 按钮没有处理器: ['interrupt']`
+
 ## [0.9.158] - 2026-12-17
 
 ### Fixed
