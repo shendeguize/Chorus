@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## [0.9.157] - 2026-12-17
+
+### Fixed
+- **WASM 没有「中断」入口**（TUI / 桌面 / Web 都有，check-parity 的「会话中断」
+  行只列三端）。
+  - WASM 页加「中断」按钮（与 Web 同款二次确认：首点变「再点确认中断」，3 秒内再点）
+    + `s7_interrupt()`；发 Ctrl+C 用单独的 `wasmSendInterrupt`（不能走 `s7_send_to` ——
+    它会补 `\n`，变成 Ctrl+C + 回车）
+  - `e2e-wasm-client.sh` 第五场景：`trap '' INT` 会话 → 点两次 → 见 `^C` →
+    `got:after-int` → **`CDP-PASS step-interrupt-armed,step-interrupt-after`**
+  - `check-hints.sh` 第 7 节：四端都要有中断入口 + Web/WASM 必须二次确认
+    反向验证：删掉 WASM 的 interrupt 按钮 → `FAIL WASM 中断: 缺少会话中断入口`
+
 ## [0.9.156] - 2026-12-17
 
 ### Fixed
