@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## [0.9.156] - 2026-12-17
+
+### Fixed
+- **WASM 还缺静默提示和断连提示**（另三端都有）：
+  TUI 状态栏 / 桌面横幅 / Web 的 `#quiet-hint` / `#conn-banner` 都有，WASM 页 0 处。
+  - 把 Web 的 `renderQuiet` / `showConnBanner` 逻辑搬到 WASM 页：
+    `wasmLastOutputAt`（按 event_count 变化重置）、`wasmRenderQuiet()`（20s/180s 两档，
+    180s 时按屏幕内容给出 Esc / Ctrl+C 中断键）、`ws.onclose/onopen` 钩子
+  - 新增 DOM `#quiet-hint` / `#conn-banner` + getter；`e2e-wasm-reconnect.sh`
+    加 `step-reconnected-banner`（重连后出现「已重连（中断 Ns）」）→ 实测通过
+  - `check-hints.sh` 第 6 节：四端都必须有静默 + 断连提示
+    反向验证：删掉 WASM 的文案 → 两条 FAIL
+
 ## [0.9.155] - 2026-12-17
 
 ### Fixed
