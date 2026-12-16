@@ -32,6 +32,7 @@
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
 <div id="truncated-notice" style="color:#a60;font-size:11px"></div>
+<div id="prompt-hint" style="display:none;color:#1a6dd4;font-size:11px"></div>
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
@@ -1081,7 +1082,72 @@ setInterval(() => {
     document.getElementById("out").textContent =
       `WASM sessions=${count} current=${current} events=${events} reconnects=${reconnects} alpha=${hasAlpha} beta=${hasBeta} echo=${hasEcho}`;
   }
+  renderPromptHint();
 }, 200);
+// CLI 前置提示（信任目录 / 登录）—— 与 TUI / 桌面 / Web 同源判断。
+// v0.9.155 之前 WASM 页完全没有这类提示（其余四端都有）。
+const TRUST_PATTERNS = ["trustthisfolder", "doyoutrust", "quicksafetycheck"];
+const LOGIN_PATTERNS = ["selectloginmethod", "logini", "signin", "authenticate", "pressanykeytologin"];
+const LOGIN_URL_HINTS = ["login", "log-in", "signin", "sign-in", "authorize", "oauth", "auth/", "/auth", "sso", "device-code", "challenge=", "redirect_uri"];
+function normalizeForHint(text) {
+  return (text || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function looksLikeLoginUrl(url) {
+  const lower = (url || "").toLowerCase();
+  return LOGIN_URL_HINTS.some((hint) => lower.includes(hint));
+}
+function extractHintUrl(text) {
+  let best = null;
+  for (const token of (text || "").split(/\s+/)) {
+    if (!/^https?:\/\//.test(token) || token.length <= 16) continue;
+    const cleaned = token.replace(/[│)\],.;"']+$/, "");
+    if (!best) { best = cleaned; continue; }
+    const bestIsLogin = looksLikeLoginUrl(best);
+    const candIsLogin = looksLikeLoginUrl(cleaned);
+    if (!bestIsLogin && candIsLogin) best = cleaned;
+    else if (bestIsLogin === candIsLogin && cleaned.length > best.length) best = cleaned;
+  }
+  return best;
+}
+function trustHint(text) {
+  const plain = normalizeForHint(text);
+  const body = plain.includes("entertoconfirm") || plain.includes("esctocancel")
+    ? "用 ↑/↓ 选中「Yes」后回车（Esc 会取消退出）"
+    : "按 i 输入回答后回车（如 1/2 或 y）";
+  return "agent 在询问是否信任目录：" + body;
+}
+function loginHint(text) {
+  const url = extractHintUrl(text);
+  if (url && looksLikeLoginUrl(url)) return "agent 需要登录：在浏览器打开 " + url;
+  return "agent 需要登录：按 i 输入后回车，或先在该终端完成登录";
+}
+function detectPromptHint(text) {
+  const plain = normalizeForHint(text);
+  const lastPos = (patterns) => {
+    let best = -1;
+    for (const p of patterns) best = Math.max(best, plain.lastIndexOf(p));
+    return best;
+  };
+  const trust = lastPos(TRUST_PATTERNS);
+  const login = lastPos(LOGIN_PATTERNS);
+  if (trust < 0 && login < 0) return null;
+  if (trust >= 0 && login >= 0) return login > trust ? loginHint(text) : trustHint(text);
+  if (trust >= 0) return trustHint(text);
+  return loginHint(text);
+}
+function stripHintAnsi(s) {
+  return (s || "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07\x1b]*[\x07\x1b]/g, "");
+}
+function renderPromptHint() {
+  const box = document.getElementById("prompt-hint");
+  if (!box) return;
+  const text = window.s7_out ? window.s7_out() : "";
+  const hint = detectPromptHint(stripHintAnsi(text).slice(-8000));
+  if (hint) { box.textContent = hint; box.style.display = "block"; }
+  else { box.style.display = "none"; box.textContent = ""; }
+}
+window.s7_prompt_hint = () => document.getElementById("prompt-hint")?.textContent || "";
+window.s7_prompt_hint_visible = () => (document.getElementById("prompt-hint")?.style.display || "") === "block";
 window.renderTerminal = renderTerminal;
 window.s7_terminal_text = () => (document.getElementById("terminal")?.textContent || "");
 window.s7_terminal_hits = () => document.querySelectorAll("#terminal mark").length;

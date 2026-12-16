@@ -33,14 +33,14 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 > - **搜索**：桌面 `/` 过滤 + 命中高亮 + `n/N` 跳转；TUI `Ctrl+F` + 高亮 + `n/N`；Web/WASM 输出搜索
 > - **成果**：成果面板（四端）+ Markdown/HTML 导出 + **只读分享链接**（24h、免鉴权打开）
 > - **健康与审批**：会话行显示成果数/待审批；审批卡片带触发上下文，结论有绿/红反馈条
-> - **Agent 前置提示**：信任目录 / 登录提示在 TUI 状态栏、Web 提示条、桌面横幅都显示（同一份 `chorus_core::prompt::detect_hint`）
+> - **Agent 前置提示**：信任目录 / 登录提示在 TUI 状态栏、Web 与 WASM 提示条、桌面横幅都显示（同一份 `chorus_core::prompt::detect_hint`）
 > - **体验**：桌面命令面板（`Cmd+K`）、UI 字号缩放（`Cmd +/-`）、窗口尺寸记忆、空态引导
 >
 > 运维：`doctor`（daemon 侧 10 项自检 + 客户端 2 项）/`diagnostics` 诊断包/`config` 配置快照/`storage`+自动清理，CLI/TUI/Web/WASM 同源。
 >
 > 验证规模：**248 个测试**、**90 组 E2E**（含 4 组真实 claude 二进制链路）、**8 个 spike**（`ci.sh --spikes` 运行其中 5 个）。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --e2e --strict-latency`（**必须带 `--e2e`**，否则 `--strict-latency` 不生效）。
-> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（667 条）。
+> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（668 条）。
 >
 > **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0020），
 > 二进制能编译但**一运行就退出**并打印说明 —— 即 Windows 目前无法实际使用，

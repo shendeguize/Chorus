@@ -8889,6 +8889,26 @@ rn）
 - `e2e-desktop.sh` 全过（含新增 `prompt-hint-ok` 断言）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.154
 
+## V-2026-12-17-667 · WASM 页没有「信任/登录提示」（上轮补了桌面，第四端仍缺）
+
+- 上轮查桌面 prompt hint 时注意到 WASM 也没有 —— 这轮补上。
+  - `chorus-wasm/www/index.html` grep 不到任何 trust/login 提示（`detect_hint` 0 处）
+  - TUI 状态栏 / 桌面横幅 / Web `#prompt-hint` 都有，只有 WASM 什么都不说
+- 修复（页面层，不增 wasm 字节）：
+  1. 复制 Web 的 `detectPromptHint` 逻辑到 WASM 页（同一套 pattern / 文案），
+     `stripHintAnsi` + 取末尾 8000 字符，200ms tick 里 `renderPromptHint()`
+  2. 页面加 `<div id="prompt-hint">`，并暴露 `s7_prompt_hint()` / `s7_prompt_hint_visible()`
+  3. `e2e-wasm-ops.sh` 加第二轮：建一个 `Do you trust this folder?` 会话 →
+     `s7_select` → 断言 `s7_prompt_hint()` 含「是否信任目录」
+     → **`CDP-PASS step-wasm-prompt-hint`**
+  4. `check-hints.sh` 加第 5 节：四端都必须有**可见的** prompt hint 渲染
+     （TUI `prompt_hint_active` / 桌面 `else if let Some(hint) = &self.prompt_hint` /
+      Web `id="prompt-hint"` / WASM `id="prompt-hint"`）
+     反向验证：删掉 WASM 的 prompt-hint DOM →
+     `FAIL WASM: 缺少 CLI 前置提示（信任/登录）的界面渲染`
+- README 的 Agent 前置提示 bullet 改为包含 WASM。
+- e2e-wasm-ops 通过；全仓 248 测试通过；check-docs / audit-gates 全绿。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

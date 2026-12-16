@@ -74,6 +74,20 @@ if ! grep -qF "Event::LogTruncated" crates/chorus-wasm/src/lib.rs; then
   fail=1
 fi
 
+# 5) CLI 前置提示（信任/登录）必须在四端都有「用户可见」的渲染。
+#    实测 v0.9.155：WASM 页完全没有这类提示（TUI 状态栏 / 桌面横幅 / Web #prompt-hint 都有）。
+#    这一项只看「有没有显示这个提示的 DOM/分支」，不是只看 detect 函数是否存在。
+for pair in "TUI:crates/chorus-tui/src/app.rs:prompt_hint_active" \
+            "桌面:crates/chorus-desktop/src/app.rs:else if let Some(hint) = &self.prompt_hint" \
+            "Web:crates/chorus-daemon/web/index.html:id=\"prompt-hint\"" \
+            "WASM:crates/chorus-wasm/www/index.html:id=\"prompt-hint\""; do
+  label="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; needle="${rest#*:}"
+  if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+    echo "FAIL ${label}: 缺少 CLI 前置提示（信任/登录）的界面渲染（${file} 中未找到「${needle}」）"
+    fail=1
+  fi
+done
+
 # 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
 if [ "$fail" = "0" ]; then
   item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
