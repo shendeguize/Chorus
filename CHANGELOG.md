@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.152] - 2026-12-17
+
+### Performance
+- **TUI 每帧都在重算登录链接扫描**：`render()` → `status_line()` → `login_url()`，
+  后者 `from_utf8_lossy(64KB output)` → `extract_url` → `reflow_urls` **两次**。
+  `pending_dirty` 门控只管「不重绘」；**重绘时**这个扫描每帧都重来。
+  - 实测（64 KB output，200 次 `status_line()`）：**500 ms（2.5 ms/次）**
+  - 修复：按 **output 世代**缓存 `login_url()` 结果
+    （`output_gen: Cell<u64>` + `login_url_cache: RefCell<…>`；`PtyChunk` /
+    `SessionResized` / `resize_emulator` / `seed_screen` / `clear_output` 都会 bump）
+  - 缓存后 **200 次 8.2 µs**（约 **30000×**）
+  - 新增单测 `login_url_cache_invalidates_when_output_changes`；
+    反向验证：去掉 `PtyChunk` 的 bump → 测试 FAIL
+  - `e2e-tui-export.sh` 通过（`tui-idle-cpu-ok: 空闲 CPU 0.0%`）；测试数 245
+
 ## [0.9.151] - 2026-12-17
 
 ### Fixed
