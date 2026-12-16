@@ -8498,6 +8498,17 @@ rn）
   2. verify 的 timeout-minutes **20 → 45**（对照「冷编译 25 分钟 + 测试/门禁」，留余量）
 - 验证：`cargo test -p chorus-daemon --test web_e2e` 5/5 通过（0.63s）；243 测试全过。
 
+## V-2026-12-14-641 · v0.9.140 发布（发布不再被超时打断）
+
+- tag `v0.9.140` → **7/7 job 全部成功**（Windows 也恢复）。
+- 本版修三处：
+  1. `web_e2e.rs` 的 `read_message`/`recv_json` 在 `WouldBlock` 时死循环 → 加 deadline
+  2. release verify 的 `timeout-minutes` **20 → 45**（注释自己写着冷编译要 25 分钟）
+  3. 删掉一个误建的冒号文件名 `e2e:的 e2e 脚本:`（Windows checkout 报 invalid path），
+     并加门禁禁止 Windows 非法文件名
+- 全量验证：fmt ✓ clippy ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.140
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
