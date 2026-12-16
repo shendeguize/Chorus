@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## [0.9.143] - 2026-12-16
+
+### Fixed
+- **日志压缩会越界 panic（CI 偶发）**。v0.9.142 的 release 失败在：
+  ```
+  test long_session_compacts_and_replays_truncation_marker ... FAILED
+  panicked at crates/chorus-core/src/log.rs:308   ts_ms: records[tail_start].ts_ms
+  ```
+  本地跑一次就过（0.69s），**复现不了**。
+  - **根因**：`compact()` 从尾部累计 `keep_bytes` 决定保留边界，
+    只挡了 `tail_start == 0`（整段都在保留范围内）。
+    **最后一条记录本身就比 keep_bytes 大**时循环一次都不走，`tail_start` 停在
+    `records.len()` → `records[tail_start]` 越界。
+    CI 上 `PtyChunk` 合并后的单条记录能超过 8 KB，所以偶尔中招。
+  - 修复：`if tail_start >= records.len() { return Ok(None); }`（无可保留尾部 → 本次不压缩）
+  - 新增单测：单条 64 KB chunk + keep_bytes=1 KB → `Ok(None)` 且日志仍可读
+  - 测试数 243 → **244**
+
 ## [0.9.142] - 2026-12-16
 
 ### Fixed
