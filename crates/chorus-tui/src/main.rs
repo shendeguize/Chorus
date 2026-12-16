@@ -937,7 +937,7 @@ fn run_interactive(
                 pending_dirty = true;
                 let term_event = event::read()?;
                 if let TermEvent::Resize(cols, rows) = term_event {
-                    app.emulator.resize(rows, cols);
+                    app.resize_emulator(rows, cols);
                     if let Some(id) = app.active.clone() {
                         let _ = client.resize(&id, rows, cols);
                     }

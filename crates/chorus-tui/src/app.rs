@@ -1,5 +1,7 @@
 //! TUI 状态与渲染（与终端后端解耦，便于用 `TestBackend` 做快照测试）。
 
+use std::cell::{Cell, RefCell};
+
 use chorus_client::{DaemonClient, SessionRow};
 use chorus_plugins_official::agents::{AgentAdapter, ClaudeCode};
 use chorus_proto::{Event, EventRecord};
@@ -289,6 +291,13 @@ pub struct App {
     pub agent_panel: Option<AgentPanel>,
     /// 是否仍在运行（收到退出事件后置 false）。
     pub running: bool,
+    /// 输出缓存的版本号：任何改变 `output` / 屏幕的操作都 +1。
+    /// 用于让 `login_url()` 的结果缓存失效（见 `login_url` 的注释）。
+    output_gen: Cell<u64>,
+    /// `login_url()` 的结果缓存：(版本号, 结果)。render() 每帧都会调 status_line() →
+    /// login_url()，而后者要 `from_utf8_lossy(64KB)` + `reflow_urls` 两次 ——
+    /// 实测 64KB 输出时 **2.5ms/次**（基准见验证日志）。缓存后空闲/无变化帧几乎为 0。
+    login_url_cache: RefCell<(u64, Option<String>)>,
 }
 
 impl App {
@@ -334,7 +343,20 @@ impl App {
             results_panel: None,
             agent_panel: None,
             running: true,
+            output_gen: Cell::new(0),
+            login_url_cache: RefCell::new((u64::MAX, None)),
         }
+    }
+
+    /// 标记「输出/屏幕变了」—— 让 login_url 缓存失效。
+    fn bump_output_gen(&self) {
+        self.output_gen.set(self.output_gen.get().wrapping_add(1));
+    }
+
+    /// 终端尺寸变化（main 的 Resize 事件走这里，保证缓存失效）。
+    pub fn resize_emulator(&mut self, rows: u16, cols: u16) {
+        self.emulator.resize(rows, cols);
+        self.bump_output_gen();
     }
 
     /// 追加事件；返回需要回写给 PTY 的终端查询应答。
@@ -348,6 +370,7 @@ impl App {
                     self.output.drain(..cut);
                 }
                 replies = self.emulator.feed(data);
+                self.bump_output_gen();
                 self.last_output_at = Some(std::time::Instant::now());
                 self.last_event_ts_ms = record.ts_ms;
                 // 交互式 agent CLI 的前置提示（信任目录 / 登录）。
@@ -410,6 +433,7 @@ impl App {
             }
             Event::SessionResized { rows, cols, .. } => {
                 self.emulator.resize(*rows, *cols);
+                self.bump_output_gen();
             }
             Event::SessionExited { code, .. } => {
                 self.status = format!("会话已退出，code={code}");
@@ -440,14 +464,27 @@ impl App {
     /// 同时看「渲染后的屏幕」与「原始输出缓冲」：屏幕会把 URL 折行并混入边框字符，
     /// 原始缓冲里则是连续的一整段，两者取更长的那个。
     pub fn login_url(&self) -> Option<String> {
+        // 缓存：`render()` 每帧都会走 `status_line()` → 这里。
+        // 实测 64KB 输出下每次约 **2.5ms**（from_utf8_lossy + reflow_urls 两次），
+        // 而流式输出时每帧都重绘 → 白白烧 CPU。只有输出/屏幕变了（output_gen）才重算。
+        let generation = self.output_gen.get();
+        if let Ok(cache) = self.login_url_cache.try_borrow()
+            && cache.0 == generation
+        {
+            return cache.1.clone();
+        }
         let from_screen = chorus_core::prompt::extract_url(&self.output_text());
         let raw = String::from_utf8_lossy(&self.output).to_string();
         let from_raw = chorus_core::prompt::extract_url(&raw);
-        match (from_screen, from_raw) {
+        let result = match (from_screen, from_raw) {
             (Some(a), Some(b)) => Some(if b.len() > a.len() { b } else { a }),
             (Some(a), None) => Some(a),
             (None, b) => b,
+        };
+        if let Ok(mut cache) = self.login_url_cache.try_borrow_mut() {
+            *cache = (generation, result.clone());
         }
+        result
     }
 
     /// 状态栏文案：登录链接太长放不下，折叠成「按 u 复制」提示。
@@ -506,6 +543,7 @@ impl App {
         self.output.clear();
         self.emulator = Emulator::new(40, 120);
         let _ = self.emulator.feed(tail.as_bytes());
+        self.bump_output_gen();
         self.status = "已从会话快照恢复（历史日志被压缩）".into();
         self.needs_attention = false;
     }
@@ -514,6 +552,7 @@ impl App {
     pub fn clear_output(&mut self) {
         self.output.clear();
         self.emulator = Emulator::new(40, 120);
+        self.bump_output_gen();
     }
 
     /// 选中下一个会话。
@@ -2142,6 +2181,29 @@ mod tests {
         app.apply(&chunk(2, "Select login method: 1) browser"));
         assert!(app.needs_attention);
         assert!(app.status.contains("登录"), "status={}", app.status);
+    }
+
+    /// `login_url()` 的结果按 output 版本缓存：同一份输出重复调用不再重算，
+    /// 输出变了（新 PtyChunk / seed_screen / clear_output）必须失效 ——
+    /// 否则新出现的登录链接永远显示不出来。
+    #[test]
+    fn login_url_cache_invalidates_when_output_changes() {
+        let mut app = App::new("/tmp/chorus.sock".into(), vec![row("s1")], 0);
+        assert!(app.login_url().is_none(), "空输出没有链接");
+        let url1 = "https://example.com/auth/login?code=abc1234567890";
+        app.apply(&chunk(1, url1));
+        assert_eq!(app.login_url().as_deref(), Some(url1), "新输出要能看见链接");
+        // 再读一次应命中缓存（值相同）
+        assert_eq!(app.login_url().as_deref(), Some(url1));
+        // 新输出带另一个更长的登录链接 → 缓存必须失效
+        let url2 = "https://example.com/auth/login?code=abcdefghijklmnopqrstuvwxyz";
+        app.apply(&chunk(2, &format!("\n{url2}\n")));
+        // 屏幕文本会把相邻两行拼成一个 URL（没有分隔），所以断言「包含新串」而不是相等。
+        let after = app.login_url().unwrap_or_default();
+        assert!(after.contains(url2), "输出变了缓存必须失效: {after}");
+        // clear_output 后必须失效
+        app.clear_output();
+        assert!(app.login_url().is_none(), "清空输出后不应还留着旧链接");
     }
 
     #[test]

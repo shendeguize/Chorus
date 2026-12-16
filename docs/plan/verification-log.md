@@ -8799,6 +8799,27 @@ rn）
   发布后 main 又多了几个 commit，`check-docs` 仍然 **OK** —— 锚定不再自指。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.151
 
+## V-2026-12-17-661 · TUI 每帧都重算登录链接扫描：64KB 输出下 2.5ms/次
+
+- 本轮从性能角度查 TUI 的渲染路径：`render()` → `status_line()` → `login_url()`，
+  后者要 `from_utf8_lossy(self.output)`（64KB）→ `extract_url` → `reflow_urls` **两次**。
+  `pending_dirty` 门控只管「不重绘」，但**每帧重绘时**这个扫描都重做一遍。
+- 实测（临时 bench，64KB output，200 次 `status_line()`）：
+  ```
+  BENCH status_line x200 = 500.03ms   （2.5ms/次）
+  BENCH output_text   x200 =  25.19ms （0.125ms/次）
+  ```
+  即 2.4ms 花在扫描 64KB 原始输出上。
+- 修复：按 **output 世代**缓存 `login_url()` 结果。
+  `output_gen: Cell<u64>` + `login_url_cache: RefCell<(u64, Option<String>)>`；
+  `PtyChunk` / `SessionResized` / `resize_emulator` / `seed_screen` / `clear_output`
+  都会 `bump_output_gen()`（`&self` 用 Cell，因为 `render(&self)` 里调用）。
+- 实测缓存后 **200 次 8.2µs**（500ms → 0.000008s，约 30000×）。
+- 新增单测 `login_url_cache_invalidates_when_output_changes`：
+  空 → 有链接 → 换链接（失效）→ clear_output（失效）。
+  反向验证：去掉 `PtyChunk` 的 bump → 该测试 FAIL。
+- `e2e-tui-export.sh` 通过（`tui-idle-cpu-ok: 空闲 CPU 0.0%`）；全仓 **245** 测试通过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

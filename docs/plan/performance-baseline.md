@@ -23,6 +23,16 @@
 | 桌面 | 轮询循环空闲时每 200ms **无条件** `cx.notify()`（每秒 5 次全窗口重绘）；`poll()` 也只对 `sessions.len()` 判变化 | `poll()` 返回 changed；`health`/`agents` 用排序哈希摘要比较；空闲间隔 500ms |
 | TUI | 主循环每轮开头**无条件** `terminal.draw()`，配 50ms poll 等于每秒 20 次全屏重绘 | 跨轮 `pending_dirty` 门控；仅事件/静默推进/按键时重绘 |
 
+### 每帧都重算的登录链接扫描（v0.9.152 修）
+
+`TUI` 的 `render()` 每帧都会走 `status_line()` → `login_url()`，而后者要
+`from_utf8_lossy(64KB output)` + `extract_url` + `reflow_urls` **两次**。
+
+实测（64 KB output，200 次 `status_line()`）：**500 ms → 2.5 ms/次**；
+缓存（按 output 世代）后 **200 次 8 µs**（约 **30000×**）。
+缓存键是 `output_gen`：`PtyChunk` / `SessionResized` / `seed_screen` / `clear_output`
+都会 `bump`，输出变了立刻失效（单测 `login_url_cache_invalidates_when_output_changes`）。
+
 ## 回归复测（v0.9.130，2026-12-16）
 
 代码经过 150+ 轮改动后重新实测，确认基线仍成立：
