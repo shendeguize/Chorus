@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.145] - 2026-12-16
+
+### Fixed
+- **WASM 漏了「日志已压缩」提示**（四端里唯一没有的）：
+  ```
+  TUI:  历史日志已压缩（丢弃到 seq N）
+  桌面: 成果 · N（日志已压缩，早期可能缺失）
+  Web:  已从快照恢复（历史被压缩）
+  WASM: 什么都没有 ← on_ws_binary 的 `_ => {}` 把 LogTruncated 静默丢掉
+  ```
+  - 加 `TRUNCATED_TEXT` 状态（启动、切会话时清空），匹配 `Event::LogTruncated`
+    写入与 TUI 相同的文案；导出 `truncated_text_ptr/len`；www 页加 `#truncated-notice`
+  - 重建 wasm 产物（250,836 字节）并同步 status-snapshot 里的体积数字
+
+### Added
+- `check-hints` 第 4 节：**「日志已压缩」四端都必须有** + WASM 必须显式匹配 LogTruncated。
+  （`check-parity` 只列 TUI/桌面/Web 三端，**WASM 不在矩阵里** ——
+  这类「三端有、第四端没有」的缺口以前没有任何门禁发现）
+  反向验证：删掉那个 match 分支 →
+  `FAIL WASM 的事件分派未处理 LogTruncated（会静默丢掉「历史已压缩」）`
+
 ## [0.9.144] - 2026-12-16
 
 ### Fixed
