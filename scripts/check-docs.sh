@@ -815,4 +815,39 @@ if bad:
 print('ok   覆盖矩阵的三档运行方式与真实分支一致')
 PY
 
+# 覆盖矩阵的「类别统计」必须与矩阵里的类别列一致。
+# 实测 v0.9.142：文末统计合计 81（实际 90）—— 5 个类别少计、3 个类别（启动参数/性能/跨平台）
+# 整个缺失，而这一节从来没被任何门禁读过。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+from collections import Counter
+t = pathlib.Path('docs/plan/e2e-coverage.md').read_text()
+cnt = Counter()
+for line in t.split('\n'):
+    m = re.match(r'\| `(e2e-[a-z0-9-]+\.sh)` \| ([^|]+) \|', line)
+    if m:
+        cnt[m.group(2).strip()] += 1
+i = t.index('## 类别统计')
+seg = t[i:t.index('## 未自动运行', i)]
+bad = []
+seen = set()
+for line in seg.split('\n'):
+    m = re.match(r'- (.+?)：(\d+)\s*$', line)
+    if not m:
+        continue
+    cat, n = m.group(1).strip(), int(m.group(2))
+    seen.add(cat)
+    if cnt.get(cat, 0) != n:
+        bad.append(f'{cat}: 文档 {n} / 矩阵 {cnt.get(cat, 0)}')
+for cat in cnt:
+    if cat not in seen:
+        bad.append(f'{cat}: 矩阵有 {cnt[cat]} 条但统计里没这一项')
+if bad:
+    print('FAIL 覆盖矩阵「类别统计」与矩阵不符:')
+    for b in bad[:8]:
+        print('  ' + b)
+    sys.exit(1)
+print(f'ok   类别统计与矩阵一致（{len(cnt)} 类 / {sum(cnt.values())} 条）')
+PY
+
 echo "check-docs OK"
