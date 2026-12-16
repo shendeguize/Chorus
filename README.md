@@ -39,7 +39,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 验证规模：**244 个测试**、**90 组 E2E**（含 4 组真实 claude 二进制链路）、**8 个 spike**（`ci.sh --spikes` 运行其中 5 个）。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --e2e --strict-latency`（**必须带 `--e2e`**，否则 `--strict-latency` 不生效）。
-> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（659 条）。
+> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（660 条）。
 >
 > **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0020），
 > 二进制能编译但**一运行就退出**并打印说明 —— 即 Windows 目前无法实际使用，
