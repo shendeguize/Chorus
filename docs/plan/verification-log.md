@@ -8734,6 +8734,17 @@ rn）
   ```
 - 本地连跑 8 次 web_e2e 全过。
 
+## V-2026-12-17-656 · v0.9.149 发布（ws 测试的两处竞态都修了）
+
+- tag `v0.9.149` → **7/7 job 全部成功**；ci.yml run 49855036998 → **9/9 成功**，
+  含 macOS 的「跨壳一致性（含桌面 probe）」step（`desktop-health-ok: results=2`）。
+- 本轮把 web_e2e 的两处竞态都修了：
+  1. 同一连接发第二个 subscribe → `Outcome::Stream` 后不再读命令 → 另开连接
+  2. 「续订回放必须为空」断言过严 → 只禁止 seq <= snap_last 的旧事件
+- 中间还查明：cargo 1.100 的自动缓存 GC 会把刚下载的 crate 删掉 →
+  `CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never` 规避。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.149
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
