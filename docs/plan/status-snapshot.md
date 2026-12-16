@@ -45,7 +45,7 @@ daemon 重启自动续接提示、审批触发上下文（reason + detail）。
 ## 如何复现验证
 
 ```bash
-./scripts/ci.sh --cross --spikes --e2e          # 常规门禁（约 7 分钟）
+./scripts/ci.sh --cross --spikes --e2e          # 常规门禁（实测 24m48s / 2026-12-16）
 ./scripts/ci-repeat.sh 2 --cross --spikes --e2e --strict-latency   # 稳定性体检
 ./scripts/check-docs.sh                        # 文档事实/链接/体积门禁
 ./scripts/build-macos-app.sh --install         # 打包并安装 ~/Applications/Chorus.app

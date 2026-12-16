@@ -8455,6 +8455,31 @@ rn）
   `--e2e`（90 个）/ `LATENCY_STRICT=1 e2e-latency.sh`。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.138
 
+## V-2026-12-14-639 · 真跑全量：24m48s，不是文档说的「约 7 分钟」；门禁把 81 算成 87
+
+- 上轮验证了各段，这轮**完整跑一遍 README 推荐的全量命令**取准确数字：
+  `./scripts/ci.sh --cross --spikes --e2e` → **rc=0，1488 秒（24m48s）**，
+  `--e2e` 输出 86 行（其中 e2e-* 84 个 + stress-sessions + ios-shell）。
+- 发现三处不实：
+  | 位置 | 文档 | 实际 |
+  | --- | --- | --- |
+  | status-snapshot | 「约 7 分钟」 | **24m48s** |
+  | e2e-coverage 头行 | `--e2e` 运行 **87** 个 | **81** 个 |
+  | check-docs 的覆盖门禁 | 全文 grep → 87 | 应按 `--e2e` 分支块统计 → 81 |
+- **根因**：门禁用 `grep -q "$b" scripts/ci.sh` 做**全文**匹配，把只在
+  `--gpui` / `--real-agent` 分支里的 6 个（gpui-spike / desktop-bundle /
+  claude-trust / real-agent / tui-claude / tui-claude-drive）也算成「`--e2e` 覆盖」。
+  于是文档也跟着写 87。
+- 修复：
+  1. 覆盖矩阵头行改为三层：`--e2e` 81 + 按需分支 6 + 本地不跑 3（仅 CI 1、手动 2）
+  2. 门禁改为**从 `if [ "$with_e2e" = 1 ]` 分支块里**抽调用（去重），
+     并同时校验另两层
+  3. 耗时改为「实测 24m48s / 2026-12-16」，并加门禁要求**必须标「实测 <时长>」**
+     （耗时随代码增长会过期，门禁跑不起 25 分钟，但可以要求它标明是测量快照）
+- 写门禁时又踩两次：`grep -oE '[0-9]+'` 从「ci.sh --e2e 运行 **81**」里
+  先抓到了 `--e2e` 的 `2`（→ 误报「文档写 2 个」）；「不在本地 3 个」一度拿
+  「仅 CI 1 个」去比（→ 误报）。都改为只取 `**N**` 里的数字、按 总数−两层 算。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

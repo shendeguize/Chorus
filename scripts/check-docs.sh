@@ -229,24 +229,59 @@ if [ -x scripts/check-design-intent.sh ]; then
   fi
 fi
 
-# E2E 自动运行覆盖：ci.sh 覆盖数 + 文档声明的「不在默认路径」数必须自洽。
-# 新增脚本漏接、文档数字漂移，二者都是静默的。
+# E2E 自动运行覆盖：必须按 **`--e2e` 分支的代码块**统计，不能全文 grep。
+# 实测 v0.9.139：全文 grep 把只在 `--gpui`/`--real-agent` 分支里的 6 个也算进去了
+# （87 而非 81），于是文档写「--e2e 运行 87 个」也跟着错。
 total_e2e=$(ls scripts/e2e-*.sh 2>/dev/null | wc -l | tr -d ' ')
-ran_e2e=$(for f in scripts/e2e-*.sh; do b=$(basename "$f"); grep -q "$b" scripts/ci.sh && echo x; done | wc -l | tr -d ' ')
+# 取自 --e2e 分支块内的 `. ./scripts/<name>.sh` 调用（去重）
+ran_e2e=$(python3 - <<'PY'
+import re, pathlib
+lines = pathlib.Path('scripts/ci.sh').read_text().split('\n')
+start = next(i for i, l in enumerate(lines) if l == 'if [ "$with_e2e" = 1 ]; then')
+end = next(i for i in range(start + 1, len(lines)) if lines[i] == 'fi')
+block = '\n'.join(lines[start:end])
+calls = {c for c in re.findall(r'\./scripts/(e2e-[a-z0-9-]+\.sh)', block)}
+print(len(calls))
+PY
+)
+# 其他分支（--gpui / --real-agent）里的
+other_branch=$(python3 - <<'PY'
+import re, pathlib
+lines = pathlib.Path('scripts/ci.sh').read_text().split('\n')
+names = set()
+for hdr in ('if [ "$with_gpui" = 1 ]; then', 'if [ "$with_real_agent" = 1 ]; then'):
+    if hdr not in lines:
+        continue
+    start = lines.index(hdr)
+    end = next(i for i in range(start + 1, len(lines)) if lines[i] == 'fi')
+    names |= {c for c in re.findall(r'\./scripts/(e2e-[a-z0-9-]+\.sh)', '\n'.join(lines[start:end]))}
+print(len(names))
+PY
+)
 ci_only=$(for f in scripts/e2e-*.sh; do
   b=$(basename "$f")
   grep -q "$b" scripts/ci.sh && continue
   grep -q "$b" .github/workflows/ci.yml && echo x
 done | wc -l | tr -d ' ')
-declared=$(grep -oE "另外 [0-9]+ 个不在本地默认路径上" docs/plan/e2e-coverage.md | grep -oE '[0-9]+' | head -1)
-if [ -n "$declared" ]; then
-  not_in_ci_sh=$(( total_e2e - ran_e2e ))
-  if [ "$not_in_ci_sh" -ne "$declared" ]; then
-    echo "FAIL E2E 自动运行覆盖：ci.sh 覆盖 ${ran_e2e}/${total_e2e}，即 ${not_in_ci_sh} 个不在默认路径，但文档声明 ${declared} 个"
-    fail=1
-  else
-    manual=$(( not_in_ci_sh - ci_only ))
-    echo "ok   E2E 自动运行覆盖（总 ${total_e2e} = 本地 ${ran_e2e} + 仅CI ${ci_only} + 手动 ${manual}）"
+# 文档头行声明：「--e2e 运行 **N** 个」+「另有 M 个在 --gpui/--real-agent」+「另有 K 个不在本地」
+# 只取 `**N**` 里的数字 —— `--e2e` 本身就含 "2"，`grep -oE '[0-9]+'` 会先抓到它
+# （实测：declared_e2e 被提成 2，门禁误报「文档写 2 个」）。
+declared_e2e=$(grep -oE 'ci\.sh --e2e` 运行 \*\*[0-9]+\*\*' docs/plan/e2e-coverage.md | grep -oE '\*\*[0-9]+\*\*' | grep -oE '[0-9]+' | head -1)
+declared_other=$(grep -oE '另有 \*\*[0-9]+\*\* 个在 `--gpui`' docs/plan/e2e-coverage.md | grep -oE '\*\*[0-9]+\*\*' | grep -oE '[0-9]+' | head -1)
+declared_manual=$(grep -oE '另有 \*\*[0-9]+\*\* 个不在本地' docs/plan/e2e-coverage.md | grep -oE '\*\*[0-9]+\*\*' | grep -oE '[0-9]+' | head -1)
+if [ -n "$declared_e2e" ]; then
+  if [ "$ran_e2e" -ne "$declared_e2e" ]; then
+    echo "FAIL E2E 覆盖：--e2e 分支实际调用 ${ran_e2e} 个，文档写 ${declared_e2e} 个"; fail=1
+  elif [ -n "$declared_other" ] && [ "$other_branch" -ne "$declared_other" ]; then
+    echo "FAIL E2E 覆盖：--gpui/--real-agent 分支实际 ${other_branch} 个，文档写 ${declared_other} 个"; fail=1
+  elif [ -n "$declared_manual" ]; then
+    # 文档的「另有 N 个不在本地 ci.sh 里」= 总数 - --e2e 分支 - 按需分支。
+    not_local=$(( total_e2e - ran_e2e - other_branch ))
+    if [ "$not_local" -ne "$declared_manual" ]; then
+      echo "FAIL E2E 覆盖：不在本地 ci.sh 里的实际 ${not_local} 个，文档写 ${declared_manual} 个"; fail=1
+    else
+      echo "ok   E2E 覆盖（总 ${total_e2e} = --e2e ${ran_e2e} + 按需分支 ${other_branch} + 本地不跑 ${not_local}，其中仅 CI ${ci_only}）"
+    fi
   fi
 fi
 
@@ -714,6 +749,20 @@ if [ -n "$bad_combo" ]; then
   echo "FAIL README 的 ci-repeat 命令用 --strict-latency 但没带 --e2e: ${bad_combo}"; fail=1
 else
   echo "ok   README 的 ci-repeat 命令组合有效"
+fi
+
+# ci.sh 全量命令的耗时承诺必须带「实测」与日期，否则会像「约 7 分钟」一样过期。
+# 实测 v0.9.139：文档写「约 7 分钟」，实际跑完 **24m48s**（1488s，--e2e 86 步）。
+# 门禁无法复现耗时（那要跑 25 分钟），但可以要求标注「实测 <日期>」——
+# 这样读者知道它是一次具体测量的快照，而不是持续承诺。
+if grep -qE 'ci\.sh --cross --spikes --e2e' docs/plan/status-snapshot.md; then
+  if grep -E 'ci\.sh --cross --spikes --e2e' docs/plan/status-snapshot.md \
+     | grep -qE '实测 [0-9]+m[0-9]+s'; then
+    echo "ok   ci.sh 全量耗时标注为「实测 <时长>」"
+  else
+    echo "FAIL docs/plan/status-snapshot.md 里的 ci.sh 全量耗时未标注「实测 <时长>」（会随代码增长过期）"
+    fail=1
+  fi
 fi
 
 echo "check-docs OK"
