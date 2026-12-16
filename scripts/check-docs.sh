@@ -705,4 +705,15 @@ if bad:
 print("ok   门禁失败时不会误打印 ok 行")
 PY
 
+# README 里的 ci.sh / ci-repeat 命令组合必须真的会跑检查。
+# 实测 v0.9.138：README 写 `ci-repeat 3 --strict-latency`，而 --strict-latency
+# 只在 --e2e 分支里被消费 → 一个 E2E 都没跑（连跑 2 分钟只做 fmt/clippy/test）。
+bad_combo=$(grep -oE 'ci-repeat\.sh [0-9]+ [^`]*' README.md 2>/dev/null \
+  | grep -- '--strict-latency' | grep -v -- '--e2e' | head -1)
+if [ -n "$bad_combo" ]; then
+  echo "FAIL README 的 ci-repeat 命令用 --strict-latency 但没带 --e2e: ${bad_combo}"; fail=1
+else
+  echo "ok   README 的 ci-repeat 命令组合有效"
+fi
+
 echo "check-docs OK"

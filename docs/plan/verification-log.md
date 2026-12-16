@@ -8426,6 +8426,26 @@ rn）
 - 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.137
 
+## V-2026-12-14-637 · README 的「稳定性体检」命令跑了 2 分钟，一个 E2E 都没跑
+
+- 上轮把 `--e2e` 那条路径走通了。这轮按 README 推荐的完整命令 `ci.sh --cross --spikes --e2e` 走一遍：
+  - `--cross`：6 个目标检查 → ok
+  - `--spikes`：5 个 spike → ok
+  - `--e2e`：上轮已验证 90 个
+- 但 README 还推荐了另一条：`scripts/ci-repeat.sh 2 --strict-latency`（「稳定性体检」）。
+  实测它**一个 E2E 都没跑** —— 2 分钟只做了 fmt/clippy/test。
+- **根因**：`--strict-latency` 只在 `--e2e` 分支里被消费（`ci.sh:114` 把 LATENCY_STRICT
+  传给 e2e-latency.sh）；单独传它不触发任何分支。而 `ci-repeat` 的规则是
+  「有参数就不补默认 `--cross --spikes --e2e`」，于是它自己也不会补上。
+- 修复两处：
+  1. README 两处 `ci-repeat N --strict-latency` → 补上 `--e2e`，并注明「必须带」
+  2. `ci.sh` 参数解析后加守卫：只给 `--strict-latency` 不给 `--e2e` 时
+     直接报错退出 2（实测 `错误：--strict-latency 需要同时传 --e2e`）
+- 新增门禁：README 的 ci-repeat 命令用 `--strict-latency` 就必须带 `--e2e`。
+  反向验证：改回去 → `FAIL README 的 ci-repeat 命令用 --strict-latency 但没带 --e2e`。
+- 单独跑 `LATENCY_STRICT=1 ./scripts/e2e-latency.sh` 实测通过
+  （rtt_avg=34ms echo=15ms stream=12ms tui_ready=264ms）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

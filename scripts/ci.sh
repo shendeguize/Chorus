@@ -36,6 +36,15 @@ for arg in "$@"; do
   esac
 done
 
+# `--strict-latency` 只在 `--e2e` 分支里被消费（第 114 行传 LATENCY_STRICT 给
+# e2e-latency.sh）。单独传它等于什么都没做 —— README 曾写「ci-repeat 3
+# --strict-latency」，实际一个 E2E 都没跑 (v0.9.138 实测)。
+# 这里直接拦住，别让人以为「体检过了」。
+if [ "$with_strict_latency" = 1 ] && [ "$with_e2e" = 0 ]; then
+  echo "错误：--strict-latency 需要同时传 --e2e（它只在 e2e 分支里生效）" >&2
+  exit 2
+fi
+
 echo "==> cargo fmt"
 cargo fmt --all -- --check
 
