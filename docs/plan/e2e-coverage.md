@@ -11,6 +11,12 @@
 > 这里的数字由 `check-docs.sh` 校验：脚本总数必须等于下表条数。
 
 | 脚本 | 类别 | 覆盖点 | 运行方式 |
+
+> 「运行方式」列：**是** = `./scripts/ci.sh --e2e` 默认跑；
+> **按需** = 只在 `--gpui` / `--real-agent` 分支（要 Metal 工具链或真实 agent 额度）；
+> **否** = 不在本地 `ci.sh`（以及原因见文末）。三档数量与真实分支一致，由 `check-docs` 校验。
+
+| 脚本 | 类别 | 覆盖点 | 运行方式 |
 | --- | --- | --- | --- |
 | `e2e-approval-policy-ui.sh` | 审批 | 审批策略 UI：TUI --policy 展示规则，Web 页面可添加/移除规则。 | 是 |
 | `e2e-approval-policy.sh` | 审批 | 审批自动通过策略：白名单工作区的审批自动批准（保留 request 审计），规则持久化，移除后恢复人工。 | 是 |
@@ -62,8 +68,8 @@
 | `e2e-tui-claude-drive.sh` | 界面与搜索 | TUI 原始按键模式驱动真实 claude：在 TUI 里 Ctrl+B 开原始模式 → Down+Enter 接受信任 → 断言进入 REPL。 | 按需 |
 | `e2e-tui-claude.sh` | 界面与搜索 | TUI + 真实 claude：创建会话 → 等待信任提示 → 用 TUI 快照渲染 → 断言「输出 + 提示高亮」。 | 按需 |
 | `e2e-tui-diagnostics.sh` | 界面与搜索 | TUI 一键诊断包：按 x 导出 chorus-diagnostics-*.json，内容包含 doctor/storage/event_tails。 | 是 |
-| `e2e-daemon-flags.sh` | 启动参数 | daemon 的 `--data-dir` / `--static-dir` / `--token` / `--plugin-pubkey` 与 `CHORUS_STORAGE_KEEP` / `CHORUS_AUDIT_MAX_BYTES` / `CHORUS_STORAGE_MAX_BYTES` 都用对照实验验证有真实行为差异（参数失效时程序不报错，只能靠对照发现）。 | 是 |
-| `e2e-perf.sh` | 性能 | 真实强度负载（3 会话×每 5ms 一行）下 list health 最大 ≤ 60ms；不用极端洪泛做基准。 | 是 |
+| `e2e-daemon-flags.sh` | 启动参数 | daemon 的 `--data-dir` / `--static-dir` / `--token` / `--plugin-pubkey` 与 `CHORUS_STORAGE_KEEP` / `CHORUS_AUDIT_MAX_BYTES` / `CHORUS_STORAGE_MAX_BYTES` 都用对照实验验证有真实行为差异（参数失效时程序不报错，只能靠对照发现）。 | 否（仅 CI docs job 跑） |
+| `e2e-perf.sh` | 性能 | 真实强度负载（3 会话×每 5ms 一行）下 list health 最大 ≤ 60ms；不用极端洪泛做基准。 | 否（手动跑） |
 | `e2e-tui-export.sh` | 成果与分享 | 成果导出：CLI 与 TUI（E 键）都能把当前会话导出为 Markdown。 | 是 |
 | `e2e-tui-filter.sh` | 界面与搜索 | TUI 会话过滤：--filter 快照只显示匹配行；交互模式 `/` 输入过滤后不崩溃。 | 是 |
 | `e2e-tui-pair-complete.sh` | 界面与搜索 | TUI 配对完整闭环：p → i 输入对端公钥 → c 确认生成密文 → o 导入对端密文 → 凭据出现且 peers 记录对端。 | 是 |
@@ -123,4 +129,4 @@
   结果记入 `performance-baseline.md`
 - `e2e-real-agent-prompt.sh` —— **会真实调用模型、消耗额度**，只在显式开关下运行
 
-除这三个之外，其余 87 个都在 `--e2e` 路径上。
+除这三个之外，其余 81 个都在 `--e2e` 路径上；另有 6 个在 `--gpui` / `--real-agent` 分支。

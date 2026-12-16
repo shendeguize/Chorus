@@ -780,4 +780,39 @@ if command -v git >/dev/null 2>&1; then
   fi
 fi
 
+# 覆盖矩阵的「运行方式」列必须与真实分支归属一致（三档）。
+# 实测 v0.9.141：矩阵里 83 个「是」而 --e2e 分支只有 81 ——
+# e2e-daemon-flags（仅 CI）与 e2e-perf（手动）被误标成「是」。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+ci = pathlib.Path('scripts/ci.sh').read_text()
+lines = ci.split('\n')
+def block(hdr):
+    i = lines.index(hdr)
+    end = next(k for k in range(i + 1, len(lines)) if lines[k] == 'fi')
+    return '\n'.join(lines[i:end])
+e2e = block('if [ "$with_e2e" = 1 ]; then')
+other = block('if [ "$with_gpui" = 1 ]; then') + '\n' + block('if [ "$with_real_agent" = 1 ]; then')
+bad = []
+for line in pathlib.Path('docs/plan/e2e-coverage.md').read_text().split('\n'):
+    m = re.match(r'\| `(e2e-[a-z0-9-]+\.sh)` \|.*\| ([^|]+) \|\s*$', line)
+    if not m:
+        continue
+    name, mode = m.group(1), m.group(2).strip()
+    in_e2e = name in e2e
+    in_other = name in other
+    if mode == '是' and not in_e2e:
+        bad.append(f'{name}: 标「是」但不在 --e2e 分支')
+    elif mode == '按需' and not in_other:
+        bad.append(f'{name}: 标「按需」但不在 --gpui/--real-agent 分支')
+    elif mode.startswith('否') and (in_e2e or in_other):
+        bad.append(f'{name}: 标「否」却在自动分支里')
+if bad:
+    print('FAIL 覆盖矩阵「运行方式」列与真实分支不符:')
+    for b in bad[:6]:
+        print('  ' + b)
+    sys.exit(1)
+print('ok   覆盖矩阵的三档运行方式与真实分支一致')
+PY
+
 echo "check-docs OK"

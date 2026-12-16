@@ -8509,6 +8509,20 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.140
 
+## V-2026-12-14-642 · 覆盖矩阵的「运行方式」列也错了两行 + 文末 87 未改
+
+- 上轮修了头行（87→81），留下三处不一致：
+  | 项 | 内容 |
+  | --- | --- |
+  | 矩阵「运行方式」列 | 83 个「是」，实际 `--e2e` 分支只有 81 |
+  | 误标的两行 | `e2e-daemon-flags`（仅 CI）与 `e2e-perf`（手动）都标成「是」 |
+  | 文末 | 还写着「除这三个之外，其余 87 个」 |
+- 修复：两行改为「否（仅 CI docs job 跑）/ 否（手动跑）」；补图例说明三档含义；
+  文末 87→81 并注明另有 6 个在按需分支。
+- 现矩阵自洽：**81「是」+ 6「按需」+ 3「否」= 90**。
+- 新增门禁：**「运行方式」列必须与真实分支归属一致**（三档逐条比对）。
+  反向验证：把 `e2e-perf` 改回「是」→ `FAIL e2e-perf.sh: 标「是」但不在 --e2e 分支`。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
