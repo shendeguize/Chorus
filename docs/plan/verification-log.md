@@ -8603,6 +8603,14 @@ rn）
 - 注：生产默认 `keep_bytes = 1 MB`、chunk ≤ 32 KB，本来不会走到这个分支；
   但**代码对任意 keep_bytes 都该正确**，测试配置（8 KB）正是在考这一点。
 
+## V-2026-12-14-648 · v0.9.144 发布（压缩不该因单条超限就放弃）
+
+- tag `v0.9.144` → **7/7 job 全部成功**。
+- 本版：`compact()` 在「最后一条记录 > keep_bytes」时**保留最后一条**并丢弃旧记录
+  （不再返回 None → 日志不会只增不减）；单测断言同步更新。
+- 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.144
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
