@@ -8965,6 +8965,28 @@ rn）
 - `e2e-wasm-client` 全过；248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.157
 
+## V-2026-12-17-673 · check-parity 也加 WASM 列：让「第四端没有」成为系统性的门禁
+
+- 连续四轮（186-188）补的 WASM 缺口都是人工逐项比对出来的：
+  prompt hint / 静默提示 / 断连提示 / 中断入口 —— 因为 **check-parity 矩阵只有
+  TUI / 桌面 / Web 三列**，WASM 从来不在里面。
+- 本轮把根修了：`scripts/check-parity.sh` 矩阵加 **第 5 列 WASM**（9 项 × 4 端）：
+  - 有证据的 4 项填真实标志：跨会话搜索 `wasm-global-search` /
+    成果导出 Markdown `results-export` / 会话中断 `id="interrupt"` / agent 面板 `wasm-agent-select`
+  - 5 个已声明缺口写 `-`：审批 diff 展开 / worktree 预览 / worktree 合并 /
+    成果导出 HTML / 分享链接（见 snapshot 的「—」与 README 的 WASM 限制）
+  - 输出改为 `9 项 × 4 端，其中 5 处为已声明缺口`
+- **改列数后踩了自己的坑**：check-docs 的交叉校验 `if len(parts) == 4`，
+  列数变 5 后**一行都解析不到 → 静默变成 0 行不检查**（check-docs 仍打印 OK）。
+  已修正为 5 列，并加自检「解析出的行数不能为 0」，同时把 WASM 列也纳入交叉校验。
+  反向验证：把 WASM 搜索标志改成 nonexistent →
+  `FAIL 跨会话搜索：WASM 缺少入口`；把中断列的 `-` 改成声明缺口可被 KNOWN 接住。
+- 顺带：status-snapshot 的四端能力矩阵**没有「会话中断」这一行**（两个矩阵都没收它），
+  补上该行（桌面 `x`/TUI `Ctrl+C`/Web+WASM 中断按钮），并在 check-docs 的 alias 里
+  打通与 check-parity 的交叉校验。
+- 更新 docs/plan/quality-report.md 的 parity 覆盖（9 项 × 4 端）与 check-hints 输出。
+  248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

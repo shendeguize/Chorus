@@ -957,10 +957,15 @@ for line in parity.split('\n'):
         if line == 'MATRIX':
             break
         parts = line.split('|')
-        if len(parts) == 4:
-            parity_rows[parts[0]] = parts[1:4]
-alias = {'只读分享链接': '分享链接', '导出 Markdown': '成果导出 Markdown', '导出 HTML': '成果导出 HTML'}
-col_to_parity = {'TUI': 0, '桌面': 1, 'Web': 2}
+        # v0.9.158：矩阵加了 WASM 列（5 列：名 + 4 端）。此前写死 == 4，
+        # 改完列数后一行都解析不到 → 下面的交叉校验**静默变成 0 行不检查**。
+        if len(parts) == 5:
+            parity_rows[parts[0]] = parts[1:5]
+if not parity_rows:
+    print('FAIL 从 check-parity.sh 解析出的能力行是 0 行（矩阵格式变了？）—— 交叉校验会静默失效')
+    raise SystemExit(1)
+alias = {'只读分享链接': '分享链接', '导出 Markdown': '成果导出 Markdown', '导出 HTML': '成果导出 HTML', '会话中断（Ctrl+C）': '会话中断'}
+col_to_parity = {'TUI': 0, '桌面': 1, 'Web': 2, 'WASM': 3}
 for row in rows:
     cells = [c.strip() for c in row.strip().strip('|').split('|')]
     if len(cells) < 5:
@@ -975,6 +980,13 @@ for row in rows:
             bad.append(f'{name} / {col}: 快照标「—」但 check-parity 说该端有（{flag[:40]}）')
         if flag == '-' and '—' not in cell:
             bad.append(f'{name} / {col}: check-parity 说该端没有，但快照标了 ✅')
+    # WASM 列：只有 parity 里显式声明 `-` 的才允许快照标「—」
+    wasm_flag = parity_rows[key][col_to_parity['WASM']]
+    wasm_cell = cells[4]
+    if wasm_flag != '-' and '—' in wasm_cell:
+        bad.append(f'{name} / WASM: 快照标「—」但 check-parity 说该端有（{wasm_flag[:40]}）')
+    if wasm_flag == '-' and '—' not in wasm_cell:
+        bad.append(f'{name} / WASM: check-parity 说该端没有，但快照标了 ✅')
 if bad:
     print('FAIL 四端能力矩阵的「—」/「✅」与代码或 check-parity 不符:')
     for b in bad[:6]:

@@ -132,6 +132,6 @@ done
 # 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
 if [ "$fail" = "0" ]; then
   item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')
-  echo "ok   用户提示一致性（${item_count} 类 × 3 端）"
+  echo "ok   用户提示一致性（${item_count} 类 × 3 端 + 四端检查）"
 fi
 exit "$fail"
