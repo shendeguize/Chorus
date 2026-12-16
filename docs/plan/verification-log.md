@@ -8583,6 +8583,26 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.143
 
+## V-2026-12-14-647 · 上轮的压缩修复语义不对：返回 None 会让日志永远压不下去
+
+- 上轮为越界 panic 加的守卫是 `if tail_start >= records.len() { return Ok(None); }` ——
+  不 panic 了，但**语义错了**：当最后一条记录比 keep_bytes 大时，压缩永远返回 None，
+  日志**只增不减**。而测试里 `keep_bytes=8 KB`、PtyChunk 单条最大 32 KB ——
+  这个分支会**经常**走到（分片大小随机，所以 CI 上偶发出现）。
+- 改成**至少保留最后一条**：
+  ```rust
+  if tail_start >= records.len() {
+      tail_start = records.len().saturating_sub(1);
+      if tail_start == 0 { return Ok(None); }   // 只有一条，没什么可丢
+      tail_bytes = encoded[records.len() - 1].len() as u64;
+  }
+  ```
+  这样旧记录仍会被丢弃、`LogTruncated` 标记照常写入，且不会越界。
+- 更新单测断言：从「应返回 None」改为「返回 Some + 保留最后一条 PtyChunk + 出现压缩标记」。
+  实测 core 49 + 4 测全绿，全仓 244 测试全过。
+- 注：生产默认 `keep_bytes = 1 MB`、chunk ≤ 32 KB，本来不会走到这个分支；
+  但**代码对任意 keep_bytes 都该正确**，测试配置（8 KB）正是在考这一点。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

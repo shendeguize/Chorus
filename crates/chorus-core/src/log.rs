@@ -286,13 +286,17 @@ impl EventLog {
         if tail_start == 0 {
             return Ok(None); // 整个日志都在保留范围内
         }
-        // tail_start == records.len() 表示**最后一条记录本身就比 keep_bytes 大**，
-        // 循环一次都没走。原代码随后用 `records[tail_start]` 取 ts_ms 会越界 panic
-        // （v0.9.142 实测：CI 上 PtyChunk 合并后单条记录可超过 8 KB，本地偶发不中）。
-        // 此时没有可保留的尾部：把「整段都丢掉」视为无可压缩空间，返回 None 即可
-        // —— 下次数据量变大时会再触发压缩。
+        // tail_start == records.len() 表示**最后一条记录本身就比 keep_bytes 大**。
+        // 原代码随后用 `records[tail_start]` 取 ts_ms 会越界 panic
+        // （v0.9.142 实测：测试里 keep_bytes=8 KB 而 PtyChunk 单条最大 32 KB，
+        //  分片大小随机使它偶发出现；生产默认 1 MB keep / 32 KB chunk 不会中）。
+        // 正确做法是**至少保留最后一条**：否则压缩永远返回 None，日志只增不减。
         if tail_start >= records.len() {
-            return Ok(None);
+            tail_start = records.len().saturating_sub(1);
+            if tail_start == 0 {
+                return Ok(None); // 只有一条记录，没什么可丢的
+            }
+            tail_bytes = encoded[records.len() - 1].len() as u64;
         }
 
         // 首部元信息：SessionCreated / AgentSpawned（每个只留第一条）
@@ -618,11 +622,24 @@ mod tests {
             },
         )
         .unwrap();
-        // 必须返回 Ok(None) 而不是 panic
+        // 必须不 panic；且**至少保留最后一条记录**（否则压缩永远不生效、日志只增不减）
         let r = log.compact("s1", 1024).unwrap();
-        assert!(r.is_none(), "没有可保留尾部时应返回 None，实际 {r:?}");
-        // 日志仍然可读
+        assert!(
+            r.is_some(),
+            "单条超限时也应能压缩（至少保留最后一条），实际 {r:?}"
+        );
         let records = log.replay("s1", 0).unwrap();
-        assert_eq!(records.len(), 2);
+        // 首部 SessionCreated + LogTruncated 标记 + 最后一条 PtyChunk
+        assert!(records.len() >= 2, "records={}", records.len());
+        assert!(
+            matches!(records.last().unwrap().event, Event::PtyChunk { .. }),
+            "最后一条记录应被保留"
+        );
+        assert!(
+            records
+                .iter()
+                .any(|r| matches!(r.event, Event::LogTruncated { .. })),
+            "应出现压缩标记"
+        );
     }
 }
