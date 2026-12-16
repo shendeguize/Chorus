@@ -8664,6 +8664,14 @@ rn）
   `cargo test -- --list` 卡在下载 av-scenechange 等；跑 `cargo fetch` 约 40 分钟补回
   全部 917 个 lockfile crate 后正常。check-docs 期间被它阻塞过一次。
 
+## V-2026-12-16-652 · v0.9.146 发布（TUI 分享能力被矩阵写成「—」）
+
+- tag `v0.9.146` → **7/7 job 全部成功**。
+- 本版：四端能力矩阵 TUI 分享格改为 `✅ S·L·X`；README 补 TUI 分享键；
+  新增两条门禁（「—」须真无能力 / 与 check-parity 交叉校验）。
+- 全量验证：fmt ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.146
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
