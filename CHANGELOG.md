@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.147] - 2026-12-16
+
+### Fixed
+- **README 说「四个壳（桌面/TUI/Web/WASM）……都在常规 CI 里做端到端验证」——
+  桌面壳其实从来没在 CI 里验过**。最近一次成功 CI 的 docs job 日志写着：
+  ```
+  （跳过桌面 probe：本平台无桌面壳）
+  CDP-PASS script result="step-web-health,step-web-search"
+  CDP-PASS script result="step-wasm-health"
+  ```
+  `e2e-cross-shell-health.sh` 只在 **ubuntu 的 docs job** 跑；那里没有桌面壳，
+  所以桌面 probe 永远被跳过。macOS runner 上从没跑过它。
+  - 本地实测该脚本在 macOS 上确实会跑桌面 probe（`desktop-health-ok`，73 秒）
+  - 在 rust job 加 `if: runner.os == 'macOS'` 的 step「跨壳一致性（含桌面 probe）」
+  - 实测 CI：**`desktop-health-ok: results=2`** 出现在 macOS runner 日志里，
+    整次 run 全绿
+  - 新增门禁：README 说「都在常规 CI 里做端到端验证」时，ci.yml 必须有带 macOS
+    条件的跨壳一致性 step；反向验证有效
+
 ## [0.9.146] - 2026-12-16
 
 ### Fixed
