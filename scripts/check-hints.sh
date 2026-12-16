@@ -88,6 +88,24 @@ for pair in "TUI:crates/chorus-tui/src/app.rs:prompt_hint_active" \
   fi
 done
 
+# 6) 静默提示 / 断连提示必须在四端都有（v0.9.156 实测：WASM 页两者皆无）。
+#    静默提示：>=20s 显示「已静默」、>=180s 说「可能已卡住」；
+#    断连提示：连接断开时告诉用户「正在重连」，不让界面看起来像卡死。
+for pair in "TUI 静默:crates/chorus-tui/src/app.rs:可能已卡住" \
+            "桌面 静默:crates/chorus-desktop/src/app.rs:可能已卡住" \
+            "Web 静默:crates/chorus-daemon/web/index.html:可能已卡住" \
+            "WASM 静默:crates/chorus-wasm/www/index.html:可能已卡住" \
+            "TUI 断连:crates/chorus-tui/src/main.rs:daemon 连接断开" \
+            "桌面 断连:crates/chorus-desktop/src/app.rs:daemon 连接断开" \
+            "Web 断连:crates/chorus-daemon/web/index.html:连接断开" \
+            "WASM 断连:crates/chorus-wasm/www/index.html:连接断开"; do
+  label="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; needle="${rest#*:}"
+  if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+    echo "FAIL ${label}: 缺少该提示（${file} 中未找到「${needle}」）"
+    fail=1
+  fi
+done
+
 # 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
 if [ "$fail" = "0" ]; then
   item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')

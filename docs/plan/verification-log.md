@@ -8917,6 +8917,21 @@ rn）
 - 全量：248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.155
 
+## V-2026-12-17-669 · WASM 还缺静默提示和断连提示（另三端都有）
+
+- 上轮给 WASM 补了 prompt hint 后，继续拿 check-hints 的其余类别逐项对：WASM 仍缺
+  **静默提示**（>=20s 已静默 / >=180s 可能已卡住）与**断连提示**（控制连接断开、已重连 Ns）。
+  TUI 状态栏、桌面横幅、Web 的 `#quiet-hint` / `#conn-banner` 都有，WASM 页 0 处。
+- 修复（页面 JS，不增 wasm 字节）：
+  - 把 Web 的 `renderQuiet` / `showConnBanner` 逻辑搬到 WASM 页：
+    `wasmLastOutputAt`（按 event_count 变化重置）、`wasmRenderQuiet()`（20s/180s 两档，
+    180s 时按屏幕内容给出 Esc/Ctrl+C 中断键）、`wasmShowConnBanner` + `ws.onclose/onopen` 钩子
+  - 新增 DOM `#quiet-hint` / `#conn-banner`，暴露 `s7_quiet_hint` / `s7_conn_banner` 等 getter
+  - `e2e-wasm-reconnect.sh` 加 `step-reconnected-banner`（重连后出现「已重连（中断 Ns）」）→ 实测通过
+  - `check-hints.sh` 加第 6 节：四端都必须有静默 + 断连提示（逐端 grep 文案）
+    反向验证：删掉 WASM 的「可能已卡住」「控制连接断开，正在重连…」→ 两条 FAIL
+- 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

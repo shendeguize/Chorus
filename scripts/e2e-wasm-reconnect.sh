@@ -51,6 +51,8 @@ read -r -d '' script <<'JS' || true
   const sessions = () => (window.s7_sessions_text ? window.s7_sessions_text() : "");
   const raw = () => (window.s7_out ? window.s7_out() : "");
   const reconnects = () => (window.s7_reconnects ? window.s7_reconnects() : 0);
+  const connBanner = () => (window.s7_conn_banner ? window.s7_conn_banner() : "");
+  const connBannerVisible = () => (window.s7_conn_banner_visible ? window.s7_conn_banner_visible() : false);
   const evidence = [];
   if (!(await wait(() => sessions().includes("wasm-reconnect")))) return "FAIL initial";
   if (!(await wait(() => raw().includes("connected")))) return "FAIL initial-output";
@@ -59,6 +61,11 @@ read -r -d '' script <<'JS' || true
   // 等页面在 daemon 重启后重连（外部脚本负责杀/起与端口复用）
   if (!(await wait(() => reconnects() > 0, 300))) return "FAIL no-reconnect";
   evidence.push("step-reconnected");
+  // 重连成功后应有「已重连（中断 Ns）」横幅（Web/桌面/TUI 都有；WASM 此前完全没有）
+  if (!(await wait(() => connBanner().includes("已重连"), 60))) {
+    return "FAIL no-reconnected-banner; " + connBanner();
+  }
+  evidence.push("step-reconnected-banner");
   if (!(await wait(() => sessions().includes("interrupted"), 300))) {
     return "FAIL no-interrupted; " + sessions();
   }
@@ -96,7 +103,7 @@ JS
 
 node scripts/cdp-drive.mjs script \
   "http://${http_addr}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
-  "$script" "step-reconnected|step-interrupted-visible|step-state-refresh|step-resumed|step-echo" \
+  "$script" "step-reconnected|step-reconnected-banner|step-interrupted-visible|step-state-refresh|step-resumed|step-echo" \
   "!!document.getElementById('session-list')" \
   >"$tmp/cdp.out" 2>"$tmp/cdp.err" &
 cdp_pid=$!
