@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.9.155] - 2026-12-17
+
+### Fixed
+- **WASM 页没有「信任/登录提示」**（上轮补了桌面，第四端仍缺）：
+  TUI 状态栏 / 桌面横幅 / Web `#prompt-hint` 都有，只有 WASM 什么都不说。
+  - 页面层复制 Web 的 `detectPromptHint` 逻辑（同一套 pattern 与文案）+
+    `<div id="prompt-hint">` + 200ms tick 调用 `renderPromptHint()`
+    （不增 wasm 字节 —— 是 HTML/JS 层）
+  - `e2e-wasm-ops.sh` 加第二轮：`Do you trust this folder?` 会话 → `s7_select` →
+    断言 `s7_prompt_hint()` 含「是否信任目录」→ **`CDP-PASS step-wasm-prompt-hint`**
+  - `check-hints.sh` 加第 5 节：四端都必须有**可见的** prompt hint 渲染
+    （TUI `prompt_hint_active` / 桌面 `else if let Some(hint) = &self.prompt_hint` /
+     Web、WASM `id="prompt-hint"`）
+    反向验证：删掉 WASM 的 DOM → `FAIL WASM: 缺少 CLI 前置提示的界面渲染`
+  - README 的 Agent 前置提示 bullet 纳入 WASM
+
 ## [0.9.154] - 2026-12-17
 
 ### Fixed
