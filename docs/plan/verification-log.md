@@ -8364,6 +8364,17 @@ rn）
 - **教训**：这两处都是**我给门禁/测试加的新东西带来的回归**，且都只在别的平台上暴露
   （Windows / CI 的工具链），本地 macOS 全绿。CI 红了三轮我才注意到。
 
+## V-2026-12-14-632 · v0.9.135 发布（CI 重新绿了）
+
+- tag `v0.9.135` → **7/7 job 全部成功**。
+- 本版：修两个自己引入的 CI 回归 —— ACP 超时测试缺 `#[cfg(unix)]`；
+  wasm 体积门禁精确比对改为容差 ±2%。
+- CI 侧证据：`rust (windows-latest)` / `docs hygiene` 恢复 success；
+  一个 `rust (ubuntu-latest)` 的 test 步骤卡 40 分钟，被**上轮加的超时保护**自动切断，
+  `gh run rerun --failed` 后 9/9 全绿。
+- 全量验证：fmt ✓ 243 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.135
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
