@@ -8574,6 +8574,15 @@ rn）
 - 新增单测：单条 64 KB chunk + keep_bytes=1 KB → 必须返回 `Ok(None)` 且日志仍可读。
   测试数 243 → **244**。
 
+## V-2026-12-14-646 · v0.9.143 发布（日志压缩不再越界）
+
+- tag `v0.9.143` → **7/7 job 全部成功**；`发布前校验` 通过（那个 CI 偶发失败的压缩测试已修）。
+- 本版：`compact()` 在「最后一条记录 > keep_bytes」时返回 `Ok(None)`，不再越界 panic；
+  新增单测锁定（64 KB chunk vs 1 KB keep_bytes），测试数 243 → **244**。
+- 另：本轮还修了覆盖矩阵文末「类别统计」（合计 81 → 90，11 类逐类校验）+ 门禁。
+- 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.143
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
