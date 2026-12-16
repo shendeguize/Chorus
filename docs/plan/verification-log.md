@@ -8987,6 +8987,13 @@ rn）
 - 更新 docs/plan/quality-report.md 的 parity 覆盖（9 项 × 4 端）与 check-hints 输出。
   248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-674 · v0.9.158 发布（check-parity 也加入 WASM 列）
+
+- tag `v0.9.158` → **7/7 job 全部成功**；ci.yml（49930925067）9/9 成功。
+- 本版：check-parity 加 WASM 第 5 列（9 项 × 4 端，5 处已声明缺口）；
+  check-docs 交叉校验改 5 列 + 0 行自检；snapshot 四端矩阵补「会话中断」行。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.158
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
