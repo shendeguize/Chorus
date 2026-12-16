@@ -46,6 +46,9 @@ mod wasm_impl {
     static mut AGENTS: Vec<(String, String, bool)> = Vec::new();
     static mut SIZE_TEXT: String = String::new();
     static mut APPROVAL_TEXT: String = String::new();
+    /// 历史日志已压缩的提示（空 = 未压缩）。TUI/桌面/Web 都有这条提示，
+    /// WASM 的 `on_ws_binary` 曾用 `_ => {}` 把 LogTruncated 静默丢掉（v0.9.145 补）。
+    static mut TRUNCATED_TEXT: String = String::new();
     static mut PENDING_SELECT: String = String::new();
     static mut POLICY_TEXT: String = String::new();
     static mut STORAGE_TEXT: String = String::new();
@@ -107,6 +110,7 @@ mod wasm_impl {
             AGENTS.clear();
             SIZE_TEXT.clear();
             APPROVAL_TEXT.clear();
+            TRUNCATED_TEXT.clear();
             POLICY_TEXT.clear();
             STORAGE_TEXT.clear();
             DOCTOR_TEXT.clear();
@@ -203,6 +207,7 @@ mod wasm_impl {
             CURRENT_ID = ids[index].clone();
             OUTPUT.clear();
             EVENT_COUNT = 0;
+            TRUNCATED_TEXT.clear();
             REQUEST_EVENT = true;
         }
         1
@@ -397,6 +402,17 @@ mod wasm_impl {
     #[no_mangle]
     pub extern "C" fn size_text_len() -> usize {
         unsafe { SIZE_TEXT.len() }
+    }
+
+    /// 历史日志已压缩的提示（空 = 未压缩）。
+    #[no_mangle]
+    pub extern "C" fn truncated_text_ptr() -> *const u8 {
+        unsafe { TRUNCATED_TEXT.as_ptr() }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn truncated_text_len() -> usize {
+        unsafe { TRUNCATED_TEXT.len() }
     }
 
     /// 当前审批提示文本（空 = 无待审批）。
@@ -1377,6 +1393,13 @@ mod wasm_impl {
                     }
                 };
             }
+            chorus_proto::Event::LogTruncated {
+                dropped_through_seq,
+                ..
+            } => unsafe {
+                // 与 TUI 同一句提示（跨端一致）。
+                TRUNCATED_TEXT = format!("历史日志已压缩（丢弃到 seq {dropped_through_seq}）");
+            },
             chorus_proto::Event::ApprovalResolved { .. } => unsafe {
                 APPROVAL_TEXT.clear();
                 POLICY_TEXT.clear();

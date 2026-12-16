@@ -8611,6 +8611,27 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.144
 
+## V-2026-12-14-649 · WASM 漏了「日志已压缩」提示（四端里唯一没有的）
+
+- 上轮修了压缩越界；这轮在核对「日志压缩」这个功能的跨端覆盖时发现：
+  ```
+  TUI:  历史日志已压缩（丢弃到 seq N）
+  桌面: 成果 · N（日志已压缩，早期可能缺失）
+  Web:  已从快照恢复（历史被压缩）
+  WASM: 什么都没有  ← on_ws_binary 的 `_ => {}` 把 LogTruncated 静默丢掉
+  ```
+- **根因**：`crates/chorus-wasm/src/lib.rs` 的 `on_ws_binary` 只匹配了
+  PtyChunk / SessionResized / ApprovalRequested / ApprovalResolved，其余落 `_ => {}`。
+- 修复：加 `TRUNCATED_TEXT` 状态（启动、切会话时清空），匹配
+  `Event::LogTruncated` 写入与 TUI 相同的文案；导出 `truncated_text_ptr/len`；
+  www 页面加 `#truncated-notice` 并渲染。
+- 顺带：`check-parity` 只列 TUI/桌面/Web 三端，**WASM 不在矩阵里**；
+  所以这类「三端有、第四端没有」的缺口没有任何门禁发现。
+  在 `check-hints.sh` 补第 4 节：「日志已压缩」四端都必须有 + WASM 必须显式匹配
+  LogTruncated。反向验证：删掉那个 match 分支 →
+  `FAIL WASM 的事件分派未处理 LogTruncated（会静默丢掉「历史已压缩」）`。
+- 重建 wasm 产物（250836 字节）并同步 status-snapshot 的体积数字。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

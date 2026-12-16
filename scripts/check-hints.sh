@@ -40,6 +40,26 @@ done <<MATRIX
 历史会话可见|${TUI_M}:include_history|${DESK}:SetHistory|${WEB}:historical
 MATRIX
 
+# 4) 「日志已压缩」提示必须在四端都存在。
+#    实测 v0.9.145：WASM 的 on_ws_binary 用 `_ => {}` 把 LogTruncated 静默丢掉 ——
+#    TUI/桌面/Web 都告诉用户「历史已压缩」，只有 WASM 什么都不说。
+#    这类「三端有、第四端没有」的缺口 check-parity 也不覆盖（它只列 TUI/桌面/Web）。
+for pair in "TUI:crates/chorus-tui/src/app.rs:历史日志已压缩" \
+            "桌面:crates/chorus-desktop/src/app.rs:日志已压缩" \
+            "Web:crates/chorus-daemon/web/index.html:历史被压缩" \
+            "WASM:crates/chorus-wasm/src/lib.rs:历史日志已压缩"; do
+  label="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; needle="${rest#*:}"
+  if ! grep -qF "${needle}" "${file}" 2>/dev/null; then
+    echo "FAIL ${label}: 缺少「日志已压缩」提示（${file} 中未找到「${needle}」）"
+    fail=1
+  fi
+done
+# WASM 的事件分派必须显式匹配 LogTruncated（不能落到 `_ => {}`）
+if ! grep -qF "Event::LogTruncated" crates/chorus-wasm/src/lib.rs; then
+  echo "FAIL WASM 的事件分派未处理 LogTruncated（会静默丢掉「历史已压缩」）"
+  fail=1
+fi
+
 # 失败时不能再打印 ok 行，也不能让 item_count 未赋值就展开（set -u 会报 unbound variable）。
 if [ "$fail" = "0" ]; then
   item_count=$(awk '/^# 提示类别\|/,/^MATRIX$/' "$0" | grep -vcE '^#|^MATRIX|^$')

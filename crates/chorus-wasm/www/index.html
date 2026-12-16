@@ -31,6 +31,7 @@
 </div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
+<div id="truncated-notice" style="color:#a60;font-size:11px"></div>
 <div id="approval" style="font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="policy" style="font-size:12px;color:#444;margin-bottom:6px"></div>
 <div id="audit" style="font-size:11px;color:#666;margin-bottom:6px"></div>
@@ -499,6 +500,9 @@ window.s7_create_shell_in = (script, workspace) => {
   }
 };
 window.s7_size_text = () => read(instance.exports.size_text_ptr(), instance.exports.size_text_len());
+window.s7_truncated_text = () => instance.exports.truncated_text_ptr
+  ? read(instance.exports.truncated_text_ptr(), instance.exports.truncated_text_len())
+  : "";
 window.s7_approval_text = () => read(instance.exports.approval_text_ptr(), instance.exports.approval_text_len());
 window.s7_approval_resolve = (approved) => { instance.exports.approval_resolve(approved ? 1 : 0); return true; };
 window.s7_policy_text = () => read(instance.exports.policy_text_ptr(), instance.exports.policy_text_len());
@@ -981,6 +985,10 @@ setInterval(() => {
     approvalBox.textContent = "";
   }
   if (sizeText) document.getElementById("pty-size").textContent = "PTY " + sizeText;
+  // 历史日志已压缩的提示（与 TUI / 桌面 / Web 一致；v0.9.145 补）
+  const truncText = window.s7_truncated_text ? window.s7_truncated_text() : "";
+  const truncEl = document.getElementById("truncated-notice");
+  if (truncEl) truncEl.textContent = truncText || "";
   const agentsText = window.s7_agents_text ? window.s7_agents_text() : "";
   const agentSelect = document.getElementById("wasm-agent-select");
   if (agentSelect && agentSelect.dataset.rendered !== agentsText) {
