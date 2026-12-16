@@ -31,7 +31,9 @@ cli() { $CLI --socket "$tmp/d.sock" "$@"; }
 out=$(cli doctor)
 printf '%s\n' "$out" | grep -q "\[ok\] data_dir_writable" || { echo "目录检查缺失: $out"; exit 1; }
 printf '%s\n' "$out" | grep -q "\[ok\] storage" || { echo "存储检查缺失: $out"; exit 1; }
-printf '%s\n' "$out" | grep -q "\[ok\] disk_space: free=[0-9]* MiB" \
+# human_bytes（v0.9.101 统一字节格式化）会按量级输出 B/KiB/MiB/GiB，
+# 旧断言写死 "MiB" —— 大盘上变成 "216.9 GiB" 就匹配不到（该 E2E 自 v0.9.101 起就坏了）。
+printf '%s\n' "$out" | grep -qE "\[ok\] disk_space: free=[0-9.]+ (B|KiB|MiB|GiB|TiB)" \
   || { echo "磁盘空间检查缺失: $out"; exit 1; }
 printf '%s\n' "$out" | grep -q "\[ok\] vault" || { echo "保险库检查缺失: $out"; exit 1; }
 cli doctor >/dev/null || { echo "正常环境 doctor 不应失败"; exit 1; }
