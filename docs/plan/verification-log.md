@@ -8642,6 +8642,28 @@ rn）
 - 全量验证：fmt ✓ clippy ✓ 244 tests ✓ check-docs ✓ 门禁审计 18/18 ✓
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.145
 
+## V-2026-12-16-651 · 四端能力矩阵说 TUI 没有分享链接，可 TUI 早就有了
+
+- 上轮结论：`check-parity` 只列 TUI/桌面/Web 三端，WASM 不在矩阵里。
+  这轮顺着核 **status-snapshot.md 的四端能力矩阵**，发现：
+  ```
+  | 只读分享链接 | ✅ 命令面板 | — | ✅ 生成/列表/撤销 | — |
+                               ↑ TUI 写着「—」
+  ```
+  但 TUI 源码里明明有 `S` 生成 / `L` 列出 / `X` 撤销（`share-create` / `share-list` /
+  `share-revoke`）—— `eba9977` 加的，而这份矩阵是 `be63da8`（v0.9.11）写下后
+  **一直没更新**，也**从来没被任何门禁读过**。
+- 修复：
+  - 矩阵 TUI 格 → `✅ S 生成 · L 列出 · X 撤销`
+  - README 的 TUI 按键行补上 `S` / `L` / `X`（原来完全没提，用户根本不知道）
+  - 新增门禁：① 「—」单元必须真的在代码里没有该能力；
+    ② **与 check-parity 矩阵交叉校验**（parity 说某端有 → 快照不能标「—」）
+  - 反向验证：把 TUI 分享格改回「—」→
+    `FAIL 只读分享链接 / TUI: 快照标「—」但 check-parity 说该端有`
+- 另：本机 cargo registry 缓存被清空（`~/.cargo/registry/cache` 那是 21:27 新建的），
+  `cargo test -- --list` 卡在下载 av-scenechange 等；跑 `cargo fetch` 约 40 分钟补回
+  全部 917 个 lockfile crate 后正常。check-docs 期间被它阻塞过一次。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

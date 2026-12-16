@@ -175,7 +175,8 @@ xcrun stapler validate ~/Applications/Chorus.app
 | `L` | 切换会话列表是否包含历史会话（重启后已退出的） |
 
 TUI 对应按键：`a` 选 agent 创建会话、`Ctrl+F` 搜索、`E`/`H` 导出、`y`/`n` 审批、
-`d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板。
+`d` 查看待审批改动的 diff、`Ctrl+G` 跨会话搜索、`Ctrl+U` 复制登录链接、`R` 成果面板、
+`S` 生成只读分享链接、`L` 列出有效分享、`X` 撤销最近一次分享。
 
 ## 第一次用
 

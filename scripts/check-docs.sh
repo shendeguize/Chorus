@@ -850,4 +850,81 @@ if bad:
 print(f'ok   类别统计与矩阵一致（{len(cnt)} 类 / {sum(cnt.values())} 条）')
 PY
 
+# 四端能力矩阵（status-snapshot.md）里的「—」必须真的表示该端没有这个能力。
+# 实测 v0.9.146：矩阵说 TUI 没有「只读分享链接」，但 TUI 早就有 S/L/X 三个分享键
+# （v0.9.13 加的）—— 矩阵从 v0.9.11 写下后就没更新过，也从没被任何门禁读过。
+python3 - <<'PY' || fail=1
+import pathlib, re, sys
+lines = pathlib.Path('docs/plan/status-snapshot.md').read_text().split('\n')
+start = next(i for i, l in enumerate(lines) if l.startswith('| 能力 | 桌面'))
+rows = []
+i = start + 2
+while i < len(lines) and lines[i].startswith('|'):
+    rows.append(lines[i]); i += 1
+# 每个「—」单元对应一个「该端必须找不到」的 token 集合（按能力名 + 列）
+# 只对人工确认过的两格断言 —— 其余行是 ✅，由 check-parity 管。
+dash_rules = {
+    ('导出 HTML', 'WASM'): ['results_html', 'export_html', 'results-html'],
+    ('只读分享链接', 'WASM'): ['share-create', 's7_share'],
+}
+tokens = {
+    'WASM': ['crates/chorus-wasm/src/lib.rs', 'crates/chorus-wasm/www/index.html'],
+    'TUI': ['crates/chorus-tui/src/main.rs', 'crates/chorus-tui/src/app.rs'],
+}
+bad = []
+for row in rows:
+    cells = [c.strip() for c in row.strip().strip('|').split('|')]
+    if len(cells) < 5:
+        continue
+    name = cells[0]
+    for col, cell in zip(['桌面', 'TUI', 'Web', 'WASM'], cells[1:]):
+        if '—' not in cell:
+            continue
+        needed = dash_rules.get((name, col))
+        if needed is None:
+            continue
+        for tok in needed:
+            for f in tokens[col]:
+                if tok in pathlib.Path(f).read_text():
+                    bad.append(f'{name} / {col}: 标「—」但 {f} 里有 {tok!r}')
+# 2) 交叉校验 check-parity 的矩阵：parity 说某端有某项能力时，
+#    status-snapshot 的同一能力不能标「—」（两份矩阵不能互相矛盾）。
+#    这正是 v0.9.146 那个 bug：parity 有「分享链接」TUI=有，快照写「—」。
+parity = pathlib.Path('scripts/check-parity.sh').read_text()
+parity_rows = {}
+inside = False
+for line in parity.split('\n'):
+    if line.startswith('# 能力名|'):
+        inside = True
+        continue
+    if inside:
+        if line == 'MATRIX':
+            break
+        parts = line.split('|')
+        if len(parts) == 4:
+            parity_rows[parts[0]] = parts[1:4]
+alias = {'只读分享链接': '分享链接', '导出 Markdown': '成果导出 Markdown', '导出 HTML': '成果导出 HTML'}
+col_to_parity = {'TUI': 0, '桌面': 1, 'Web': 2}
+for row in rows:
+    cells = [c.strip() for c in row.strip().strip('|').split('|')]
+    if len(cells) < 5:
+        continue
+    name = cells[0]
+    key = alias.get(name)
+    if key not in parity_rows:
+        continue
+    for col, cell in zip(['桌面', 'TUI', 'Web'], cells[1:4]):
+        flag = parity_rows[key][col_to_parity[col]]
+        if flag != '-' and '—' in cell:
+            bad.append(f'{name} / {col}: 快照标「—」但 check-parity 说该端有（{flag[:40]}）')
+        if flag == '-' and '—' not in cell:
+            bad.append(f'{name} / {col}: check-parity 说该端没有，但快照标了 ✅')
+if bad:
+    print('FAIL 四端能力矩阵的「—」/「✅」与代码或 check-parity 不符:')
+    for b in bad[:6]:
+        print('  ' + b)
+    sys.exit(1)
+print('ok   四端能力矩阵的「—」与代码一致，且与 check-parity 矩阵不矛盾')
+PY
+
 echo "check-docs OK"
