@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.140] - 2026-12-16
+
+### Fixed
+- **发布被 job 超时取消**：v0.9.139 的 release 跑到「发布前校验」时变 `cancelled`——
+  测试步骤运行 **20m14s** 后被杀，正是 v0.9.131 我自己加的 `timeout-minutes: 20`。
+  - **测试侧根因**：`crates/chorus-daemon/tests/web_e2e.rs` 的 `read_message` /
+    `recv_json` 在 `WouldBlock` 时 **`continue` 死循环** —— 而 `set_read_timeout(5s)`
+    只让单次 read 返回 WouldBlock，**原先的 5 秒超时形同虚设**：
+    服务器不回应就永久挂住（本地 5 次都通过，CI 偶发）。
+    → 改为**带 deadline** 的循环（5s / 10s，超时 panic）
+  - **配置侧根因**：verify job 的注释自己写着「无缓存冷编译要 **25 分钟以上**」，
+    而 `timeout-minutes` 只有 **20**，两个数字互相矛盾。
+    → 20 提到 **45**（冷编译 25 分钟 + 测试/门禁，留余量）
+- 验证：`cargo test -p chorus-daemon --test web_e2e` 5/5 通过（0.63s）；243 测试全过。
+
 ## [0.9.139] - 2026-12-16
 
 ### Fixed
