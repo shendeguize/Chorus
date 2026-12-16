@@ -24,8 +24,10 @@ jobs:
     name: 发布前校验
     runs-on: ubuntu-latest
     # 没有超时保护时，一个卡住的测试会把整个发布挂 6 小时（v0.9.131 实测挂了 70+ 分钟）。
-    # 正常全量测试 + 门禁约 2–3 分钟（rust-cache 命中时）。
-    timeout-minutes: 20
+    # 正常全量测试 + 门禁约 7 分钟（rust-cache 命中时），但**缓存未命中时从零编译要
+    # 25 分钟以上**（见下面 rust-cache 的注释）。20 分钟会把冷编译打断
+    # （v0.9.139 实测：verify 跑 20m14s 被 job 超时取消，整个发布失败）。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tungstenite::Message;
@@ -117,8 +117,17 @@ fn open_ws(addr: &str) -> (Ws, Value) {
     (socket, Value::Null)
 }
 
+/// 从 websocket 读一条消息，**总等待不超过 5 秒**。
+///
+/// 注意：`set_read_timeout(5s)` 只会让单次 read 在无数据时返回 `WouldBlock`，
+/// 原先这里是 `continue` 死循环 —— 服务器不回应时测试会**永久挂住**
+/// （v0.9.139 的发布前校验因此被 20 分钟 job 超时取消）。
 fn read_message(socket: &mut Ws) -> Message {
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
+        if Instant::now() >= deadline {
+            panic!("ws read: 5 秒内没有收到消息");
+        }
         match socket.read() {
             Ok(msg) => return msg,
             Err(tungstenite::Error::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
@@ -136,11 +145,15 @@ fn send_json(socket: &mut Ws, value: Value) {
 }
 
 fn recv_json(socket: &mut Ws) -> Value {
+    // 同上：单次 WouldBlock 不能无限重试（否则 5 秒读超时形同虚设）。
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
+        if Instant::now() >= deadline {
+            panic!("ws read: 10 秒内没有收到 JSON 响应");
+        }
         let msg = match socket.read() {
             Ok(msg) => msg,
             Err(tungstenite::Error::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                eprintln!("[dbg] client wouldblock, retrying");
                 continue;
             }
             Err(err) => panic!("ws read: {err:?}"),

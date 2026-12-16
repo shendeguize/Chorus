@@ -8480,6 +8480,24 @@ rn）
   先抓到了 `--e2e` 的 `2`（→ 误报「文档写 2 个」）；「不在本地 3 个」一度拿
   「仅 CI 1 个」去比（→ 误报）。都改为只取 `**N**` 里的数字、按 总数−两层 算。
 
+## V-2026-12-14-640 · 发布被 job 超时取消：我给 verify 设的 20 分钟不够
+
+- v0.9.139 的 release 跑了一半变 **cancelled**：`发布前校验` 的「测试」步骤运行 **20m14s**
+  后被杀 —— 正是 v0.9.131 我自己加的 `timeout-minutes: 20`。
+- 查同一 job 的日志：编译只花了 **99 秒**（缓存命中），之后测试跑了 ~18 分钟没完：
+  ```
+  test serves_page_and_ws_control_plane has been running for over 60 seconds
+  ```
+- **根因（测试侧）**：`web_e2e.rs` 的 `read_message` / `recv_json` 在 `WouldBlock`
+  时 **`continue` 死循环** —— 而 `set_read_timeout(5s)` 只让单次 read 返 WouldBlock，
+  原先的 5 秒超时因此形同虚设：服务器不回应就**永久挂住**（本地跑 5 次都通过，CI 偶发）。
+- **根因（配置侧）**：release 的 verify job 注释自己写着「无缓存冷编译要 **25 分钟以上**」，
+  而 timeout-minutes 只有 **20** —— 两个数字互相矛盾。
+- 修复：
+  1. `read_message` / `recv_json` 改为**带 deadline** 的循环（5s / 10s，超时 panic）
+  2. verify 的 timeout-minutes **20 → 45**（对照「冷编译 25 分钟 + 测试/门禁」，留余量）
+- 验证：`cargo test -p chorus-daemon --test web_e2e` 5/5 通过（0.63s）；243 测试全过。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
