@@ -77,6 +77,18 @@ assert miss["sessions"][0]["matched"] == 0, miss
 print(f"query-ok: hit={hit['sessions'][0]['matched']} miss={miss['sessions'][0]['matched']}")
 PY
 
+# 1a2) CLI 前置提示（信任/登录）：桌面 probe 必须能看到 prompt_hint
+#      （与 TUI 状态栏 / Web #prompt-hint 同源；v0.9.154 之前桌面**从不显示**它，
+#       而且流式输出的 PtyChunk 路径不做检测，只在订阅回放时检测一次）
+hint_session=$($CLI --socket "$tmp/d.sock" create --program sh --arg -c \
+  --arg "printf 'Do you trust this folder?\\n'; sleep 60" \
+  --agent hint-agent --workspace /tmp)
+[ -n "$hint_session" ] || { echo "创建 prompt hint 会话失败"; exit 1; }
+wait_until_sh 15 "信任提示出现在 probe" \
+  "\"$DESKTOP\" --socket \"$tmp/d.sock\" --probe 2>/dev/null | grep -q '是否信任目录'" \
+  || { echo "桌面 probe 未看到 CLI 前置提示（prompt_hint）"; $DESKTOP --socket "$tmp/d.sock" --probe 2>/dev/null | head -c 400; exit 1; }
+echo "prompt-hint-ok: 桌面 probe 识别到信任提示（与 TUI/Web 同源 detect_hint）"
+
 # 1b) 成果导出（Markdown）
 export_path="$tmp/export.md"
 $DESKTOP --socket "$tmp/d.sock" --export-results "$export_path" >"$tmp/export.out"

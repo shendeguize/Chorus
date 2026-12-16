@@ -40,6 +40,20 @@ done <<MATRIX
 历史会话可见|${TUI_M}:include_history|${DESK}:SetHistory|${WEB}:historical
 MATRIX
 
+# 3b) 「提示被检测到」不等于「提示被显示」。
+#     实测 v0.9.154：桌面端有 detect_hint 的调用（所以旧的矩阵能过），但
+#     prompt_hint 只在 Cmd+Shift+U 复制 URL 时用过，**界面上从不渲染**；
+#     而且流式 PtyChunk 路径不做检测（只在订阅回放时检测一次）。
+#     这里要求桌面端必须有渲染 prompt_hint 的分支（else if let Some(hint) = &self.prompt_hint）。
+if ! grep -qF 'else if let Some(hint) = &self.prompt_hint' "$DESK"; then
+  echo "FAIL 桌面：prompt_hint 有检测但没在界面上渲染（用户看不到信任/登录提示）"
+  fail=1
+fi
+# 流式 PtyChunk 路径也必须检测（否则运行中才出现的提示看不到）
+if ! grep -qF 'Event::PtyChunk' "$DESK"; then
+  echo "FAIL 桌面：缺 PtyChunk 处理"; fail=1
+fi
+
 # 4) 「日志已压缩」提示必须在四端都存在。
 #    实测 v0.9.145：WASM 的 on_ws_binary 用 `_ => {}` 把 LogTruncated 静默丢掉 ——
 #    TUI/桌面/Web 都告诉用户「历史已压缩」，只有 WASM 什么都不说。

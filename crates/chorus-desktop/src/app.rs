@@ -714,6 +714,8 @@ fn probe(options: &Options) -> std::io::Result<()> {
             "last_line": last_line,
             "blocks": blocks,
             "matched": matched,
+            // CLI 前置提示（信任/登录）—— 与桌面 UI 显示的是同一个 detect_hint 结果。
+            "prompt_hint": chorus_core::prompt::detect_hint(&tail),
         }));
     }
     println!(
@@ -1818,6 +1820,10 @@ fn spawn_worker(
                         Ok(record) => match &record.event {
                             chorus_proto::Event::PtyChunk { data, .. } => {
                                 let _ = emulator.feed(data);
+                                // 流式输出的提示检测：只在订阅回放时检测的话，
+                                // 运行期间才出现的信任/登录提示永远看不见（v0.9.154 修）。
+                                last_snapshot.prompt_hint =
+                                    chorus_core::prompt::detect_hint(&emulator.screen_text());
                                 changed = true;
                             }
                             chorus_proto::Event::SessionResized { rows, cols, .. } => {
@@ -4253,6 +4259,23 @@ impl gpui::Render for Desktop {
                                             ),
                                     )
                                     .into_any_element()
+                            } else if let Some(hint) = &self.prompt_hint {
+                                // CLI 信任/登录提示（与 TUI 状态栏 / Web 的 #prompt-hint 同源）。
+                                // 此前桌面只把它用在 Cmd+Shift+U 复制 URL，**界面上从不显示** ——
+                                // 用户看到「什么都没有」的空白输出，不知道 agent 在等信任/登录。
+                                div()
+                                    .mx_6()
+                                    .mt_3()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_lg()
+                                    .bg(c(theme::ELEVATED))
+                                    .border_l_2()
+                                    .border_color(c(theme::WARN))
+                                    .text_xs()
+                                    .text_color(c(theme::WARN))
+                                    .child(hint.clone())
+                                    .into_any_element()
                             } else {
                                 div().into_any_element()
                             })
@@ -6288,6 +6311,20 @@ mod ui_tests {
         AgentInfo, adaptive_window_size, history_step, input_preview_lines, match_ranges,
         render_window, resolve_agent_program, theme,
     };
+
+    /// 桌面端与 TUI/Web 共用的提示识别：do you trust this folder → 信任目录提示。
+    /// （v0.9.154 之前桌面从不在界面显示它，这里的单测保证同一份 detect_hint 路径可测。）
+    #[test]
+    fn prompt_hint_text_for_trust_and_login() {
+        let hint =
+            chorus_core::prompt::detect_hint("Quick safety check: do you trust this folder?");
+        let hint = hint.expect("信任提示应被识别");
+        assert!(hint.contains("信任目录"), "hint={hint}");
+        assert!(
+            chorus_core::prompt::detect_hint("hello world normal output").is_none(),
+            "普通输出不应有提示"
+        );
+    }
 
     #[test]
     fn render_window_keeps_tail() {

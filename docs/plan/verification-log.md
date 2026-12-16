@@ -8858,6 +8858,28 @@ rn）
 - `e2e-tui-export.sh` 通过（`tui-idle-cpu-ok: 空闲 CPU 0.0%`）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.153
 
+## V-2026-12-17-665 · 桌面的「信任/登录提示」只检测不显示，而且只在回放时检测
+
+- 顺着 check-hints 的「信任目录提示 / 登录提示」两行看桌面实现：证据是
+  `$DESK:chorus_core::prompt::detect_hint`（存在 → 门禁通过）。但实际：
+  - `prompt_hint` 在桌面上**只在 Cmd+Shift+U 复制 URL 时被读取**，
+    **界面任何地方都不显示**（grep `prompt_hint` 12 处，无一处进 render）
+  - 流式 `PtyChunk` 分支**不调用 detect_hint** —— 只有订阅回放那两处（1687 / 1760）检测。
+    即：运行中才出现的信任/登录提示永远看不到
+  - 对照：TUI `status` 显示它、Web `#prompt-hint` 显示它。桌面缺失 → 用户看到空白输出，
+    不知道 agent 在等信任/登录
+- 修复：
+  1. 流式 `PtyChunk` 分支补 `detect_hint(&emulator.screen_text())` → prompt_hint
+  2. render 的 banner 链加 `else if let Some(hint) = &self.prompt_hint` 分支
+     （WARN 色横幅，与审批/反馈条同位置）
+  3. `--probe` JSON 加 `"prompt_hint"` 字段（E2E 可验）
+  4. `e2e-desktop.sh` 加断言：信任提示会话 → probe 的 prompt_hint 含「是否信任目录」
+     （实测 `prompt-hint-ok`，e2e-desktop 全过）
+  5. check-hints 加门禁：桌面必须有 `else if let Some(hint) = &self.prompt_hint` 渲染分支。
+     反向验证：删掉该分支 → `FAIL 桌面：prompt_hint 有检测但没在界面上渲染`
+  6. 新单测 `prompt_hint_text_for_trust_and_login`；测试数 247 → **248**
+- README 四壳 bullet 补「Agent 前置提示」一行（TUI/Web/桌面；WASM 仍未做）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
