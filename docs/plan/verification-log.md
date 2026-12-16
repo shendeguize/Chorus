@@ -8994,6 +8994,29 @@ rn）
   check-docs 交叉校验改 5 列 + 0 行自检；snapshot 四端矩阵补「会话中断」行。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.158
 
+## V-2026-12-17-675 · 另两张矩阵也只有三/四列：check-reachability 与 check-interactive 不看 WASM
+
+- 上轮把 WASM 列加进 check-parity（9 项 × 4 端）。这轮查**另外两道同类的门禁**：
+  - `check-reachability.sh`：22 项矩阵是 `CLI|桌面|Web|TUI` 四列，**没有 WASM**。
+    它却是「命令可达性」的主门禁 —— WASM 从不在其中。
+  - `check-interactive.sh` 第 1 节（Web 按钮必须有 onclick 处理器）**只读 Web 页**，
+    WASM 页 17 个按钮从没被这条检查覆盖。
+- 修复：
+  1. `check-reachability.sh` 加 **第 6 列 WASM**（22 项 × 5 端）：
+     17 项填真实证据（`wasm-agent-create` / `sessions_refresh` / `s7_send` /
+     `id="interrupt"` / `s7_approval_resolve` / `s7_policy_refresh` / `s7_audit_refresh` /
+     `s7_storage_refresh` / `wasm-workspace` / `s7_resume` / `pair-init` / `s7_config_refresh` /
+     `s7_vault_set` / `s7_doctor_refresh` / `s7_diagnostics_refresh` / `s7_plugins_refresh`），
+     5 项已声明缺口 `-`：历史会话 / 清理已退出 / 分享链接 / 分享列表 / 分享撤销
+     （WASM 是最小壳）。中途 `approval-policy` 的串只在 lib.rs（不在 www）→
+     改用 `s7_policy_refresh` 后通过。
+  2. `check-interactive.sh` 加 1b 节：WASM 页每个 `<button id>` 都必须有 onclick 绑定
+     （17 个）。反向验证：把 interrupt 的 `getElementById("interrupt").onclick` 改名
+     → `FAIL WASM 按钮没有处理器: ['interrupt']`。
+  3. 更新 quality-report 的 reachability 覆盖（22 项 × 5 端）与 reachability 输出。
+- 反向验证：把 WASM 审计标志改成 nonexistent →
+  `FAIL 安全审计：WASM 没有入口`。248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

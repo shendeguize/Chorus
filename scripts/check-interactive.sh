@@ -24,6 +24,21 @@ if unbound:
 print(f"ok   Web 按钮全部有处理器（{len(buttons)} 个）")
 PY
 
+# 1b) WASM：每个 <button id="x"> 也都必须有 onclick 绑定
+#     v0.9.159：上面第 1 节只查了 Web 页；WASM 页的 17 个按钮从没被这条检查覆盖。
+python3 - <<'PY' || fail=1
+import re, sys, pathlib
+s = pathlib.Path('crates/chorus-wasm/www/index.html').read_text()
+buttons = set(re.findall(r'<button[^>]*id="([^"]+)"', s))
+bound = set(re.findall(r'\$\("([^"]+)"\)\.onclick', s)) | \
+        set(re.findall(r'getElementById\("([^"]+)"\)\.onclick', s))
+unbound = sorted(buttons - bound)
+if unbound:
+    print(f"FAIL WASM 按钮没有处理器: {unbound}")
+    sys.exit(1)
+print(f"ok   WASM 按钮全部有处理器（{len(buttons)} 个）")
+PY
+
 # 2) 桌面：同名单字母键不能绑定两次（后写的分支永远不可达）
 python3 - <<'PY' || fail=1
 import re, sys, pathlib
