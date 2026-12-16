@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.144] - 2026-12-16
+
+### Fixed
+- **上轮的压缩修复语义不对**。v0.9.143 为越界 panic 加的守卫是
+  `if tail_start >= records.len() { return Ok(None); }` —— 不 panic 了，但
+  **当最后一条记录比 `keep_bytes` 大时，压缩永远返回 None，日志只增不减**。
+  而测试里 `keep_bytes=8 KB`、`PtyChunk` 单条最大 32 KB，这个分支会**经常**走到
+  （分片大小随机 → CI 上偶发）。
+  - 改成**至少保留最后一条**：`tail_start = len - 1`，旧记录仍被丢弃、
+    `LogTruncated` 标记照常写入，且不越界
+  - 单测断言更新为「返回 `Some` + 保留最后一条 PtyChunk + 出现压缩标记」
+  - 全仓 244 测试全过
+
+### Note
+生产默认 `keep_bytes = 1 MB`、chunk ≤ 32 KB，本来不会走到这个分支；
+但**代码对任意 `keep_bytes` 都该正确** —— 测试配置（8 KB）正是在考这一点。
+
 ## [0.9.143] - 2026-12-16
 
 ### Fixed
