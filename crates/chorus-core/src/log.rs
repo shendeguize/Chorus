@@ -286,6 +286,14 @@ impl EventLog {
         if tail_start == 0 {
             return Ok(None); // 整个日志都在保留范围内
         }
+        // tail_start == records.len() 表示**最后一条记录本身就比 keep_bytes 大**，
+        // 循环一次都没走。原代码随后用 `records[tail_start]` 取 ts_ms 会越界 panic
+        // （v0.9.142 实测：CI 上 PtyChunk 合并后单条记录可超过 8 KB，本地偶发不中）。
+        // 此时没有可保留的尾部：把「整段都丢掉」视为无可压缩空间，返回 None 即可
+        // —— 下次数据量变大时会再触发压缩。
+        if tail_start >= records.len() {
+            return Ok(None);
+        }
 
         // 首部元信息：SessionCreated / AgentSpawned（每个只留第一条）
         let mut header: Vec<&EventRecord> = Vec::new();
@@ -574,5 +582,47 @@ mod tests {
         let n = std::fs::metadata(dir.join("s1.log")).unwrap().len();
         assert!(n > 0);
         std::fs::remove_dir_all(dir).ok();
+    }
+    /// 最后一条记录**本身就比 keep_bytes 大** 时，`compact` 不能越界 panic。
+    ///
+    /// 背景（v0.9.142）：CI 上 `long_session_compacts_and_replays_truncation_marker`
+    /// 偶发失败，panic 在 `records[tail_start].ts_ms` —— 因为尾部累计循环一次都没走，
+    /// `tail_start` 仍等于 `records.len()`。本地复现不了（PtyChunk 合并大小与平台有关）。
+    #[test]
+    fn compact_handles_single_record_larger_than_keep_bytes() {
+        let dir = tmp_dir("compact-huge");
+        let log = EventLog::open(&dir).unwrap();
+        log.append(
+            "s1",
+            &EventRecord {
+                seq: 1,
+                ts_ms: 1,
+                event: Event::SessionCreated {
+                    session: "s1".into(),
+                    host: "local".into(),
+                    workspace: "/tmp/ws".into(),
+                },
+            },
+        )
+        .unwrap();
+        // 单条 64 KB 的 chunk，而 keep_bytes 只有 1 KB —— 没有可保留的尾部
+        log.append(
+            "s1",
+            &EventRecord {
+                seq: 2,
+                ts_ms: 2,
+                event: Event::PtyChunk {
+                    seq: 2,
+                    data: ByteBuf::from(vec![b'x'; 64 * 1024]),
+                },
+            },
+        )
+        .unwrap();
+        // 必须返回 Ok(None) 而不是 panic
+        let r = log.compact("s1", 1024).unwrap();
+        assert!(r.is_none(), "没有可保留尾部时应返回 None，实际 {r:?}");
+        // 日志仍然可读
+        let records = log.replay("s1", 0).unwrap();
+        assert_eq!(records.len(), 2);
     }
 }

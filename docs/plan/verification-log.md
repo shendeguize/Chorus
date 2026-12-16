@@ -8550,6 +8550,30 @@ rn）
   `FAIL 界面与搜索: 文档 22 / 矩阵 24`。
 - 至此覆盖矩阵的三处数字（头行 / 表内运行方式列 / 文末类别统计）都对齐了。
 
+## V-2026-12-14-645 · 日志压缩会越界 panic（CI 偶发）
+
+- v0.9.142 的 release 失败在「测试」步骤：
+  ```
+  test long_session_compacts_and_replays_truncation_marker ... FAILED
+  panicked at crates/chorus-core/src/log.rs:308   ts_ms: records[tail_start].ts_ms
+  ```
+  本地**复现不了**（跑一次 0.69s 通过）。
+- **根因**：`compact()` 从尾部累计 `keep_bytes` 决定保留边界：
+  ```rust
+  let mut tail_start = records.len();
+  while tail_start > 0 { ... if tail_bytes + size > keep_bytes { break; } ... }
+  if tail_start == 0 { return Ok(None); }        // 只挡了「整段都保留」
+  ...
+  ts_ms: records[tail_start].ts_ms               // ← tail_start == len 时越界
+  ```
+  **最后一条记录本身就比 keep_bytes 大**时，循环一次都不走，`tail_start` 停在
+  `records.len()` → `records[tail_start]` 越界 panic。
+  CI 上 `PtyChunk` 合并后的单条记录能超过 8 KB，所以偶尔中招；本地跑不出来。
+- 修复：加 `if tail_start >= records.len() { return Ok(None); }`（无可保留尾部 → 本次不压缩）。
+  调用方是 `let _ = ..compact(..)`，忽略返回值，不影响流程。
+- 新增单测：单条 64 KB chunk + keep_bytes=1 KB → 必须返回 `Ok(None)` 且日志仍可读。
+  测试数 243 → **244**。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
