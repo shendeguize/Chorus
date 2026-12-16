@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.153] - 2026-12-17
+
+### Performance
+- **TUI `apply()` 每 PtyChunk 322µs** —— 拆出来 `output_text()` 122µs、
+  `detect_prompt_hint` 90µs 也在每个 chunk 重复算：
+  | 每 PtyChunk | 实测 |
+  | --- | --- |
+  | `emulator.feed` | 126 µs |
+  | `output_text()`（66 KB screen） | 122 µs |
+  | `detect_prompt_hint`（strip_ansi 39µs + normalize） | 90 µs |
+  | 其余（extend + drain） | ~76 µs |
+  - `output_text()` 复用上轮的 `output_gen` 世代缓存：同世代连续读
+    **24 ms → 16 µs**（200 次）；`terminal.draw` 一帧 237 → 208 ms/200（-12%）
+  - `detect_prompt_hint` 加**纯文本快路径**：`output_text()` 来自终端仿真器，
+    本就没有 ESC（实测 `screen.contains('\x1b') == false`）；含 ESC 才 `strip_ansi`
+    → **90 µs → 49 µs**
+  - 新增单测 `output_text_cache_invalidates_when_screen_changes`、
+    `detect_prompt_hint_strips_ansi_when_present`；测试数 245 → **247**
+  - 反向验证：去掉 PtyChunk 的 bump → 3 个测试 FAIL
+
 ## [0.9.152] - 2026-12-17
 
 ### Performance
