@@ -765,4 +765,19 @@ if grep -qE 'ci\.sh --cross --spikes --e2e' docs/plan/status-snapshot.md; then
   fi
 fi
 
+# 受版本管理的文件名不得包含 Windows 非法字符（: * ? " < > |）。
+# 实测 v0.9.140：一次 shell 引号失误把 `echo ... >` 写成了文件创建，
+# 产生了 `e2e:的 e2e 脚本:` 并提交 —— Windows 的 actions/checkout 直接报
+# `error: invalid path`，四平台构建里 Windows 那一份失败、整次发布被跳过。
+if command -v git >/dev/null 2>&1; then
+  bad_names=$(git ls-files | grep -E '[:*?"<>|]' | head -5 || true)
+  if [ -n "$bad_names" ]; then
+    echo "FAIL 仓库里有 Windows 非法文件名（: * ? \" < > |），Windows checkout 会失败:"
+    printf '%s\n' "$bad_names" | sed 's/^/    /'
+    fail=1
+  else
+    echo "ok   仓库文件名不含 Windows 非法字符"
+  fi
+fi
+
 echo "check-docs OK"
