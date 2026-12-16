@@ -8880,6 +8880,15 @@ rn）
   6. 新单测 `prompt_hint_text_for_trust_and_login`；测试数 247 → **248**
 - README 四壳 bullet 补「Agent 前置提示」一行（TUI/Web/桌面；WASM 仍未做）。
 
+## V-2026-12-17-666 · v0.9.154 发布（桌面显示信任/登录提示）
+
+- tag `v0.9.154` → **7/7 job 全部成功**；ci.yml（49904906691）9/9 成功。
+- 本版：桌面流式 PtyChunk 补 detect_hint；render 加 prompt_hint 横幅；
+  `--probe` 输出 prompt_hint；e2e-desktop 加 prompt-hint-ok；
+  check-hints 加「必须渲染」门禁；测试数 247 → **248**。
+- `e2e-desktop.sh` 全过（含新增 `prompt-hint-ok` 断言）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.154
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
