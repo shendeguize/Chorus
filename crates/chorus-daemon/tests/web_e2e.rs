@@ -343,12 +343,24 @@ fn serves_page_and_ws_control_plane() {
         "重连回放应包含历史输出: {replay_text:?}"
     );
     // 快照续订语义：从 last_seq+1 订阅不应重复回放旧事件
+    //
+    // 必须另开一条连接：`subscribe` 的 Outcome::Stream 会让 handle_ws 进入
+    // 「一直转发该订阅的事件」的循环（`for record in events` + return），
+    // 不再读这条连接上的后续命令。原先在 **同一条 reconnect 连接**上发第二个
+    // subscribe 是撞运气（事件流恰好没到才偶然有响应），v0.9.147 的 CI 上
+    // 10 秒 deadline 把它暴露为 `ws read: 10 秒内没有收到 JSON 响应`。
     let snap_last = snap["snapshot"]["last_seq"].as_u64().unwrap_or(0);
+    let (mut resumed_conn, _) = open_ws(&daemon.ws);
     send_json(
-        &mut reconnect,
+        &mut resumed_conn,
+        json!({"cmd":"hello","token":"web-token"}),
+    );
+    assert_eq!(recv_json(&mut resumed_conn)["authenticated"], true);
+    send_json(
+        &mut resumed_conn,
         json!({"cmd":"subscribe","session":session,"from":snap_last + 1}),
     );
-    let resumed = recv_json(&mut reconnect);
+    let resumed = recv_json(&mut resumed_conn);
     let replay_len = resumed["replay"].as_array().map(|a| a.len()).unwrap_or(0);
     assert_eq!(replay_len, 0, "从 last_seq+1 续订不应有旧回放: {resumed}");
 

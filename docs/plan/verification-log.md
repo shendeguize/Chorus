@@ -8695,6 +8695,27 @@ rn）
   反向验证：去掉该 step 的 macOS 条件 →
   `FAIL README 说四壳都在常规 CI 里做端到端验证，但 CI 里没有 macOS 的跨壳一致性 step`。
 
+## V-2026-12-17-654 · deadline 生效了：ws 测试失败在「10 秒没收到 JSON」
+
+- v0.9.147 的 release 校验失败在 `serves_page_and_ws_control_plane`，
+  消息是上轮加的超时**按预期**报出的：`ws read: 10 秒内没有收到 JSON 响应`
+  （不再是无限挂起 —— 上轮的修复起了作用，这次是「更快地失败」）。
+- **根因（测试自己的竞态）**：同一连接上发了**第二个** subscribe：
+  ```rust
+  send_json(&mut reconnect, {"cmd":"subscribe",...});
+  let resumed = recv_json(&mut reconnect);   // ← 永远等不到
+  ```
+  而 daemon 的 `Outcome::Stream` 会让 `handle_ws` 进入「for record in events → return」
+  —— **订阅后这条连接不再读后续命令**。原先能过只是「事件流恰好没到」的运气
+  （本地 5/5 通过，CI 偶发 10 秒超时）。
+- 修复：第二个 subscribe **另开一条连接**（hello → subscribe → 读 replay）。
+  本地 `cargo test -p chorus-daemon --test web_e2e` 5/5 通过（0.66s）。
+- 附带：`Cargo.lock` 里 workspace 各 crate 的版本还停在 0.9.146（bump 提交只改了
+  Cargo.toml）—— 这次一并同步到 0.9.147/0.9.148。
+- 另查明 cargo 1.100 的**自动缓存 GC**（`cache.auto-clean-frequency` 默认 1 天）会把
+  刚下载的 crate 判成未使用而删掉 → 今晚 registry 缓存反复从 1000+ 掉到 400。
+  本地跑 cargo 时加 `CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never` 规避。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
