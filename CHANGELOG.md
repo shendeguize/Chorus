@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.9.138] - 2026-12-16
+
+### Fixed
+- **README 的「稳定性体检」命令跑了 2 分钟，一个 E2E 都没跑**。
+  原文写 `scripts/ci-repeat.sh 2 --strict-latency`，实测它只做了 fmt/clippy/test。
+  - 根因：`--strict-latency` 只在 **`--e2e` 分支**里被消费（`ci.sh:114` 传 LATENCY_STRICT）；
+    单独传它不触发任何分支；而 `ci-repeat` 的规则是「有参数就不补默认 `--cross --spikes --e2e`」
+  - README 两处命令补上 `--e2e`，并注明「必须带」
+  - `ci.sh` 参数解析后加守卫：只给 `--strict-latency` 不给 `--e2e` 时
+    报错并退出 2（实测 `错误：--strict-latency 需要同时传 --e2e`）
+
+### Verified
+- README 的完整命令 `ci.sh --cross --spikes --e2e` 三段全部实测通过
+  （`--cross` 6 个目标 / `--spikes` 5 个 / `--e2e` 90 个）
+- 单独跑 `LATENCY_STRICT=1 ./scripts/e2e-latency.sh` 通过
+  （rtt_avg=34ms echo=15ms stream=12ms tui_ready=264ms）
+
+### Added
+- 门禁：README 的 ci-repeat 命令用 `--strict-latency` 必须带 `--e2e`；
+  反向验证有效
+
 ## [0.9.137] - 2026-12-16
 
 ### Fixed
