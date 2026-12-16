@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.158] - 2026-12-17
+
+### Fixed
+- **`check-parity` 矩阵只有 TUI / 桌面 / Web 三列 —— WASM 从不在门禁里**。
+  连续四轮的 WASM 缺口（prompt hint / 静默提示 / 断连提示 / 中断入口）都是
+  人工逐项比对发现的，因为矩阵根本不看第四端。
+  - 矩阵加 **第 5 列 WASM**（9 项 × 4 端）：4 项有证据（跨会话搜索 / 成果导出 Markdown /
+    会话中断 / agent 面板），5 项已声明缺口 `-`（审批 diff 展开 / worktree 预览 /
+    worktree 合并 / 成果导出 HTML / 分享链接）
+  - **改列数后踩了自己的坑**：check-docs 的交叉校验写死 `len(parts) == 4` →
+    列数变 5 后**一行都解析不到、静默变成 0 行不检查**（还打印 OK）。
+    已改 5 列 + 加「解析出的行数不能为 0」自检 + 把 WASM 列纳入交叉校验
+  - 反向验证：把 WASM 搜索标志改成 nonexistent →
+    `FAIL 跨会话搜索：WASM 缺少入口`
+  - 顺带：status-snapshot 四端能力矩阵**没有「会话中断」这一行**（两个矩阵都没收），
+    补上该行并在 check-docs 的 alias 里打通与 check-parity 的交叉校验
+
 ## [0.9.157] - 2026-12-17
 
 ### Fixed
