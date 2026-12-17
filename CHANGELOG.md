@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.9.162] - 2026-12-17
+
+### Added
+- **WASM 的「清理已退出会话」prune 按钮**（reachability 里最后一个 WASM 已声明缺口）
+  - 页面加 `prune-btn` / `prune-status`；`s7_prune(keep)` 发 `{cmd:"prune",keep}`；
+    onmessage 按 `"removed"` + `"keep"` 特征路由 → 显示「已清理 N 个…」并刷新存储
+  - reachability「清理已退出」WASM 列 `-` → `${WASM}:prune-btn`；
+    parity 加「清理已退出」行（11 项 × 4 端）；snapshot 四端矩阵加 prune 行
+  - **WASM 已声明缺口清零**（reachability 22 项 × 5 端全部有证据）
+
+### Fixed
+- **Web 的 prune 按钮文案永远停在「正在清理…」**：点击后发 `prune` 但**没有任何响应处理**。
+  加 `msg.removed` / `msg.keep` 分支 → 显示结果并发 `storage` 刷新。
+  这也解释了为什么之前没人注意：只验「发出去」不验「回信被处理」。
+
+### Verified
+- `e2e-storage.sh` 新增：造 22 个已退出会话 → Web 点 prune → exited 22→20；
+  再造 5 个 → WASM 点 prune → exited 25→20。**都断言真的删除**（第一版只断言文案，
+  实测显示「已清理 0 个」—— 文案对了但什么都没删）
+
 ## [0.9.161] - 2026-12-17
 
 ### Added
