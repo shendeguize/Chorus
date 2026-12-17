@@ -9017,6 +9017,13 @@ rn）
 - 反向验证：把 WASM 审计标志改成 nonexistent →
   `FAIL 安全审计：WASM 没有入口`。248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-676 · v0.9.159 发布（reachability / interactive 也纳入 WASM）
+
+- tag `v0.9.159` → **7/7 job 全部成功**；ci.yml（49936240301）9/9 成功。
+- 本版：check-reachability 矩阵加 WASM 第 6 列（22 项 × 5 端，5 处已声明缺口）；
+  check-interactive 加 WASM 页 17 个按钮的 onclick 绑定检查。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.159
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
