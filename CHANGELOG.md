@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.9.167] - 2026-12-17
+
+### Fixed
+- **check-claims 的 TUI 按键检查只抓到一个键**（README 里有 13 个）。
+  ```bash
+  tui_line=$(grep -oE 'TUI 对应按键：[^\n]*' README.md | head -1)
+  ```
+  - **根因**：POSIX ERE 里 `[^\n]` 是「不是反斜杠、也不是字母 n」，不是「到行尾」；
+    它在第一行「选 agent」的 **n** 处就截断了 → `tui_line` 只有 18 字符
+    `TUI 对应按键：`a` 选 age` → 只抓到 `a` 一个键
+  - 后果：README 的 TUI 按键是三行 13 个键（a Ctrl+F E H y n d Ctrl+G Ctrl+U R S L X），
+    检查只看 1 个；实测把 README 的 `R` 改成未绑定的 `z`，旧版仍打印
+    `ok README 中的 TUI 按键均已绑定`
+  - 修复：`awk '/^TUI 对应按键：/{f=1} f&&NF==0{exit} f'` 把整段拼起来（13 个键）；
+    反向验证：R→z → `FAIL README 声明但 TUI 未绑定的按键: z`
+  - 再给提取加**数量下限**：<5 个键就 FAIL（「提取可能被截断」）——
+    实改回旧 grep 立即报「只提取到 1 个键」
+- 全仓扫了其他 `[^\n]`：只剩注释和 Python（语义正确）
+
 ## [0.9.166] - 2026-12-17
 
 ### Fixed
