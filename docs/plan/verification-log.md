@@ -9048,6 +9048,14 @@ rn）
   等它真正退出才对）；一次是上面那个 list 覆盖坑。
 - 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-678 · v0.9.160 发布（WASM 也有含历史会话开关）
+
+- tag `v0.9.160` → **7/7 job 全部成功**；ci.yml（49943615612）9/9 成功。
+- 本版：WASM 加 INCLUDE_HISTORY + 含历史复选框 + 历史标记；统一三处 list 请求；
+  e2e-wasm-resume 加历史场景；check-reachability/check-parity 的「历史会话」纳入 WASM；
+  wasm 产物体积 250,836 → 251,029。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.160
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
