@@ -9165,6 +9165,25 @@ rn）
 - 对比证据：把旧版 check-docs 的同一处破坏跑一遍 → **rc=0**（证明修复前确实失败）。
 - 248 测试 ✓ check-docs ✓ audit-gates 20/20 ✓
 
+## V-2026-12-17-686 · ubuntu CI 偶发：trust_prompt_emits_single_approval_request（total=1 期望 2）
+
+- v0.9.164 发布后 ci.yml 的 `rust (ubuntu-latest)` 失败于：
+  ```
+  trust_prompt_emits_single_approval_request FAILED
+  assertion `left == right` failed: resolve 之后再次出现提示应重新发审批请求  left: 1 right: 2
+  ```
+  本轮**没有改 Rust 代码**（只改 check-docs/audit-gates）→ 偶发（flaky）。
+- **根因（时序竞争）**：测试脚本 `printf 提示; sleep 0.4; printf 提示; sleep 30`，
+  靠 0.4 秒定时出第二条提示。若 CI 上首条提示被检测得晚（>0.4s），第二条已经进了
+  `output_bytes`；这时 `emit_approval_resolved` 把 `resolved_at_bytes = output_bytes`，
+  之后**没有新输出** → `output_bytes <= resolved_at` → 不再触发第二个审批 → total=1。
+- 修复：脚本改成 `printf 提示; while read l; do printf 提示; done`，
+  由测试在 `emit_approval_resolved` 之后**显式写一行**触发第二条提示（不再靠定时）。
+  并在最多 5s 内轮询等 total>=2（而不是固定 sleep 800ms）。
+- 本地连跑 5 次全过；session_e2e 17 个全过；248 测试 ✓
+- 注：试图反向验证「去掉 approval_pending 去重」时测试仍过 —— 因为还有第二道
+  `resolved_at_bytes` 守卫；两层的时序太紧，本次没做有效反证（记录在案）。
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

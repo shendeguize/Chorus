@@ -504,49 +504,57 @@ fn tool_call_and_approval_events_are_recorded() {
 fn trust_prompt_emits_single_approval_request() {
     let dir = tmp_dir("approval-watch");
     let manager = SessionManager::new(&dir).expect("manager");
+    // 脚本改为「打印提示 → 读一行 → 再打印提示」：
+    // 第二条提示必须由测试在 resolve **之后**写一行触发，而不是靠 sleep 0.4 定时。
+    // 旧写法是时序竞争（v0.9.164 的 ubuntu CI 偶发：首条提示检测得晚 → 第二条
+    // 在 resolve 之前已经进了 output_bytes → resolved_at == output_bytes →
+    // 不再有新输出 → 第二个审批请求永远不触发 → total=1 而期望 2）。
     let id = manager
         .create(
             PtySpawn::new(
                 "sh",
                 [
                     "-c",
-                    "printf 'Do you trust the files in this folder?\n'; sleep 0.4; \
-                     printf 'Do you trust the files in this folder?\n'; sleep 30",
+                    "printf 'Do you trust the files in this folder?\n'; \
+                     while read l; do printf 'Do you trust the files in this folder?\n'; done",
                 ],
             ),
             "claude-code",
             "/tmp",
         )
         .expect("create");
-    let mut requests = Vec::new();
-    for _ in 0..50 {
-        std::thread::sleep(Duration::from_millis(100));
-        requests = manager
+    let count = |manager: &SessionManager| -> usize {
+        manager
             .log()
             .replay(&id, 0)
             .expect("replay")
             .into_iter()
             .filter(|r| matches!(r.event, Event::ApprovalRequested { .. }))
-            .collect();
-        if !requests.is_empty() {
+            .count()
+    };
+    let mut requests = 0usize;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        requests = count(&manager);
+        if requests > 0 {
             break;
         }
     }
     assert_eq!(
-        requests.len(),
-        1,
-        "同一提示只应产生一次审批请求: {requests:?}"
+        requests, 1,
+        "同一提示只应产生一次审批请求（实际 {requests}）"
     );
-    // 处理后可再次触发
+    // 处理后可再次触发：resolve 后写一行 → shell 再打印一次提示 → 应有第二个请求
     manager.emit_approval_resolved(&id, true).expect("resolve");
-    std::thread::sleep(Duration::from_millis(800));
-    let total = manager
-        .log()
-        .replay(&id, 0)
-        .expect("replay2")
-        .iter()
-        .filter(|r| matches!(r.event, Event::ApprovalRequested { .. }))
-        .count();
+    manager.write(&id, b"again\n").expect("write again");
+    let mut total = 1usize;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        total = count(&manager);
+        if total >= 2 {
+            break;
+        }
+    }
     assert_eq!(total, 2, "resolve 之后再次出现提示应重新发审批请求");
 
     // 登录提示同样进入审批事件流
