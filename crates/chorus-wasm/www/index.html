@@ -44,7 +44,10 @@
   <button id="config-detail-toggle" style="font-size:11px">配置明细</button>
 </div>
 <div id="results" style="font-size:12px;color:#444;margin-bottom:6px"></div>
-<div class="row"><button id="results-export" style="font-size:11px">导出成果 Markdown</button></div>
+<div class="row"><button id="results-export" style="font-size:11px">导出成果 Markdown</button><button id="results-share" style="font-size:11px">分享只读链接</button></div>
+<div id="share-url-box" style="font-size:11px"><input id="share-url" readonly placeholder="分享链接（24h 有效）" style="width:70%;font-size:11px"></div>
+<div id="share-list" style="font-size:11px;color:#666;margin-bottom:6px">（暂无分享）</div>
+<div class="row"><button id="share-refresh" style="font-size:11px">刷新分享列表</button></div>
 <div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="config-detail" style="display:none;font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
@@ -145,6 +148,15 @@ function openChannel(channel) {
         try {
           const msg = JSON.parse(event.data);
           if (msg.ok && Array.isArray(msg.hits)) window.s7_render_global_search(msg);
+        } catch (e) {}
+      }
+      // 分享链接的响应（share-create 带 url；share-list 带 shares+count）。
+      // 走页面侧，无需 wasm 导出 —— 与全局搜索同样的做法。
+      if (event.data.includes('/share/') || event.data.includes('"token_prefix"')) {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.url && String(msg.url).includes('/share/')) window.s7_on_share_created(msg);
+          if (Array.isArray(msg.shares) && typeof msg.count === "number") window.s7_render_share_list(msg);
         } catch (e) {}
       }
       const data = encoder.encode(event.data);
@@ -525,6 +537,60 @@ window.s7_render_global_search = (msg) => {
   });
   if (!hits.length) box.textContent = "（无命中）";
 };
+// 分享链接：与 Web 的 results-share / share-list / share-revoke 同协议（控制通道 JSON）。
+// v0.9.161 之前 WASM 没有分享入口（TUI / 桌面 / Web 都有）。
+window.s7_shares = [];
+window.s7_share_url = "";
+window.s7_share_create = (session, ttlSeconds) => {
+  const id = session || window.__currentSessionId;
+  if (!id) return false;
+  window.wasmSendCtrl(JSON.stringify({ cmd: "share-create", session: id, ttl_seconds: ttlSeconds || 86400 }));
+  return true;
+};
+window.s7_share_list = () => {
+  window.wasmSendCtrl(JSON.stringify({ cmd: "share-list" }));
+  return true;
+};
+window.s7_share_revoke = (tokenPrefix) => {
+  window.wasmSendCtrl(JSON.stringify({ cmd: "share-revoke", token: tokenPrefix }));
+  return true;
+};
+window.wasmSendCtrl = (payload) => {
+  const ws = sockets[0];
+  if (ws && ws.readyState === 1) { ws.send(payload); return true; }
+  pendingSends[0].push(payload);
+  return false;
+};
+window.s7_render_share_list = (msg) => {
+  const box = document.getElementById("share-list");
+  if (!box) return;
+  window.s7_shares = msg.shares || [];
+  if (!window.s7_shares.length) { box.textContent = "（暂无分享）"; return; }
+  box.innerHTML = "";
+  window.s7_shares.forEach((row) => {
+    const line = document.createElement("div");
+    const text = document.createElement("span");
+    text.textContent = `${row.token_prefix} · ${(row.session || "").slice(-6)} · ${row.remaining_seconds}s `;
+    const revoke = document.createElement("button");
+    revoke.textContent = "撤销";
+    revoke.style.fontSize = "10px";
+    revoke.onclick = () => {
+      window.s7_share_revoke(row.token_prefix);
+      setTimeout(window.s7_share_list, 300);
+    };
+    line.appendChild(text);
+    line.appendChild(revoke);
+    box.appendChild(line);
+  });
+};
+window.s7_on_share_created = (msg) => {
+  window.s7_share_url = msg.url || "";
+  const input = document.getElementById("share-url");
+  if (input) input.value = window.s7_share_url;
+  window.s7_share_list();
+};
+document.getElementById("results-share").onclick = () => window.s7_share_create();
+document.getElementById("share-refresh").onclick = () => window.s7_share_list();
 window.s7_create_agent = (index) => instance.exports.create_agent(index);
 window.s7_create_agent_in = (index, workspace) => {
   const bytes = encoder.encode(workspace || "/tmp");

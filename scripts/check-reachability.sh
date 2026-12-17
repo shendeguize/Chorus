@@ -48,12 +48,12 @@ done <<MATRIX
 清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune|-
 workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:workspace|${WASM}:wasm-workspace
 resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume|${WASM}:s7_resume
-分享链接|${CLI}:share"|${DESK}:Request::Share|${WEB}:share-create|${TUI}:share-create|-
-分享列表|${CLI}:share-list|${DESK}:ShareList|${WEB}:share-list|${TUI}:share-list|-
+分享链接|${CLI}:share"|${DESK}:Request::Share|${WEB}:share-create|${TUI}:share-create|${WASM}:results-share
+分享列表|${CLI}:share-list|${DESK}:ShareList|${WEB}:share-list|${TUI}:share-list|${WASM}:share-refresh
 多设备配对|${CLI}:pair-init|${DESK}:PairingStatus|${WEB}:pair-initiate|${TUI}:pairing|${WASM}:pair-init
 配置查看|${CLI}:config|${DESK}:ConfigStatus|${WEB}:cmd: "config"|${TUI}:config|${WASM}:s7_config_refresh
 凭据管理|${CLI}:vault-set|${DESK}:VaultStatus|${WEB}:vault-save|${TUI}:vault|${WASM}:s7_vault_set
-分享撤销|${CLI}:share-revoke|${DESK}:ShareRevoke|${WEB}:share-revoke|${TUI}:share-revoke|-
+分享撤销|${CLI}:share-revoke|${DESK}:ShareRevoke|${WEB}:share-revoke|${TUI}:share-revoke|${WASM}:s7_share_revoke
 自检doctor|${CLI}:doctor|${DESK}:Request::Doctor|${WEB}:cmd: "doctor"|${TUI}:doctor|${WASM}:s7_doctor_refresh
 诊断包|${CLI}:diagnostics|${DESK}:Diagnostics|${WEB}:cmd: "diagnostics"|${TUI}:diagnostics|${WASM}:s7_diagnostics_refresh
 插件列表|${CLI}:plugins|${DESK}:PluginsAndDevices|${WEB}:cmd: "plugins"|${TUI}:plugins|${WASM}:s7_plugins_refresh
@@ -63,7 +63,7 @@ MATRIX
 # WASM 的已声明缺口（`-`）必须有说法：这些都是体积受限 / 尚未做。
 # history / prune / share / 设备列表 —— WASM 是只读+基本控制的最小壳。
 if [ "$fail" = "0" ]; then
-  echo "（WASM 已声明缺口：清理已退出 / 分享链接 / 分享列表 / 分享撤销）"
+  echo "（WASM 已声明缺口：清理已退出）"
 fi
 
 # 失败时不再打印 ok 行（旧写法里 item_count 的赋值被 `[ "$fail" = "0" ] &&` 短路、

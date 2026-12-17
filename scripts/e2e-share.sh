@@ -13,7 +13,7 @@ cleanup() { { kill "${daemon_pid:-0}" 2>/dev/null; } || true; wait 2>/dev/null |
 trap cleanup EXIT
 
 ./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
-  --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 100); do grep -q "READY http" "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
 grep -q "READY http" "$tmp/daemon.log" || { echo "daemon 未就绪"; exit 1; }
@@ -114,4 +114,76 @@ code=$(curl -s -o /dev/null -w "%{http_code}" "$revoke_url")
 [ "$code" = "404" ] || { echo "撤销后应 404，实际 $code"; exit 1; }
 echo "share-manage-ok: 列表可见 + 前缀撤销后立即失效"
 
-echo "e2e-share OK: 只读分享链接（CLI+Web 生成 / 列表与撤销 / 自包含 HTML / 无效 token 404）"
+# WASM 页分享：点「分享只读链接」→ 得到 URL → 列表显示前缀 → 点「撤销」→ 404
+# （v0.9.161 之前 WASM 没有分享入口 —— TUI / 桌面 / Web 都有）
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+wasm_script="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 150) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(200); }
+    return false;
+  };
+  const sessions = () => (window.s7_sessions_text ? window.s7_sessions_text() : '');
+  if (!(await wait(() => sessions().includes('claude')))) return 'FAIL no-session: ' + sessions();
+  const rows = sessions().split('\n').filter(Boolean);
+  const idx = rows.findIndex((l) => l.includes('claude'));
+  if (idx < 0 || !window.s7_select(idx)) return 'FAIL select';
+  if (!(await wait(() => (window.s7_results_text ? window.s7_results_text() : '').includes('测试通过')))) {
+    return 'FAIL no-results';
+  }
+  const btn = document.getElementById('results-share');
+  if (!btn) return 'FAIL no-share-button';
+  btn.click();
+  if (!(await wait(() => (document.getElementById('share-url')?.value || '').includes('/share/')))) {
+    return 'FAIL no-share-url: ' + (document.getElementById('share-url')?.value || '');
+  }
+  const url = document.getElementById('share-url').value;
+  if (!(await wait(() => (document.getElementById('share-list')?.textContent || '').includes('撤销')))) {
+    return 'FAIL no-list-row: ' + (document.getElementById('share-list')?.textContent || '');
+  }
+  return 'wasm-share-ok ' + url;
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_script" "" "!!document.getElementById('results-share')" \
+  >"$tmp/wasm-share.out" 2>"$tmp/wasm-share.err" \
+  || { echo "WASM 分享按钮失败"; tail -8 "$tmp/wasm-share.err"; exit 1; }
+wasm_line=$(grep -o "CDP-PASS.*" "$tmp/wasm-share.out" | tail -1)
+case "$wasm_line" in *wasm-share-ok*) ;; *) echo "WASM 分享结果异常: $wasm_line"; exit 1 ;; esac
+wasm_url=$(printf '%s\n' "$wasm_line" | sed -n 's/.*wasm-share-ok \(.*\)"/\1/p')
+status=$(curl -s -o "$tmp/wasm-share.html" -w "%{http_code}" "$wasm_url")
+[ "$status" = "200" ] || { echo "WASM 生成的分享链接返回 $status"; exit 1; }
+grep -q "Chorus 会话成果" "$tmp/wasm-share.html" || { echo "WASM 分享页缺少内容"; exit 1; }
+echo "wasm-share-ok: WASM 按钮生成链接并可打开"
+
+# WASM 页面撤销：点分享列表里的「撤销」→ 列表里消失 → 404
+wasm_prefix=$(printf '%s\n' "$wasm_url" | sed 's#.*/##' | cut -c1-8)
+wasm_revoke="(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, limit = 120) => {
+    for (let i = 0; i < limit; i++) { if (fn()) return true; await sleep(250); }
+    return false;
+  };
+  const listText = () => (document.getElementById('share-list')?.textContent || '');
+  // 新加载的 WASM 页没有自动拉分享列表 → 点页面的「刷新分享列表」按钮
+  const refresh = document.getElementById('share-refresh');
+  if (refresh) refresh.click();
+  if (!(await wait(() => listText().includes('${wasm_prefix}')))) return 'FAIL no-row: ' + listText();
+  const row = [...document.querySelectorAll('#share-list > div')]
+    .find((item) => (item.textContent || '').includes('${wasm_prefix}'));
+  if (!row) return 'FAIL row-missing';
+  row.querySelector('button').click();
+  if (!(await wait(() => !listText().includes('${wasm_prefix}')))) return 'FAIL revoke: ' + listText();
+  return 'wasm-share-revoke-ok';
+})()"
+node scripts/cdp-drive.mjs script \
+  "http://${http}/static/index.html?ws=ws://${ws_addr}&token=web-token" \
+  "$wasm_revoke" "" "!!document.getElementById('share-refresh')" \
+  >"$tmp/wasm-revoke.out" 2>"$tmp/wasm-revoke.err" \
+  || { echo "WASM 撤销分享失败"; tail -8 "$tmp/wasm-revoke.err"; exit 1; }
+grep -o "CDP-PASS.*" "$tmp/wasm-revoke.out" | tail -1
+code=$(curl -s -o /dev/null -w "%{http_code}" "$wasm_url")
+[ "$code" = "404" ] || { echo "WASM 撤销后应 404，实际 $code"; exit 1; }
+echo "wasm-share-revoke-ok: WASM 页面撤销后立即 404"
+
+echo "e2e-share OK: 只读分享链接（CLI+Web+WASM 生成 / 列表与撤销 / 自包含 HTML / 无效 token 404）"

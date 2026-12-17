@@ -9056,6 +9056,25 @@ rn）
   wasm 产物体积 250,836 → 251,029。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.160
 
+## V-2026-12-17-679 · WASM 没有分享链接（剩下的已声明缺口之一）
+
+- 上轮补了「含历史」；这轮补同一份缺口清单上的「分享链接 / 列表 / 撤销」。
+  TUI（S/L/X）/ 桌面（命令面板）/ Web（results-share + share-list）都有，WASM 没有。
+- 修复（**页面 JS，不增 wasm 字节** —— 与全局搜索一样走控制通道 JSON）：
+  1. 页面加 `results-share` / `share-url` / `share-list` / `share-refresh` DOM
+  2. `s7_share_create()` / `s7_share_list()` / `s7_share_revoke()` 直接发控制通道消息
+  3. onmessage 里按响应特征路由：`/share/` 或 `"token_prefix"` → 渲染
+  4. `e2e-share.sh`（原只有 CLI+Web）加 WASM 场景：选会话 → 点分享 → 得 URL →
+     curl 200 → 点列表的「撤销」→ 404
+     → **`CDP-PASS wasm-share-ok` / `wasm-share-revoke-ok`**
+  5. check-reachability 分享三行的 WASM 列 → 有证据；check-parity 分享行 → WASM；
+     snapshot 四端矩阵的 WASM「—」→ ✅；缺口提示只剩「清理已退出」
+- 中途 3 次调试：
+  - 响应匹配写成了 `includes('"/share/"')`（带引号）→ 永远不命中；改成 `includes('/share/')`
+  - 新加载的 WASM 页不自动拉分享列表 → revoke 场景先点「刷新分享列表」
+  - snapshot 矩阵的 WASM 格还是「—」→ check-docs 立刻报「标—但 check-parity 说该端有」
+- 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
