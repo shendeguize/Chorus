@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.160] - 2026-12-17
+
+### Added
+- **WASM 的「含历史」会话开关**（TUI `--all` / 桌面 `SetHistory` / Web `session-all` 都有）：
+  - lib.rs：`INCLUDE_HISTORY` 状态 + `set_include_history()` / `include_history()` 导出；
+    `sessions_refresh()` 发 `all:true`；历史会话行加 `| 历史` 标记
+  - **踩坑**：`all:true` 的 list 发出后，**另两处硬编码的 list 请求**（建会话后刷新、
+    认证后拉列表）又把列表覆盖成不含历史的 → 统一抽出 `send_list()` 读 `INCLUDE_HISTORY`
+  - 页面加「含历史」复选框；`e2e-wasm-resume.sh` 加历史场景：
+    等会话真正退出 → 重启 daemon → 默认不含历史 → 勾上 → 出现 `wasm-history` +「历史」
+    → **`CDP-PASS step-history-checkbox,step-history-visible`**
+  - `check-reachability` 的「历史会话」WASM 列从 `-` 改 `${WASM}:session-all`；
+    `check-parity` 加「历史会话」行（10 项 × 4 端）
+  - wasm 产物体积 250,836 → **251,029**（+193），同步 README/snapshot 的数字
+
 ## [0.9.159] - 2026-12-17
 
 ### Fixed
