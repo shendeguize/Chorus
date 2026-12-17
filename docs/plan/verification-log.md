@@ -9234,6 +9234,13 @@ rn）
   防止下次提取坏掉又静默少查（实改回旧 grep → 该保护立即报 1 个键）。
 - 查了全仓：其他 `[^\n]` 只在注释 + Python（语义正确）里。248 测试 ✓ audit 20/20 ✓
 
+## V-2026-12-17-691 · v0.9.167 发布（check-claims TUI 按键检查只看到 1/13 个键）
+
+- tag `v0.9.167` → **7/7 job 全部成功**；ci.yml（49983657148）9/9 成功。
+- 本版：check-claims 的 TUI 按键提取从 `[^\n]*`（POSIX ERE 里不是行尾！）
+  改成 awk 整段提取（13 个键）+ 数量下限保护（<5 个键即 FAIL）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.167
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
