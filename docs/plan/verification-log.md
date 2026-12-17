@@ -9209,6 +9209,13 @@ rn）
   也正是为这一类问题准备的。
 - 248 测试 ✓ check-docs ✓
 
+## V-2026-12-17-689 · v0.9.166 发布（audit-gates 项数自洽不再是真空检查）
+
+- tag `v0.9.166` → **7/7 job 全部成功**；ci.yml（49978245949）9/9 成功。
+- 本版：audit-gates 的「项数自洽」改为**运行门禁解析其真实 ok 行**
+  （此前 grep 源码里的字面量 → 动态变量 → claimed 永远为空 → 恒 ✓）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.166
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

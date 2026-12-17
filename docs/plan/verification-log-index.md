@@ -1,6 +1,6 @@
 # 验证日志索引
 
-共 **689** 条验证记录（按日期分组，由 `scripts/gen-verification-index.sh` 生成，**不要手工编辑**）。
+共 **690** 条验证记录（按日期分组，由 `scripts/gen-verification-index.sh` 生成，**不要手工编辑**）。
 完整内容见 [verification-log.md](verification-log.md)。
 
 ## 2026-12-10（286 条）
@@ -672,7 +672,7 @@
 - V-2026-12-16-652 · v0.9.146 发布（TUI 分享能力被矩阵写成「—」）
 - V-2026-12-16-653 · README 说四壳都在 CI 里端到端验证 —— 桌面壳其实没有
 
-## 2026-12-17（35 条）
+## 2026-12-17（36 条）
 
 - V-2026-12-17-654 · deadline 生效了：ws 测试失败在「10 秒没收到 JSON」
 - V-2026-12-17-655 · 第二次 subscribe 修了，接着撞上「续订回放不为空」的另一个竞态
@@ -709,3 +709,4 @@
 - V-2026-12-17-686 · ubuntu CI 偶发：trust_prompt_emits_single_approval_request（total=1 期望 2）
 - V-2026-12-17-687 · v0.9.165 发布（trust prompt flaky test 修复）
 - V-2026-12-17-688 · audit-gates 的「项数自洽」是真空的：它 grep 源码，而门禁打印动态变量
+- V-2026-12-17-689 · v0.9.166 发布（audit-gates 项数自洽不再是真空检查）
