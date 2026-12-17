@@ -9265,6 +9265,13 @@ rn）
   - 正常 README 5 个组合 → ok
 - 248 测试 ✓ check-docs ✓ audit 20/20 ✓
 
+## V-2026-12-17-693 · v0.9.168 发布（桌面快捷键检查改为修饰键精确判定）
+
+- tag `v0.9.168` → **7/7 job 全部成功**；ci.yml（49988627658）9/9 成功。
+- 本版：check-claims 第 2 节从「grep 最后字母」改成 modifier 精确判定
+  （Cmd→platform、Shift→shift、排除 `!platform` 否定形式）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.168
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
