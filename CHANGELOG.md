@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.165] - 2026-12-17
+
+### Fixed
+- **ubuntu CI 偶发失败**：`trust_prompt_emits_single_approval_request`
+  `assertion left == right failed: resolve 之后再次出现提示应重新发审批请求  left: 1 right: 2`。
+  v0.9.164 发布后 `rust (ubuntu-latest)` 红在这里（该轮没改 Rust 代码 → flaky）。
+  - **根因（时序竞争）**：测试脚本 `printf 提示; sleep 0.4; printf 提示; sleep 30`
+    靠 0.4 秒定时出第二条提示；若 CI 上首条提示被检测得晚（>0.4s），第二条已进
+    `output_bytes` → `resolve` 把 `resolved_at_bytes = output_bytes` → 之后没有新输出
+    → `output_bytes <= resolved_at` → 不再触发第二个审批 → total=1
+  - 修复：脚本改成 `printf 提示; while read l; do printf 提示; done`，
+    测试在 `emit_approval_resolved` 之后**显式写一行**触发第二条（不再依赖定时），
+    并轮询等 total>=2（替代固定 sleep 800ms）
+  - 本地连跑 5 次全过；session_e2e 17 个全过；248 测试 ✓
+
 ## [0.9.164] - 2026-12-17
 
 ### Fixed
