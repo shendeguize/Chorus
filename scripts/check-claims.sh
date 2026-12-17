@@ -9,13 +9,37 @@ cd "$(dirname "$0")/.."
 
 fail=0
 
-# 1) CLI 子命令：README 里 chorus-cli 示例用到的命令必须存在
+# 1) CLI 子命令：README 里的 chorus-cli 调用（bash 代码块）必须真的实现。
+#    **不能白名单**：旧版用 `grep -oE '...(list|create|...|pair)\b'` —— 只匹配**
+#    已知的**子命令名，于是在 README 里写一个不存在的 `boguscmd` 也照样 OK
+#    （v0.9.169 实测）。第 5 节对 getting-started 早就用的是「真提取 + 逐个比对」，
+#    这里改成同一做法。
 cli_src="crates/chorus-cli/src/main.rs"
 [ -f "$cli_src" ] || { echo "缺少 $cli_src"; exit 1; }
-miss=""
-for cmd in $(grep -oE 'chorus-cli[^|`]*' README.md | grep -oE '\b(list|create|send|resume|resize|events|doctor|diagnostics|export-results|export-html|share|share-list|share-revoke|config|storage|agents|search|info|audit|kill|plugins|vault|pair)\b' | sort -u); do
-  grep -q "\"$cmd\" =>" "$cli_src" || miss="$miss $cmd"
-done
+miss=$(python3 - README.md "$cli_src" <<'PY'
+import pathlib, re, sys
+readme, src = pathlib.Path(sys.argv[1]).read_text(), pathlib.Path(sys.argv[2]).read_text()
+cmds = set()
+for block in re.findall(r"```bash\n(.*?)```", readme, re.S):
+    block = block.replace("\\\n", " ")   # 反斜杠续行（README:78 有）
+    for line in block.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        toks = line.split()
+        idx = next((k for k, t in enumerate(toks) if t.endswith("chorus-cli")), None)
+        if idx is None:
+            continue
+        i = idx + 1
+        while i < len(toks) and toks[i].startswith("-"):
+            i += 2 if i + 1 < len(toks) and not toks[i + 1].startswith("-") else 1
+        if i < len(toks) and re.fullmatch(r"[a-z][a-z-]+", toks[i]):
+            cmds.add(toks[i])
+missing = sorted(c for c in cmds if f'"{c}" =>' not in src)
+if missing:
+    print(" ".join(missing))
+PY
+)
 if [ -n "$miss" ]; then
   echo "FAIL README 提到但 CLI 未实现的子命令:$miss"; fail=1
 else

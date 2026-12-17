@@ -9272,6 +9272,24 @@ rn）
   （Cmd→platform、Shift→shift、排除 `!platform` 否定形式）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.168
 
+## V-2026-12-17-694 · check-claims 的 README CLI 子命令检查是白名单 —— 写个 boguscmd 也 OK
+
+- 上轮修了桌面快捷键的「只看最后字母」；这轮看同一脚本第 1 节（CLI 子命令）：
+  ```bash
+  for cmd in $(grep -oE 'chorus-cli[^|`]*' README.md | grep -oE '\b(list|create|...|pair)\b'); do
+  ```
+  它只从 README 中**抓已知子命令名的白名单**。于是在「常用 CLI」一节里插一行
+  `chorus-cli ... boguscmd`：**check-claims 仍 ok**（白名单里没有 boguscmd，压根不查）。
+- 讽刺的是第 5 节对 getting-started.md 早就用了非白名单的「真提取」，
+  注释还写着「不能用白名单——那会漏掉文档瞎写了一个命令」。
+- 修复：第 1 节改成同款真提取（python）—— 扫 README 的 bash 代码块，
+  把 `chorus-cli` 后第一个非选项词当子命令，逐个对 crates/chorus-cli/src/main.rs
+  的 `"<cmd>" =>` 匹配。
+  注意 README:78 有**反斜杠续行**（子命令在下一行）→ 先 `replace('\\\n',' ')` 拼行。
+- 反向验证：README 插 `boguscmd` → `FAIL README 提到但 CLI 未实现的子命令:boguscmd`；还原 → ok。
+- 全仓 grep 白名单：只剩这两处注释。
+- 248 测试 ✓ check-docs ✓ audit 20/20 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
