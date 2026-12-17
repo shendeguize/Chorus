@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.168] - 2026-12-17
+
+### Fixed
+- **桌面快捷键检查只看最后一个字母 —— 假造的 `Cmd+Shift+X` 也能通过**：
+  check-claims 第 2 节只做 `grep -q "\"$last\"" app.rs`（最后字母出现过即可），
+  而 app.rs 里 `"x"` 这类普通键字面量到处都是 → 编一个 README 没有的 Cmd+Shift+X 也通过。
+  - 改成 **modifier 精确判定**：Cmd → `modifiers.platform`，Shift → `modifiers.shift`，
+    要求**同一行**同时含两者的条件与 `key == "x"`（或 `"x" if ...` 形式）
+  - 排除 `!event.keystroke.modifiers.platform` 的否定形式（实测 Cmd+F 曾误通过 ——
+    它匹配到了 `"f" if !event.keystroke.modifiers.platform =>` 那行）
+  - 中途踩一次：`Cmd+Shift+X` 的 `parts[1:-1]` 里没有 platform（Cmd 是 parts[0]）→
+    落 else 被当 ok；把 parts[0]=='cmd' 映射成 platform 才对
+  - 反向验证：假 `Cmd+Shift+X` → FAIL；假 `Cmd+F` → FAIL；正常 5 个组合 → ok
+  - 248 测试 ✓ check-docs ✓ audit 20/20 ✓
+
 ## [0.9.167] - 2026-12-17
 
 ### Fixed
