@@ -9143,6 +9143,28 @@ rn）
   WASM 创建后状态文案改为 create 响应驱动 + `step-wasm-create-status` 断言。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.163
 
+## V-2026-12-17-685 · check-docs 的 exit 1 在第 783 行：后面 9 道门禁失败了也只打印 OK
+
+- 起因：想给「提取锚点丢了 → 门禁静默跳过」加检查。写完（把 README 的
+  「8 个 spike」改成「八个 spike」→ spike_claim 为空 → 该门禁蒸发，check-docs 仍 OK），
+  反向验证时发现 **FAIL 打出来了但 rc=0**。
+- **根因**：`check-docs` 的 `if [ "$fail" -ne 0 ]; then … exit 1; fi` 在**第 783 行**，
+  而后面还有 9 道门禁（四端矩阵交叉校验 / 类别统计 / 运行方式列 / 提取锚点 / …
+  全是 v0.9.139–v0.9.164 陆续加的）。它们在 `exit 1` **之后**才跑 ——
+  `fail=1` 被设了，但没人再看它，脚本照旧 `echo "check-docs OK"` + exit 0。
+  **这 9 道门禁的失败从未影响过退出码。**
+- 修复：把 exit-1 块移到**脚本最末尾**（`echo check-docs OK` 之前），统一收尾。
+- 新增门禁（提取锚点存在性）：check-docs 有十几处「grep 出文档数字再和实际比」，
+  文档措辞一变 grep 抓不到就**静默跳过**。逐个断言 5 个关键锚点（spike / doctor /
+  perf 复测 / E2E 头行 / README 脚本数）必须能提取到，否则 FAIL。
+- 反向验证：改 spike 措辞 → `FAIL check-docs 的提取锚点缺失…` 且 **rc=1**（修前 rc=0）。
+  改「类别统计」→ rc=1。
+- audit-gates 新增 probe「check-docs 末段门禁（exit 之后）」：
+  破坏 e2e-coverage 的类别统计 → 必须红。**audit 19 → 20 项，20/20 有效。**
+  （原「末段门禁」probe 破坏的是 spike 数，那在 exit 块**之前**，测的其实不是末段）
+- 对比证据：把旧版 check-docs 的同一处破坏跑一遍 → **rc=0**（证明修复前确实失败）。
+- 248 测试 ✓ check-docs ✓ audit-gates 20/20 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

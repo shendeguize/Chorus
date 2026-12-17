@@ -92,6 +92,15 @@ probe "check-docs 末段门禁" "scripts/check-docs.sh" \
   "sed -i.bak 's/\*\*8 个 spike\*\*/**6 个 spike**/' README.md" \
   "mv -f README.md.bak README.md"
 
+# v0.9.164 实测：上面的「spike 数」门禁在 check-docs 的 exit-1 块**之前** ——
+# 它通过，但 exit-1 块后面那 9 道门禁（四端矩阵交叉校验 / 类别统计 / 运行方式列 /
+# 提取锚点…）即使 fail=1 也照样打印 check-docs OK 并 exit 0（exit-1 在第 783 行，
+# 门禁还没跑完就检查过了）。
+# 这个 probe 专门破坏**最后一段**的一个门禁（e2e-coverage 的类别统计），确认真的会红。
+probe "check-docs 末段门禁（exit 之后）" "scripts/check-docs.sh" \
+  "sed -i.bak 's/- 界面与搜索：24/- 界面与搜索：22/' docs/plan/e2e-coverage.md" \
+  "mv -f docs/plan/e2e-coverage.md.bak docs/plan/e2e-coverage.md"
+
 # README 技术断言：塞一句「本项目使用 Keychain」但没有实现，必须被拦下
 probe "check-claims-readme" "scripts/check-claims-readme.sh" \
   "cp README.md README.md.auditbak && printf '\n本项目凭据只存 OS Keychain。\n' >> README.md" \

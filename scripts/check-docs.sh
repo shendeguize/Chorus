@@ -780,10 +780,6 @@ else
   echo "FAIL ACP 握手缺少超时保护（子进程不回话会永久阻塞，曾挂 85 分钟）"; fail=1
 fi
 
-if [ "$fail" -ne 0 ]; then
-  echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
-  exit 1
-fi
 # 门禁失败时不得再打印 ok 行。
 # v0.9.133 实测两个：(a) [ "$fail" = "0" ] && item_count=... 短路后下一行仍 echo "ok ..."；
 # (b) 更糟的是 `${item_count}` 未赋值 → set -u 直接 unbound variable，把 FAIL 信息顶掉。
@@ -1004,4 +1000,30 @@ if bad:
 print('ok   四端能力矩阵的「—」与代码一致，且与 check-parity 矩阵不矛盾')
 PY
 
+# 提取锚点必须存在：check-docs 有十几处「从文档里 grep 出一个数字，再和实际比」的
+# 门禁。如果文档措辞变了、grep 抓不到（空字符串），那些门禁就**静默跳过**还打印 OK。
+# 实测 v0.9.164：把 README 的「8 个 spike」改成「八个 spike」→ spike_claim 为空 →
+# 整个 spike 门禁消失，check-docs 依旧 OK。
+# 这里把这些锚点逐个断言「能提取到」，提取不到即 FAIL（措辞可以被改，但门禁不能蒸发）。
+missing_anchors=""
+[ -n "${spike_claim:-}" ] || missing_anchors="$missing_anchors spike计数([0-9]+ 个 spike)"
+[ -n "${doctor_claims:-}" ] || missing_anchors="$missing_anchors doctor项数"
+[ -n "${perf_ver:-}" ] || missing_anchors="$missing_anchors 性能复测版本(回归复测 vX.Y.Z)"
+[ -n "${declared_e2e:-}" ] || missing_anchors="$missing_anchors E2E头行(ci.sh --e2e 运行 N)"
+[ -n "${script_claims:-}" ] || missing_anchors="$missing_anchors README脚本数(（N 个脚本)"
+if [ -n "$missing_anchors" ]; then
+  echo "FAIL check-docs 的提取锚点缺失（对应门禁会静默跳过）:$missing_anchors"
+  fail=1
+else
+  echo "ok   提取锚点齐全（spike/doctor/perf/E2E头行/README脚本数 均能提取）"
+fi
+
+# 收尾统一退出：v0.9.132 的那次「让 check-docs 真的失败」只把 exit 1 放在当时的位置；
+# 之后新增的门禁（四端矩阵交叉校验、类别统计、运行方式列、提取锚点…9 道）都被
+# 插在它**后面**，于是它们即使 fail=1 也会打印 check-docs OK 并 exit 0。
+# v0.9.164 把这 9 道门禁的失败真正接到退出码上（必须放在所有门禁之后）。
+if [ "$fail" -ne 0 ]; then
+  echo "文档事实校验失败：请同步 README / docs/plan 与实际状态"
+  exit 1
+fi
 echo "check-docs OK"
