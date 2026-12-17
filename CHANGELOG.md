@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.161] - 2026-12-17
+
+### Added
+- **WASM 的分享链接**（TUI `S`/`L`/`X`、桌面命令面板、Web `results-share` 都有；WASM 没有）：
+  - 页面 JS 走控制通道 JSON（与全局搜索同款，**不增 wasm 字节**）：
+    `results-share` / `share-url` / `share-list` / `share-refresh` DOM +
+    `s7_share_create()` / `s7_share_list()` / `s7_share_revoke()`
+  - onmessage 按响应特征路由（`/share/` 或 `"token_prefix"`）
+  - `e2e-share.sh`（原只有 CLI+Web）加 WASM 场景：生成 → curl 200 → 撤销 → 404
+    → **`CDP-PASS wasm-share-ok` / `wasm-share-revoke-ok`**
+  - `check-reachability` 分享三行 WASM 列 → 有证据；`check-parity` 分享行 → WASM；
+    snapshot 四端矩阵的 WASM「—」→ ✅；WASM 已声明缺口只剩「清理已退出」
+
+### 调试记录
+响应匹配写成 `includes('"/share/"')`（带引号）永远不命中 → 改 `includes('/share/')`；
+新加载的 WASM 页不自动拉分享列表 → revoke 场景先点「刷新分享列表」。
+
 ## [0.9.160] - 2026-12-17
 
 ### Added
