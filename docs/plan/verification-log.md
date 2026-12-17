@@ -9135,6 +9135,14 @@ rn）
   之后连跑 3 次通过。
 - 248 测试 ✓ check-docs ✓ audit-gates 19/19 ✓
 
+## V-2026-12-17-684 · v0.9.163 发布（E2E 的 FAIL 终于会让 CI 红了）
+
+- tag `v0.9.163` → **7/7 job 全部成功**；ci.yml（49963056859）9/9 成功。
+- 本版：cdp-drive 的 `judgeScriptResult` 把 `/^FAIL\b/` 判失败（44/79 处 E2E 的失败
+  分支此前形同虚设）；加 `--self-test` 与 `check-cdp-drive.sh`（audit-gates 19/19）；
+  WASM 创建后状态文案改为 create 响应驱动 + `step-wasm-create-status` 断言。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.163
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
