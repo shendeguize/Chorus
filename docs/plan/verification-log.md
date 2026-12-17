@@ -9075,6 +9075,14 @@ rn）
   - snapshot 矩阵的 WASM 格还是「—」→ check-docs 立刻报「标—但 check-parity 说该端有」
 - 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-680 · v0.9.161 发布（WASM 也有分享链接）
+
+- tag `v0.9.161` → **7/7 job 全部成功**；ci.yml（49949536359）9/9 成功。
+- 本版：WASM 页加分享链接（create/list/revoke，页面 JS 走控制通道）；
+  e2e-share 加 WASM 场景（生成→200→撤销→404）；
+  check-reachability/parity 的分享行 WASM 有证据；snapshot 矩阵 WASM 格 ✅。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.161
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
