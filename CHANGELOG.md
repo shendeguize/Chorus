@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.9.166] - 2026-12-17
+
+### Fixed
+- **`audit-gates.sh` 的「项数自洽」检查是真空的**：它用
+  `grep -oE 'ok   [^（]*（[0-9]+ (项|类)'` **从源码**抽数字，但三个门禁
+  （parity / reachability / hints）的 ok 行现在是 `${item_count}` 动态变量 →
+  源码里 grep 不到 → `claimed` 永远为空 → 每项都打印「✓ 项数自洽」。**它从来不会失败。**
+  - 反向验证（修前）：把 check-parity 的 ok 行写死「99 项」→ audit-gates 仍 ✓
+  - 修复：**运行门禁并解析真实的 ok 行输出**；解析不到数字也明确报错
+  - 反向验证（修后）：写死 99 → `✗ 声称与实际不符: check-parity.sh 声称 99，实际矩阵 11 条`
+  - audit-gates 20/20 仍有效；248 测试 ✓ check-docs ✓
+
 ## [0.9.165] - 2026-12-17
 
 ### Fixed
