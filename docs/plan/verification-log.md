@@ -9184,6 +9184,13 @@ rn）
 - 注：试图反向验证「去掉 approval_pending 去重」时测试仍过 —— 因为还有第二道
   `resolved_at_bytes` 守卫；两层的时序太紧，本次没做有效反证（记录在案）。
 
+## V-2026-12-17-687 · v0.9.165 发布（trust prompt flaky test 修复）
+
+- tag `v0.9.165` → **7/7 job 全部成功**；ci.yml（49972707744）9/9 成功。
+- 本版：`trust_prompt_emits_single_approval_request` 改成确定性（脚本 while read +
+  resolve 后显式写一行触发第二条提示 + 轮询等 total>=2）—— 修 ubuntu CI 的偶发 total=1。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.165
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

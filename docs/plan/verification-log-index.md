@@ -1,6 +1,6 @@
 # 验证日志索引
 
-共 **687** 条验证记录（按日期分组，由 `scripts/gen-verification-index.sh` 生成，**不要手工编辑**）。
+共 **688** 条验证记录（按日期分组，由 `scripts/gen-verification-index.sh` 生成，**不要手工编辑**）。
 完整内容见 [verification-log.md](verification-log.md)。
 
 ## 2026-12-10（286 条）
@@ -672,7 +672,7 @@
 - V-2026-12-16-652 · v0.9.146 发布（TUI 分享能力被矩阵写成「—」）
 - V-2026-12-16-653 · README 说四壳都在 CI 里端到端验证 —— 桌面壳其实没有
 
-## 2026-12-17（33 条）
+## 2026-12-17（34 条）
 
 - V-2026-12-17-654 · deadline 生效了：ws 测试失败在「10 秒没收到 JSON」
 - V-2026-12-17-655 · 第二次 subscribe 修了，接着撞上「续订回放不为空」的另一个竞态
@@ -707,3 +707,4 @@
 - V-2026-12-17-684 · v0.9.163 发布（E2E 的 FAIL 终于会让 CI 红了）
 - V-2026-12-17-685 · check-docs 的 exit 1 在第 783 行：后面 9 道门禁失败了也只打印 OK
 - V-2026-12-17-686 · ubuntu CI 偶发：trust_prompt_emits_single_approval_request（total=1 期望 2）
+- V-2026-12-17-687 · v0.9.165 发布（trust prompt flaky test 修复）
