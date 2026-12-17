@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.9.169] - 2026-12-17
+
+### Fixed
+- **check-claims 的 README CLI 子命令检查是白名单 —— 写个 `boguscmd` 也 OK**：
+  ```bash
+  for cmd in $(grep -oE 'chorus-cli[^|`]*' README.md | grep -oE '\b(list|create|...|pair)\b')
+  ```
+  它只抓**已知**子命令名；在「常用 CLI」一节里插一行 `chorus-cli ... boguscmd` 仍 ok。
+  第 5 节对 getting-started 早就用的是非白名单的「真提取」，注释还写着
+  「不能用白名单——那会漏掉文档瞎写了一个命令」。
+  - 修复：第 1 节改成同款真提取（python，扫 bash 代码块，`chorus-cli` 后第一个
+    非选项词 → 对 `crates/chorus-cli/src/main.rs` 的 `"<cmd>" =>` 匹配）
+  - 注意 README:78 有**反斜杠续行**（子命令在下一行）→ 先拼行
+  - 反向验证：README 插 `boguscmd` → `FAIL README 提到但 CLI 未实现的子命令:boguscmd`
+
 ## [0.9.168] - 2026-12-17
 
 ### Fixed
