@@ -9191,6 +9191,24 @@ rn）
   resolve 后显式写一行触发第二条提示 + 轮询等 total>=2）—— 修 ubuntu CI 的偶发 total=1。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.165
 
+## V-2026-12-17-688 · audit-gates 的「项数自洽」是真空的：它 grep 源码，而门禁打印动态变量
+
+- 顺着上轮「check-docs 的 exit 位置」继续查 `audit-gates.sh` 的其它检查。
+  audit-gates 有一节「门禁自己声称的项数必须与实际矩阵条目一致」（v0.9.xxx 加），
+  它用 `grep -oE 'ok   [^（]*（[0-9]+ (项|类)'` **从源码**里抽数字。
+- **实测**：三个门禁的 ok 行现在都是 `${item_count}`（动态变量，v0.9.x 起），
+  源码里 grep 不到数字 → `claimed` 永远为空 → 每项都走 else 打印「✓ 项数自洽」。
+  **这个检查从来不会失败。**
+- 反向验证：把 check-parity 的 ok 行改成写死的「99 项」，audit-gates 仍 ✓ 项数自洽。
+- 修复：**改成运行门禁并解析它真实的 ok 行输出**（`./scripts/<gate> | grep '^ok'`）。
+  若解析不到数字 → 明确报「✗ 找不到 N 项/类的数字」（防止前缀格式再变回真空）。
+- 反向验证（修后）：check-parity ok 行写死 99 → `✗ 声称与实际不符: check-parity.sh 声称 99，实际矩阵 11 条`；
+  恢复 → `✓ 项数自洽: check-parity.sh（11 条）`。audit-gates 20/20 仍有效。
+- 顺带检查：check-claims.sh 的 TUI 按键类目在措辞变化时靠 set -e 在 grep 处**异常退出 1**
+  （不是静默通过）—— 不是真空的。check-docs 的 `提取锚点存在` 门禁（上轮加）
+  也正是为这一类问题准备的。
+- 248 测试 ✓ check-docs ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

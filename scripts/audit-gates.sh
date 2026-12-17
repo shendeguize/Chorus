@@ -168,9 +168,15 @@ while IFS= read -r pair; do
     inside && $0 != "" && substr($0, 1, 1) != "#" { n++ }
     END { print n + 0 }
   ' "scripts/$gate")
-  # 输出里声称的数字（若已改成动态变量则跳过）
-  claimed=$(grep -oE 'ok   [^（]*（[0-9]+ (项|类)' "scripts/$gate" | grep -oE '[0-9]+' | head -1)
-  if [ -n "$claimed" ] && [ "$claimed" != "$actual" ]; then
+  # 输出里声称的数字 —— **要运行门禁看它的 ok 行**，不能 grep 源码。
+  # v0.9.165 实测：三个门禁的 ok 行都是 `${item_count} 项` 动态变量，
+  # 源码里 grep 'ok   ...（[0-9]+ 项' 永远为空 → claimed 空 → 每项都「✓ 项数自洽」。
+  # 这个检查是真空的。改成运行门禁并解析它打印的数字。
+  claimed=$("./scripts/$gate" 2>/dev/null | grep -oE '^ok .*（[0-9]+ (项|类)' | grep -oE '[0-9]+' | head -1)
+  if [ -z "$claimed" ]; then
+    echo "  ✗ ${gate} 的 ok 行里找不到「N 项/类」的数字（前缀格式变了？）"
+    fail=$((fail + 1))
+  elif [ "$claimed" != "$actual" ]; then
     echo "  ✗ 声称与实际不符: ${gate} 声称 ${claimed}，实际矩阵 ${actual} 条"
     fail=$((fail + 1))
   else
