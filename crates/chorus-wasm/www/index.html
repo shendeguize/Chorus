@@ -28,6 +28,7 @@
     <option value="interrupted">interrupted</option>
     <option value="exit">exit</option>
   </select>
+  <label style="font-size:11px"><input type="checkbox" id="session-all"> 含历史</label>
 </div>
 <div id="session-list" style="font-size:12px;margin-bottom:6px"></div>
 <div id="pty-size" style="color:#888;font-size:11px"></div>
@@ -675,6 +676,17 @@ function syncPtySize() {
 }
 window.s7_sync_size = () => syncPtySize();
 window.s7_sessions_refresh = () => { instance.exports.sessions_refresh(); return true; };
+// 「含历史」复选框：与 Web 的 session-all 同义（TUI --all / 桌面 SetHistory 也有）。
+// v0.9.160 之前 WASM 页无法看到已退出的历史会话。
+window.s7_set_include_history = (enabled) => {
+  if (!instance) return false;
+  instance.exports.set_include_history(enabled ? 1 : 0);
+  instance.exports.sessions_refresh();
+  return true;
+};
+window.s7_include_history = () => (instance && instance.exports.include_history ? instance.exports.include_history() === 1 : false);
+const allBox = document.getElementById("session-all");
+if (allBox) allBox.onchange = () => window.s7_set_include_history(!!allBox.checked);
 window.s7_resume = (id) => {
   const bytes = encoder.encode(id);
   const ptr = writeInto(bytes);

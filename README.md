@@ -40,7 +40,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 >
 > 验证规模：**248 个测试**、**90 组 E2E**（含 4 组真实 claude 二进制链路）、**8 个 spike**（`ci.sh --spikes` 运行其中 5 个）。本地门禁：
 > `scripts/ci.sh --cross --spikes --e2e`；稳定性体检：`scripts/ci-repeat.sh 2 --e2e --strict-latency`（**必须带 `--e2e`**，否则 `--strict-latency` 不生效）。
-> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（677 条）。
+> 验证记录索引见 [verification-log-index.md](docs/plan/verification-log-index.md)（678 条）。
 >
 > **已知限制**：**Windows 上 daemon 尚未实现**（需要 Job Object 做进程树回收，见 ADR 0020），
 > 二进制能编译但**一运行就退出**并打印说明 —— 即 Windows 目前无法实际使用，
@@ -48,7 +48,7 @@ Chorus 是一个全栈 Rust 的 Agent 编排与管控层：它不提供模型、
 > **Linux 上没有桌面壳**（GPUI 的传递依赖 `xattr 0.2.3` 在 Linux 编译失败，
 > 见 ADR 0013）：daemon / CLI / TUI / Web 四件都完整可用，只是没有原生窗口界面。
 > Kotlin/Android 绑定未构建（缺 JDK）；
-> WASM 体积接近门禁（249KB/260KB），新能力优先走 Web 壳。
+> WASM 体积接近门禁（251KB/260KB），新能力优先走 Web 壳。
 >
 > **桌面壳中文输入法（IME）已接通**：自定义 Element + `EntityInputHandler`，
 > 系统输入法可工作（组合中 Esc 取消、Enter 不误发送、组字区下划线），

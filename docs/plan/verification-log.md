@@ -9024,6 +9024,30 @@ rn）
   check-interactive 加 WASM 页 17 个按钮的 onclick 绑定检查。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.159
 
+## V-2026-12-17-677 · WASM 没有「含历史」会话（TUI --all / 桌面 SetHistory / Web session-all 都有）
+
+- 上轮给 check-reachability 加 WASM 列时，把「历史会话」标成了已声明缺口 `-`。
+  这轮把它补上（和 prompt hint / 静默 / 断连 / 中断 同一条路）。
+- 修复：
+  1. `chorus-wasm/src/lib.rs`：`INCLUDE_HISTORY` 状态 + `set_include_history()` /
+     `include_history()` 导出；`sessions_refresh()` 发 `all:true`；
+     **历史会话行加 `| 历史` 标记**（与 Web「历史」标签一致）
+  2. **踩坑**：`all:true` 的 list 发出去之后，**另外两处硬编码的 list 请求**
+     （lib.rs:1191 的「建会话后刷新」、1239 的「认证后拉列表」）又把列表覆盖成
+     不含历史的 → 勾选「含历史」后看不到历史会话。统一抽成 `send_list()`
+     读 `INCLUDE_HISTORY`，三处都走它。
+  3. WASM 页加「含历史」复选框 + `s7_set_include_history()` / `s7_include_history()`
+  4. `e2e-wasm-resume.sh` 加第二部分：建会退出的会话 → 等它真的退出（
+     `list` 没有但 `list --all` 有）→ 重启 daemon → 页面先断言**默认不含**历史 →
+     勾上复选框 → 列表出现 `wasm-history` + 「历史」标记
+     → **`CDP-PASS step-history-checkbox,step-history-visible`**
+  5. `check-reachability.sh` 的「历史会话」WASM 列从 `-` 改为 `${WASM}:session-all`；
+     `check-parity.sh` 加「历史会话」行（10 项 × 4 端）
+  6. wasm 产物体积 250,836 → **251,029**（+193），同步 README/snapshot 的数字
+- 中途 e2e 两次失败：一次是「默认不该有历史」断言撞到 interrupted 会话（
+  等它真正退出才对）；一次是上面那个 list 覆盖坑。
+- 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

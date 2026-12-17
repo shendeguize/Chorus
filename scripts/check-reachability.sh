@@ -38,7 +38,7 @@ done <<MATRIX
 # 能力|CLI|桌面|Web|TUI|WASM
 创建会话|${CLI}:create|${DESK}:CreateSession|${WEB}:cmd: "create"|${TUI}:create|${WASM}:wasm-agent-create
 会话列表|${CLI}:list|${DESK}:list_health_with|${WEB}:cmd: "list"|${TUI}:list_with|${WASM}:sessions_refresh
-历史会话|${CLI}:want_all|${DESK}:SetHistory|${WEB}:session-all|${TUI}:include_history|-
+历史会话|${CLI}:want_all|${DESK}:SetHistory|${WEB}:session-all|${TUI}:include_history|${WASM}:session-all
 发送输入|${CLI}:send|${DESK}:SendRaw|${WEB}:cmd: "input"|${TUI}:write|${WASM}:s7_send
 中断会话|${CLI}:kill|${DESK}:SendRaw|${WEB}:id="interrupt"|${TUI}:interrupt|${WASM}:id="interrupt"
 审批响应|${CLI}:approve|${DESK}:ResolveApproval|${WEB}:approval-resolve|${TUI}:approve|${WASM}:s7_approval_resolve
@@ -63,7 +63,7 @@ MATRIX
 # WASM 的已声明缺口（`-`）必须有说法：这些都是体积受限 / 尚未做。
 # history / prune / share / 设备列表 —— WASM 是只读+基本控制的最小壳。
 if [ "$fail" = "0" ]; then
-  echo "（WASM 已声明缺口：历史会话 / 清理已退出 / 分享链接 / 分享列表 / 分享撤销）"
+  echo "（WASM 已声明缺口：清理已退出 / 分享链接 / 分享列表 / 分享撤销）"
 fi
 
 # 失败时不再打印 ok 行（旧写法里 item_count 的赋值被 `[ "$fail" = "0" ] &&` 短路、

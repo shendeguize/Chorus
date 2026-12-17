@@ -24,6 +24,9 @@ mod wasm_impl {
     static mut TOKEN: String = String::new();
     static mut LAST_SERVER: String = String::new();
     static mut AUTHED: bool = false;
+    /// 是否在 list 里附带磁盘上的历史会话（TUI --all / 桌面 SetHistory / Web session-all 都有；
+    /// v0.9.160 之前 WASM 没有）。
+    static mut INCLUDE_HISTORY: bool = false;
     static mut SESSION_COUNT: usize = 0;
     static mut SESSION_IDS: Vec<String> = Vec::new();
     static mut CURRENT: usize = usize::MAX;
@@ -697,10 +700,37 @@ mod wasm_impl {
         u32::from(chorus_proto::PROTO_MAJOR)
     }
 
+    /// 发 list 请求：统一在这里读 INCLUDE_HISTORY，别处不得硬编码 list 载荷
+    /// （否则会把「含历史」的结果覆盖成不含历史的）。
+    fn send_list() {
+        let all = unsafe { INCLUDE_HISTORY };
+        let payload = if all {
+            "{\"cmd\":\"list\",\"health\":true,\"all\":true}"
+        } else {
+            "{\"cmd\":\"list\",\"health\":true}"
+        };
+        send(payload, CTRL);
+    }
+
     /// 刷新会话列表。
     #[no_mangle]
     pub extern "C" fn sessions_refresh() {
-        send("{\"cmd\":\"list\",\"health\":true}", CTRL);
+        send_list();
+    }
+
+    /// 是否包含历史会话（磁盘上已退出、不在内存里的）。
+    #[no_mangle]
+    pub extern "C" fn set_include_history(enabled: i32) {
+        unsafe { INCLUDE_HISTORY = enabled != 0 };
+    }
+
+    #[no_mangle]
+    pub extern "C" fn include_history() -> i32 {
+        if unsafe { INCLUDE_HISTORY } {
+            1
+        } else {
+            0
+        }
     }
 
     /// 拉取 agent 适配器探测结果。
@@ -1168,7 +1198,7 @@ mod wasm_impl {
                 if value.get("resumed_from").is_some() {
                     unsafe { PENDING_SELECT = session.to_string() };
                 }
-                send("{\"cmd\":\"list\",\"health\":true}", CTRL);
+                send_list();
             }
             if value.get("ok").and_then(Value::as_bool) == Some(false) {
                 if let Some(error) = value.get("error").and_then(Value::as_str) {
@@ -1216,7 +1246,7 @@ mod wasm_impl {
         }
         if value.get("authenticated").and_then(Value::as_bool) == Some(true) && channel == CTRL {
             unsafe { AUTHED = true };
-            send("{\"cmd\":\"list\",\"health\":true}", CTRL);
+            send_list();
         }
         if channel == CTRL {
             if let Some(agents) = value.get("agents").and_then(Value::as_array) {
@@ -1284,6 +1314,14 @@ mod wasm_impl {
                             .unwrap_or(false)
                         {
                             text.push_str("| 需审批");
+                        }
+                        // 历史会话（磁盘上的）：带 `历史` 标记，与 Web 的「历史」标签一致
+                        if row
+                            .get("historical")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                        {
+                            text.push_str("| 历史");
                         }
                         text
                     })
