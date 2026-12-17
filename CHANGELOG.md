@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.9.163] - 2026-12-17
+
+### Fixed
+- **`cdp-drive.mjs` 不检查脚本返回的 `FAIL` —— 44/79 处 E2E 的失败分支从来没让 CI 红过**。
+  script 模式只检查 `mustContain` 子串；调用方 79 处里 **44 处传空 mustContain**（`""`），
+  于是 289 处 `return 'FAIL ...'` 被原样打印成 `CDP-PASS script result="FAIL ..."` 并 **exit 0**
+  - 判定抽成纯函数 `judgeScriptResult(text, mustContain)`：`/^FAIL\b/` → 失败
+  - 加 `--self-test`（不依赖 Chrome，6 case）；新增 `scripts/check-cdp-drive.sh` 接进 check-docs；
+    audit-gates 加 probe（**18 → 19 项，19/19 有效**）
+  - 修完跑了 13 个 cdp-drive 相关 E2E（wasm×8 / cross-shell×5 / share / storage /
+    doctor / web-reconnect）**全部通过** —— 没有历史失败被这个洞掩盖
+- **WASM 创建会话后状态文案永停「正在创建…」**（与上轮 Web prune 同坑）：
+  改成用 create 响应（`worktree`+`session` 字段）驱动状态更新；
+  `e2e-cross-shell-health` 加 `step-wasm-create-status` 断言
+  - 中途先试过 tick 轮询 `LAST_SESSION` —— 那是共享状态（results 轮询也写），
+    时序上会错过 → 3 次里失败 1 次。改响应驱动后连跑 3 次通过
+
 ## [0.9.162] - 2026-12-17
 
 ### Added
