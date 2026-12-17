@@ -33,6 +33,9 @@ chorus-daemon --socket /tmp/chorus.sock --data-dir ~/.chorus/data &
 chorus-cli --socket /tmp/chorus.sock doctor    # 10 项 daemon 自检 + 2 项客户端检查
 ```
 
+全新环境（还没装插件）应看到 **0 条 `[warn]`**：插件是可选的，`plugins` / `plugin_trust`
+两行会写成 `[ok] 未安装插件（可选）`。装了插件却没配信任根时才 `[warn]`。
+
 ## 第 2 步：创建一个会话
 
 先用 `shell` 排除 agent 因素，确认链路通畅：

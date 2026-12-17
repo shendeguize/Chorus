@@ -9297,6 +9297,27 @@ rn）
   非选项词再对 `"<cmd>" =>` 匹配」，并处理反斜杠续行。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.169
 
+## V-2026-12-17-696 · 新用户第一次 doctor 必然 2 条 warn：插件是「可选」的，不该告警
+
+- 本轮换回真实用户视角：在**全新环境**（无插件目录）跑 `doctor`：
+  ```
+  [warn] plugins: audit_entries=0 trust_roots=0
+  [warn] plugin_trust: 未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）
+  ```
+  成功退出（rc 0），但**两条 warn 会让新用户以为环境坏了**（插件是可选项）。
+- 修复（daemon `doctor_report`）：
+  - 新增 `plugin_entries = plugins.list().len()`
+  - `plugin_entries == 0` → 两行都 `ok`，文案说明「未安装插件（可选）/无需签名信任根」
+  - `plugin_entries > 0` → 沿用旧逻辑（无审计条目 warn、无信任根 warn）
+  - 实测：fresh doctor warn 0 条；装了插件没信任根 → 仍 `[warn] plugin_trust` / `[ok] plugins aud=1`
+- e2e-doctor 更新 + 扩展：
+  - 旧断言 `grep "未配置插件签名信任根"` 在无插件时不再成立 → 改为断言
+    `[ok] plugin_trust: 未安装插件，无需签名信任根` 且**无 `[warn] plugin_trust`**
+  - 新增「装了插件但没信任根 → 仍 warn」场景（重启 daemon 加载新插件；
+    重启后 `http_addr/ws_addr` 要重读，否则后面 Web/WASM CDP 打到旧端口）
+- getting-started 补一句「全新环境应 0 条 warn」。
+- 248 测试 ✓ check-docs ✓ audit 20/20 ✓ e2e-doctor 通过 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

@@ -208,8 +208,40 @@ cli doctor | grep -q "\[ok\] session_logs" || { echo "移除损坏日志后未�
 
 # 信任根检查项
 printf '%s\n' "$out" | grep -q "plugin_trust" || { echo "缺少 plugin_trust 检查: $out"; exit 1; }
-# 信任根来源细分：默认未配置时给出提示；配置后应显示两个来源计数（见 e2e-plugin-trust）
-printf '%s\n' "$out" | grep -q "未配置插件签名信任根" || { echo "未配置信任根时提示异常: $out"; exit 1; }
+# **干净环境（无插件）不应报 warn**：v0.9.170 前 fresh doctor 必然有 2 条 warn
+# （plugins / plugin_trust），新用户以为环境坏了。现在无插件的 trust 行是 ok。
+printf '%s\n' "$out" | grep -qE "\[ok\] plugin_trust: 未安装插件，无需签名信任根" \
+  || { echo "无插件时 plugin_trust 应 ok 并说明无需信任根: $out"; exit 1; }
+if printf '%s\n' "$out" | grep -q "\[warn\] plugin_trust"; then
+  echo "无插件时不应 warn: $out"; exit 1
+fi
+# 无插件时 plugins 也应是 ok（可选能力）
+printf '%s\n' "$out" | grep -qE "\[ok\] plugins: 未安装插件（可选）" \
+  || { echo "无插件时 plugins 应 ok: $out"; exit 1; }
+
+# 装了插件但没配信任根 → 仍必须 warn（别把真告警一起放掉）
+mkdir -p "$tmp/data/plugins/probe.net"
+cat >"$tmp/data/plugins/probe.net/manifest.json" <<'JSON'
+{"id":"probe.net","name":"Probe","version":"0.1.0","kind":"wasm","capabilities":[]}
+JSON
+printf '(module (func (export "run") (result i32) (i32.const 0)))\n' >"$tmp/data/plugins/probe.net/plugin.wasm"
+wait_for_plugins=$($CLI --socket "$tmp/d.sock" doctor 2>/dev/null | grep -c "未安装插件")
+# 新插件要 daemon 重启后才加载（dir 扫描在启动时）
+kill "$daemon_pid" 2>/dev/null || true
+wait "$daemon_pid" 2>/dev/null || true
+./target/debug/chorus-daemon --socket "$tmp/d.sock" --http 127.0.0.1:0 --ws 127.0.0.1:0 \
+  --static-dir crates/chorus-wasm/www --token web-token --data-dir "$tmp/data" >"$tmp/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 1 60); do grep -q READY "$tmp/daemon.log" 2>/dev/null && break; sleep 0.1; done
+# 重启后端口变了（--http/--ws 用 :0）→ 后面 Web/WASM 的 CDP 用的是这两个变量
+http_addr=$(sed -n 's/^READY http:\/\///p' "$tmp/daemon.log" | head -1 | tr -d '/')
+ws_addr=$(sed -n 's/^READY ws:\/\///p' "$tmp/daemon.log" | head -1)
+with_plugin=$($CLI --socket "$tmp/d.sock" doctor)
+printf '%s\n' "$with_plugin" | grep -q "\[warn\] plugin_trust" \
+  || { echo "装了插件但没信任根应 warn: $with_plugin"; exit 1; }
+printf '%s\n' "$with_plugin" | grep -q "\[ok\] plugins" \
+  || { echo "装了插件时 plugins 应为 ok（audit_entries>0）: $with_plugin"; exit 1; }
+rm -rf "$tmp/data/plugins/probe.net"
 
 # TUI 同步面板显示自检摘要
 ./target/debug/chorus-tui --socket "$tmp/d.sock" --snapshot --sync --wait-ms 200 >"$tmp/tui.txt" 2>&1 || true

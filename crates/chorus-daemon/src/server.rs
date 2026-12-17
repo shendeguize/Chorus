@@ -725,11 +725,24 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
     // 插件：信任根数量与审计条目
     let plugin_count = plugins.audit(usize::MAX).len();
     let trust_roots = plugins.trust_roots();
-    push(
-        "plugins",
-        if plugin_count == 0 { "warn" } else { "ok" },
-        format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
-    );
+    // **插件是可选能力**：一个新机器上没有任何插件目录时，「无审计条目、无信任根」
+    // 是正常态。v0.9.170 实测：fresh daemon 的第一次 doctor 必然报 2 条 warn
+    // （plugins + plugin_trust），新用户会以为环境坏了。
+    // 现在按「是否装了插件」分叉：没装 → ok 并注明「可选」；装了但无信任根 → 仍 warn。
+    let plugin_entries = plugins.list().len();
+    if plugin_entries == 0 {
+        push(
+            "plugins",
+            "ok",
+            format!("未安装插件（可选）；audit_entries={plugin_count} trust_roots={trust_roots}"),
+        );
+    } else {
+        push(
+            "plugins",
+            if plugin_count == 0 { "warn" } else { "ok" },
+            format!("audit_entries={plugin_count} trust_roots={trust_roots}"),
+        );
+    }
     let trust_sources = server_info()
         .lock()
         .map(|info| {
@@ -746,17 +759,25 @@ fn doctor_report(manager: &SessionManager, plugins: &PluginManager, secrets: &Se
         .get("file")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    push(
-        "plugin_trust",
-        if trust_roots == 0 { "warn" } else { "ok" },
-        if trust_roots == 0 {
-            "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
-        } else {
-            format!(
-                "trust_roots={trust_roots}（--plugin-pubkey: {args_count} · trusted-keys.txt: {file_count}）"
-            )
-        },
-    );
+    if plugin_entries == 0 {
+        push(
+            "plugin_trust",
+            "ok",
+            "未安装插件，无需签名信任根（--plugin-pubkey / trusted-keys.txt）".into(),
+        );
+    } else {
+        push(
+            "plugin_trust",
+            if trust_roots == 0 { "warn" } else { "ok" },
+            if trust_roots == 0 {
+                "未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）".into()
+            } else {
+                format!(
+                    "trust_roots={trust_roots}（--plugin-pubkey: {args_count} · trusted-keys.txt: {file_count}）"
+                )
+            },
+        );
+    }
 
     // 保险库
     match secrets.status() {
