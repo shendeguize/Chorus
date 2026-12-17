@@ -9241,6 +9241,30 @@ rn）
   改成 awk 整段提取（13 个键）+ 数量下限保护（<5 个键即 FAIL）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.167
 
+## V-2026-12-17-692 · check-claims 的桌面快捷键检查只看最后一个字母：假的 Cmd+Shift+X 也通过
+
+- 顺着上轮 TUI 按键的线索，这轮看 check-claims 第 2 节（桌面快捷键）：
+  ```bash
+  for combo in $(grep -oE '`Cmd\+[A-Za-z+]+`' README.md); do
+    key=...; last=$(... '.$'); grep -q "\"$last\"" app.rs || miss=...
+  done
+  ```
+  它**只 grep 最后一个字母**（如 `"x"`）。而 app.rs 里 `"x"` 作为普通键的字面量
+  到处都有 —— 实测在 README 的按键表里编一个 `Cmd+Shift+X`：
+  **check-claims 仍然 `ok 桌面快捷键均已绑定`**。
+- 修复：改成 modifier 精确判定（python heredoc）：
+  - 解析 `Cmd+Shift+X` → Cmd 映射到 `modifiers.platform`，Shift → `modifiers.shift`
+  - 要求**同一行**同时含 `modifiers.platform`（+ `modifiers.shift`）与 `key == "x"`/`"x" if`
+  - 排除 `!event.keystroke.modifiers.platform` 的否定形式（实测 Cmd+F 曾误通过，
+    因为它匹配到了 `"f" if !...platform =>` 这一行）
+  - 修期间还踩了一次：```Cmd+Shift+X`` 的 `parts[1:-1]` 里没有 'platform' 字样
+    （Cmd 是 parts[0]）→ 落 else 被当 ok；把 parts[0]=='cmd' 映射成 platform 才对。
+- 反向验证：
+  - 假 `Cmd+Shift+X` → `FAIL README 声明但桌面未**带相应修饰键**绑定的快捷键: Cmd+Shift+X`
+  - 假 `Cmd+F`（真的只绑了 Cmd+Shift+F）→ FAIL ✔
+  - 正常 README 5 个组合 → ok
+- 248 测试 ✓ check-docs ✓ audit 20/20 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

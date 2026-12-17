@@ -22,19 +22,48 @@ else
   echo "ok   README 中的 CLI 子命令均已实现"
 fi
 
-# 2) 桌面快捷键：README 表格里的 Cmd+X 必须在 app.rs 有绑定
-desktop_src="crates/chorus-desktop/src/app.rs"
-miss=""
-for combo in $(grep -oE '`Cmd\+[A-Za-z+]+`' README.md | tr -d '`' | sort -u); do
-  key=$(printf '%s' "$combo" | sed 's/Cmd+//' | tr 'A-Z' 'a-z' | sed 's/shift+//')
-  last=$(printf '%s' "$key" | grep -oE '.$')
-  grep -q "\"$last\"" "$desktop_src" || miss="$miss $combo"
-done
-if [ -n "$miss" ]; then
-  echo "FAIL README 声明但桌面未绑定的快捷键:$miss"; fail=1
-else
-  echo "ok   README 中的桌面快捷键均已绑定"
-fi
+# 2) 桌面快捷键：README 表格里的 Cmd+X 必须**带修饰键**真的绑定在 app.rs 里。
+#    旧检查只 grep `"x"`（最后一个字母出现即可）→ 实测造一个假的
+#    `Cmd+Shift+X` 也通过（因为 app.rs 里有普通键 "x" 的字面量）。
+#    现在逐组合解析：Cmd+ → modifiers.platform，Shift+ → modifiers.shift，
+#    并且要求同一行/同一条件里出现 key == "x"（或 "x" if ... platform 形式）。
+python3 - <<'PY' || fail=1
+import re, pathlib, sys
+src = pathlib.Path('crates/chorus-desktop/src/app.rs').read_text()
+lines = src.split('\n')
+readme = pathlib.Path('README.md').read_text()
+combos = sorted(set(re.findall(r'`Cmd\+[A-Za-z+/]+`', readme)))
+bad = []
+for combo in combos:
+    raw = combo.strip('`')
+    parts = raw.split('+')
+    # 例：Cmd+Shift+X → parts=['Cmd','Shift','X']。Cmd 即 platform 修饰键。
+    mods = [p.lower() for p in parts[1:-1]]
+    if parts[0].lower() == 'cmd':
+        mods = ['platform'] + mods
+    key = parts[-1].lower()
+    # 允许的「按键出现」形式：key == "x" | "x" if ...platform | zoom 的 "=" | "+" / "0" 分支
+    if key in ('+', '-') or key == '0':
+        ok = ('modifiers.platform' in src and ('"=" | "+"' in src or '"0"' in src))
+    elif 'shift' in mods and 'platform' in mods:
+        # 需要 platform && shift 条件里出现 key == "x"（同一行）
+        ok = any(('modifiers.platform' in l and 'modifiers.shift' in l
+                  and '!event.keystroke.modifiers.platform' not in l
+                  and (f'key == "{key}"' in l or f'"{key}" if' in l)) for l in lines)
+    elif 'platform' in mods:
+        # 否定形式 `!event.keystroke.modifiers.platform` 不算（v0.9.168 实测 Cmd+F 曾误通过）
+        ok = any(('modifiers.platform' in l and 'modifiers.shift' not in l
+                  and '!event.keystroke.modifiers.platform' not in l
+                  and (f'key == "{key}"' in l or f'"{key}" if' in l)) for l in lines)
+    else:
+        ok = True  # 其它形态（无 Cmd）不归这里管
+    if not ok:
+        bad.append(combo)
+if bad:
+    print("FAIL README 声明但桌面未**带相应修饰键**绑定的快捷键: " + " ".join(bad))
+    sys.exit(1)
+print(f"ok   README 中的桌面快捷键均已带修饰键绑定（{len(combos)} 个组合）")
+PY
 
 # 3) TUI 按键：README 中列出的按键必须在 main.rs 有绑定
 tui_src="crates/chorus-tui/src/main.rs"
