@@ -38,9 +38,22 @@ fi
 
 # 3) TUI 按键：README 中列出的按键必须在 main.rs 有绑定
 tui_src="crates/chorus-tui/src/main.rs"
-tui_line=$(grep -oE 'TUI 对应按键：[^\n]*' README.md | head -1)
+# 这一段按键说明在 README 里是**三行**（折行写）。原先用
+# `grep -oE 'TUI 对应按键：[^\n]*'` —— 但在 POSIX ERE 里 `[^\n]` 是
+# 「不是反斜杠也不是字母 n」，不是「到行尾」；它在第一行的 `agent` 的 `n` 处截断，
+# 结果只抓到 `a` 一个键（17 个键里 1 个）—— 其余 12 个键的校验从未生效（v0.9.167 实测）。
+# 改成用 awk 把「TUI 对应按键：」开始、到空行结束的整段拼起来。
+tui_line=$(awk '/^TUI 对应按键：/{f=1} f&&NF==0{exit} f' README.md | tr '\n' ' ')
 miss=""
-for token in $(printf '%s' "$tui_line" | grep -oE '`[A-Za-z]+(\+[A-Za-z]+)?`' | tr -d '`'); do
+# 提取出的键数：README 那段现在是 13 个。若提取坏了（如上一版 [^\n] 那样只抓到 1 个）
+# 就报出来 —— 不能「只查 1 个键」还打印「均已绑定」（v0.9.167 实测）。
+tui_keys=$(printf '%s' "$tui_line" | grep -oE '`[A-Za-z]+(\+[A-Za-z]+)?`' | tr -d '`')
+tui_key_count=$(printf '%s\n' "$tui_keys" | grep -cE '.')
+if [ "$tui_key_count" -lt 5 ]; then
+  echo "FAIL README 的 TUI 按键表只提取到 ${tui_key_count} 个键（提取可能被截断；那段有十几项）"
+  fail=1
+fi
+for token in $tui_keys; do
   case "$token" in
     Ctrl+*)
       ch=$(printf '%s' "$token" | sed 's/Ctrl+//' | tr 'A-Z' 'a-z')

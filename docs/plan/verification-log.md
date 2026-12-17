@@ -9216,6 +9216,24 @@ rn）
   （此前 grep 源码里的字面量 → 动态变量 → claimed 永远为空 → 恒 ✓）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.166
 
+## V-2026-12-17-690 · check-claims 的 TUI 按键检查只抓到一个键：`[^\n]` 不等于「到行尾」
+
+- 顺着「检查工具本身」继续查 `check-claims.sh`。第 3 节（README 里 TUI 按键必须绑定）：
+  ```bash
+  tui_line=$(grep -oE 'TUI 对应按键：[^\n]*' README.md | head -1)
+  ```
+- **实测**：`tui_line` 只有 18 个字符 —— `TUI 对应按键：`a` 选 age`。
+  **根因**：POSIX ERE 里 `[^\n]` 是「不是反斜杠、也不是字母 n」——
+  它在第一行 `选 agent` 的 **n** 处就停了！（不是「到行尾」）。
+- 后果：README 的 TUI 按键说明是**三行 13 个键**（a Ctrl+F E H y n d Ctrl+G Ctrl+U R S L X），
+  检查只看到 **1 个**（a）—— 另外 12 个键的「已绑定」从来没人校验。
+  实测：把 README 的 `R` 改成未绑定的 `z`，旧版仍 `ok README 中的 TUI 按键均已绑定`。
+- 修复：用 `awk '/^TUI 对应按键：/{f=1} f&&NF==0{exit} f'` 把整段拼起来（13 个键）。
+  修后把 R 改成 z → `FAIL README 声明但 TUI 未绑定的按键: z`（反向验证）。
+  再给提取加**数量下限**：只提取到 <5 个键就 FAIL「提取可能被截断」——
+  防止下次提取坏掉又静默少查（实改回旧 grep → 该保护立即报 1 个键）。
+- 查了全仓：其他 `[^\n]` 只在注释 + Python（语义正确）里。248 测试 ✓ audit 20/20 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
