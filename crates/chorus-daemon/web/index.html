@@ -810,6 +810,13 @@ function connect() {
         " · 数据目录 " + human(msg.data_bytes) +
         (msg.storage_max_bytes ? " · 上限 " + human(msg.storage_max_bytes) : "");
     }
+    // 清理已退出会话的响应 {ok, removed, keep}。v0.9.162 之前**没有这个分支** ——
+    // prune 后 prune-status 永远停在「正在清理…」，用户不知道有没有成功。
+    if (msg.removed !== undefined && msg.keep !== undefined && msg.ok) {
+      const ps = $("prune-status");
+      if (ps) ps.textContent = "已清理 " + msg.removed + " 个已退出会话（保留 " + msg.keep + " 个）";
+      send({cmd: "storage"});
+    }
     if (msg.policy && msg.ok) {
       const box = $("policy-list");
       box.innerHTML = "";

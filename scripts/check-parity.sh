@@ -49,11 +49,12 @@ worktree 合并|${TUI_M}:worktree-merge|${DESK}:WorktreeMerge|${WEB}:worktree-me
 成果导出 HTML|${TUI_A}:H 导出 HTML|${DESK}:export_html|${WEB}:results-export-html|-
 分享链接|${TUI_M}:share-create|${DESK}:Request::Share|${WEB}:share-create|${WASM}:results-share
 会话中断|${TUI_M}:interrupt|${DESK}:SendRaw|${WEB}:id="interrupt"|${WASM}:id="interrupt"
+清理已退出|${TUI_M}:prune_panel|${DESK}:Request::Prune|${WEB}:id="prune-btn"|${WASM}:prune-btn
 agent 面板|${TUI_A}:open_agents|${DESK}:LoadAgents|${WEB}:agents-refresh|${WASM}:wasm-agent-select
 历史会话|${TUI_M}:include_history|${DESK}:SetHistory|${WEB}:session-all|${WASM}:session-all
 MATRIX
 
-# WASM 的 5 个已声明缺口必须有原因说明（不让 `-` 变成悄悄丢掉的地方）
+# WASM 的已声明缺口必须有原因说明（不让 `-` 变成悄悄丢掉的地方）
 if [ "$known" -gt 0 ]; then
   echo "KNOWN WASM 缺口（在矩阵里显式声明为 -）："
   echo "  - 审批 diff 展开 / worktree 预览 / worktree 合并 / 成果导出 HTML"

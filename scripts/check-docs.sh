@@ -964,7 +964,7 @@ for line in parity.split('\n'):
 if not parity_rows:
     print('FAIL 从 check-parity.sh 解析出的能力行是 0 行（矩阵格式变了？）—— 交叉校验会静默失效')
     raise SystemExit(1)
-alias = {'只读分享链接': '分享链接', '导出 Markdown': '成果导出 Markdown', '导出 HTML': '成果导出 HTML', '会话中断（Ctrl+C）': '会话中断'}
+alias = {'只读分享链接': '分享链接', '导出 Markdown': '成果导出 Markdown', '导出 HTML': '成果导出 HTML', '会话中断（Ctrl+C）': '会话中断', '清理已退出会话（prune）': '清理已退出'}
 col_to_parity = {'TUI': 0, '桌面': 1, 'Web': 2, 'WASM': 3}
 for row in rows:
     cells = [c.strip() for c in row.strip().strip('|').split('|')]

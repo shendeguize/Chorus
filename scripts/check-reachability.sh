@@ -45,7 +45,7 @@ done <<MATRIX
 审批策略|${CLI}:policy|${DESK}:PolicyToggle|${WEB}:approval-policy|${TUI}:policy|${WASM}:s7_policy_refresh
 安全审计|${CLI}:audit|${DESK}:Request::Audit|${WEB}:cmd: "audit"|${TUI}:audit|${WASM}:s7_audit_refresh
 存储统计|${CLI}:storage|${DESK}:StorageStats|${WEB}:cmd: "storage"|${TUI}:storage|${WASM}:s7_storage_refresh
-清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune|-
+清理已退出|${CLI}:prune|${DESK}:Request::Prune|${WEB}:cmd: "prune"|${TUI}:prune|${WASM}:prune-btn
 workspace继承|${CLI}:workspace|${DESK}:workspace|${WEB}:workspace|${TUI}:workspace|${WASM}:wasm-workspace
 resume恢复|${CLI}:resume|${DESK}:resume|${WEB}:cmd: "resume"|${TUI}:resume|${WASM}:s7_resume
 分享链接|${CLI}:share"|${DESK}:Request::Share|${WEB}:share-create|${TUI}:share-create|${WASM}:results-share
@@ -63,7 +63,7 @@ MATRIX
 # WASM 的已声明缺口（`-`）必须有说法：这些都是体积受限 / 尚未做。
 # history / prune / share / 设备列表 —— WASM 是只读+基本控制的最小壳。
 if [ "$fail" = "0" ]; then
-  echo "（WASM 已声明缺口：清理已退出）"
+  echo "（WASM 已无已声明缺口）"
 fi
 
 # 失败时不再打印 ok 行（旧写法里 item_count 的赋值被 `[ "$fail" = "0" ] &&` 短路、

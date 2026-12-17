@@ -9083,6 +9083,28 @@ rn）
   check-reachability/parity 的分享行 WASM 有证据；snapshot 矩阵 WASM 格 ✅。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.161
 
+## V-2026-12-17-681 · WASM 的「清理已退出(sessions)」prune 入口 + Web 的 prune 文案停在「正在清理…」
+
+- 上轮之后 reachability 的 WASM 缺口只剩「清理已退出」。这轮补上它，**WASM 的
+  已声明缺口清单清空**（reachability 22 项 × 5 端 全部有证据）。
+- 修复 1（WASM 加 prune）：
+  - 页面加 `prune-btn` / `prune-status`；`s7_prune(keep)` 发 `{cmd:"prune",keep}`
+  - onmessage 按响应特征 `"removed"` + `"keep"` 路由 → `s7_on_pruned` 显示
+    「已清理 N 个已退出会话（保留 K 个）」并 `s7_storage_refresh()`
+  - reachability 的「清理已退出」WASM 列 `-` → `${WASM}:prune-btn`；
+    parity 加「清理已退出」行（11 项 × 4 端）；snapshot 四端矩阵加 prune 行
+    （+ alias `清理已退出会话（prune）`→`清理已退出`）
+- 修复 2（Web 的 prune 状态）：点击 prune 后 `prune-status` 只写「正在清理…」，
+  **没有任何响应处理** —— 永远停在那句话。加 `msg.removed/msg.keep` 分支：
+  显示结果 + 发 `storage` 刷新。
+- E2E（`e2e-storage.sh`）：
+  - 造 22 个已退出会话 → Web 点 prune → 文案变「已清理 2 个…」**并且 exited 22→20**
+  - 再造 5 个 → WASM 点 prune → `已清理 5 个…`，exited 25→20
+  - **两条都断言真的删除了**（第一版只断言文案 → 实测显示「已清理 0 个」，改成真删）
+  - 中途两次修正：`$before_exited →` 变量紧邻全角字符（audit-shell-vars 抓到）；
+    WASM 点击时模块 JS 还没加载完 → readiness 改为 `typeof window.s7_prune === 'function'`
+- 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

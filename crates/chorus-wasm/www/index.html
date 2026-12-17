@@ -51,6 +51,7 @@
 <div id="config-summary" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="config-detail" style="display:none;font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="storage" style="font-size:11px;color:#666;margin-bottom:6px"></div>
+<div class="row"><button id="prune-btn" style="font-size:11px" title="删除已退出的会话日志（保留 20 个）">清理已退出会话</button><span id="prune-status" style="font-size:11px;color:#666"></span></div>
 <div id="doctor" style="font-size:11px;color:#666;margin-bottom:6px"></div>
 <div id="proto-warning" style="display:none;font-size:12px;color:#b00;margin-bottom:6px"></div>
 <div id="ops-updated" style="font-size:11px;color:#999;margin-bottom:6px"></div>
@@ -152,6 +153,10 @@ function openChannel(channel) {
       }
       // 分享链接的响应（share-create 带 url；share-list 带 shares+count）。
       // 走页面侧，无需 wasm 导出 —— 与全局搜索同样的做法。
+      // 清理已退出会话的响应 {ok, removed, keep}
+      if (event.data.includes('"removed"') && event.data.includes('"keep"')) {
+        try { const msg = JSON.parse(event.data); if (msg.ok) window.s7_on_pruned(msg); } catch (e) {}
+      }
       if (event.data.includes('/share/') || event.data.includes('"token_prefix"')) {
         try {
           const msg = JSON.parse(event.data);
@@ -689,6 +694,26 @@ window.s7_diagnostics_refresh = () => { instance.exports.diagnostics_refresh(); 
 window.s7_info_refresh = () => { instance.exports.info_refresh(); return true; };
 window.s7_storage_text = () => read(instance.exports.storage_text_ptr(), instance.exports.storage_text_len());
 window.s7_storage_refresh = () => { instance.exports.storage_refresh(); return true; };
+// 清理已退出会话：与 Web 的 prune-btn / 桌面 Request::Prune / TUI --prune 同协议。
+// v0.9.162 之前 WASM 没有任何 prune 入口（最后一个已声明缺口）。
+window.wasmSendCtrl = window.wasmSendCtrl || ((payload) => {
+  const ws = sockets[0];
+  if (ws && ws.readyState === 1) { ws.send(payload); return true; }
+  pendingSends[0].push(payload);
+  return false;
+});
+window.s7_prune = (keep) => {
+  window.wasmSendCtrl(JSON.stringify({ cmd: "prune", keep: keep === undefined ? 20 : keep }));
+  const status = document.getElementById("prune-status");
+  if (status) status.textContent = "正在清理…";
+  return true;
+};
+window.s7_on_pruned = (msg) => {
+  const status = document.getElementById("prune-status");
+  if (status) status.textContent = `已清理 ${msg.removed || 0} 个已退出会话（保留 ${msg.keep === undefined ? 20 : msg.keep} 个）`;
+  window.s7_storage_refresh();
+};
+document.getElementById("prune-btn").onclick = () => window.s7_prune(20);
 window.s7_doctor_text = () => read(instance.exports.doctor_text_ptr(), instance.exports.doctor_text_len());
 window.s7_doctor_refresh = () => { instance.exports.doctor_refresh(); return true; };
 window.s7_audit_set_window = (ago_ms) => { instance.exports.audit_set_window(ago_ms | 0); return true; };
