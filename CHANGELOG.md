@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.9.170] - 2026-12-17
+
+### Fixed
+- **新用户第一次跑 `doctor` 必然看到 2 条 `[warn]`**（`plugins` / `plugin_trust`）——
+  而插件是**可选**能力，干净环境本应全是 `ok`。新用户容易以为环境坏了。
+  ```
+  [warn] plugins: audit_entries=0 trust_roots=0
+  [warn] plugin_trust: 未配置插件签名信任根（--plugin-pubkey / trusted-keys.txt）
+  ```
+  - `doctor_report` 按 `plugins.list().len()` 分叉：无插件 → 两行 `ok` 并注明
+    「未安装插件（可选）/ 无需签名信任根」；装了插件但没信任根 → 仍 `[warn] plugin_trust`
+  - `e2e-doctor` 旧断言（要求出现「未配置插件签名信任根」）改为断言
+    `[ok] plugin_trust: 未安装插件…` 且无 warn；并**新增**「装插件无信任根仍 warn」场景
+  - getting-started 补一句：全新环境应 0 条 warn
+  - 248 测试 ✓ check-docs ✓ audit 20/20 ✓ e2e-doctor 通过
+
 ## [0.9.169] - 2026-12-17
 
 ### Fixed
