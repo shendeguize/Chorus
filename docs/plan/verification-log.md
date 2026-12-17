@@ -9105,6 +9105,14 @@ rn）
     WASM 点击时模块 JS 还没加载完 → readiness 改为 `typeof window.s7_prune === 'function'`
 - 248 测试 ✓ check-docs ✓ audit-gates 18/18 ✓
 
+## V-2026-12-17-682 · v0.9.162 发布（WASM 缺口清零 + Web prune 文案修复）
+
+- tag `v0.9.162` → **7/7 job 全部成功**；ci.yml（49954818272）9/9 成功。
+- 本版：WASM 加 prune 按钮（reachability 最后一个 WASM 缺口清零）；
+  Web 的 prune 响应处理补上（此前 prune-status 永远停在「正在清理…」）。
+- e2e-storage 新增 Web/WASM prune 真实删除断言（22→20、25→20）。
+- 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.162
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}
