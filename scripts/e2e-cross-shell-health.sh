@@ -179,7 +179,13 @@ wasm_script="(async () => {
   if (!(await wait(() => (window.s7_sessions_text ? window.s7_sessions_text() : '').split('\n').filter(Boolean).length > rowsBefore))) {
     return 'FAIL wasm-create';
   }
-  return 'step-wasm-health';
+  // 创建后的状态文案必须从「正在创建…」变成「已创建 <id>」。
+  // v0.9.163 之前 wasm-agent-status 只写「正在创建…」永不更新（与 Web prune 同坑）。
+  const st = document.getElementById('wasm-agent-status');
+  if (!(await wait(() => (st?.textContent || '').includes('已创建')))) {
+    return 'FAIL wasm-create-status: ' + (st?.textContent || '(empty)');
+  }
+  return 'step-wasm-health,step-wasm-create-status';
 })()"
 node scripts/cdp-drive.mjs script "http://${http}/static/index.html?ws=ws://${ws}&token=web-token" \
   "$wasm_script" "" "!!window.s7_sessions_text" >"$tmp/wasm.out" 2>"$tmp/wasm.err" \

@@ -151,6 +151,19 @@ function openChannel(channel) {
           if (msg.ok && Array.isArray(msg.hits)) window.s7_render_global_search(msg);
         } catch (e) {}
       }
+      // 新建会话的响应 {ok, session, worktree} —— 点「用所选 agent 新建」后状态文案写
+      // 「正在创建…」后**从未被更新**（与 Web prune 同坑）。用响应本身（带 worktree
+      // 字段）识别 create，而不是 poll LAST_SESSION（那是共享状态，results 轮询也写它，
+      // 时序上会错过 —— 实测 3 次 e2e 里 1 次失败）。
+      if (event.data.includes('"worktree"') && event.data.includes('"session"')) {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.ok && msg.session) {
+            const st = document.getElementById("wasm-agent-status");
+            if (st) st.textContent = "已创建 " + msg.session;
+          }
+        } catch (e) {}
+      }
       // 分享链接的响应（share-create 带 url；share-list 带 shares+count）。
       // 走页面侧，无需 wasm 导出 —— 与全局搜索同样的做法。
       // 清理已退出会话的响应 {ok, removed, keep}

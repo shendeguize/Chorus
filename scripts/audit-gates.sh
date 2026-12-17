@@ -132,6 +132,12 @@ probe "check-claims" "scripts/check-claims.sh" \
   "sed -i.bak 's/chorus-cli agents/chorus-cli bogus-cmd-xyz/' docs/getting-started.md" \
   "mv -f docs/getting-started.md.bak docs/getting-started.md"
 
+# cdp-drive 的结果判定：把「脚本返回 FAIL 也算通过」的漏洞改回去，必须被拦下。
+# 破坏方式：把 judgeScriptResult 的 FAIL 判断那一行改成永远不匹配。
+probe "check-cdp-drive" "scripts/check-cdp-drive.sh" \
+  "sed -i.bak 's|if (/^FAIL|if (0 \\&\\& /^FAIL|' scripts/cdp-drive.mjs" \
+  "mv -f scripts/cdp-drive.mjs.bak scripts/cdp-drive.mjs"
+
 # 6) 门禁自己声称的项数必须与实际矩阵条目一致
 #    （实测：check-reachability 声称 12 项、实际 22 项，覆盖率被低估且无人发现）
 # 注意：macOS 自带 bash 3.2 没有 declare -A，用「文件:锚点」的换行字符串代替。

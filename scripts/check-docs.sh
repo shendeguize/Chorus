@@ -366,7 +366,16 @@ if [ -x scripts/check-hints.sh ]; then
   fi
 fi
 
-# 跨端能力对齐（TUI / 桌面 / Web）
+# cdp-drive 的 script 模式判定（FAIL 必须算失败）—— 无需 Chrome 的纯函数自测
+if [ -x scripts/check-cdp-drive.sh ]; then
+  if ! ./scripts/check-cdp-drive.sh >/tmp/chorus-cdpdrv.log 2>&1; then
+    echo "FAIL cdp-drive 判定:"; cat /tmp/chorus-cdpdrv.log; fail=1
+  else
+    tail -1 /tmp/chorus-cdpdrv.log
+  fi
+fi
+
+# 跨端能力对齐（TUI / 桌面 / Web / WASM）
 if [ -x scripts/check-parity.sh ]; then
   if ! ./scripts/check-parity.sh >/tmp/chorus-parity.log 2>&1; then
     echo "FAIL 跨端能力不对齐:"; cat /tmp/chorus-parity.log; fail=1

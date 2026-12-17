@@ -9113,6 +9113,28 @@ rn）
 - e2e-storage 新增 Web/WASM prune 真实删除断言（22→20、25→20）。
 - 发布地址：https://github.com/shendeguize/Chorus/releases/tag/v0.9.162
 
+## V-2026-12-17-683 · cdp-drive 不检查 FAIL 结果：44/79 处 E2E 的失败分支从来没让 CI 红过
+
+- 起因：给 WASM 的「创建后状态」加断言（wasm-agent-status 只写「正在创建…」永不更新，
+  与上轮 Web 的 prune 同坑）。断言写完发现 **E2E 返回 `rc=0`**，日志里却是
+  `CDP-PASS script result="FAIL wasm-create-status: ..."`。
+- **根因**：`scripts/cdp-drive.mjs` script 模式只检查 `mustContain` 子串是否出现；
+  调用方 79 处里 **44 处传空 mustContain**（`""`）。于是脚本里 289 处
+  `return 'FAIL ...'` 都被原样打印成 CDP-PASS 并且 **exit 0** —— 失败分支从来没生效。
+- 修复：
+  1. 把判定抽成纯函数 `judgeScriptResult(text, mustContain)`：`/^FAIL\b/` → 失败。
+  2. 加 `--self-test` 模式（不依赖 Chrome）：6 个 case 覆盖 FAIL/mustContain/空。
+  3. 新增 `scripts/check-cdp-drive.sh` 跑这个自测 → 接进 check-docs；
+     audit-gates 加 probe（把 FAIL 判断改成 `0 && …` → 必红）。
+     **audit-gates 18 → 19 项，19/19 有效。**
+- 这个修复让所有 E2E 的 FAIL 分支开始真生效 → 我跑了 13 个 cdp-drive 相关 E2E
+  （wasm×8 / cross-shell×5 / share / storage / doctor / web-reconnect）**全部通过**。
+- 过程中还发现 `e2e-cross-shell-health` 的新断言偶发失败（3 次中 1 次）：
+  我先用 tick 轮询 `LAST_SESSION` 更新状态，但那是**共享状态**（results 轮询也写它），
+  时序上会错过 → 改成「用 create 响应本身」（带 `worktree`+`session` 字段）驱动。
+  之后连跑 3 次通过。
+- 248 测试 ✓ check-docs ✓ audit-gates 19/19 ✓
+
 ## V-2026-12-10-08 · 跨目标编译检查
 
 - 命令：`cargo check --workspace --target <t>` × {x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc}

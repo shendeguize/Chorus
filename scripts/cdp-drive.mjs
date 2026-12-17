@@ -10,9 +10,47 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const [mode, pageUrl, arg2, arg3, arg4] = process.argv.slice(2);
-if (!mode || !pageUrl) {
+// `--self-test` 不需要 page-url（无 Chrome 的自测，见下方 judgeScriptResult）。
+if (mode !== "--self-test" && (!mode || !pageUrl)) {
   console.error("用法: node cdp-drive.mjs <pairing|session> <page-url> [args...]");
   process.exit(2);
+}
+
+// 判定 script 模式的结果：**纯函数**，便于无 Chrome 自测（`--self-test`）。
+// 返回 { ok, reason }。
+export function judgeScriptResult(text, mustContainArg) {
+  if (/^FAIL\b/.test(String(text).trim())) {
+    return { ok: false, reason: "脚本报告失败 " + String(text).slice(0, 300) };
+  }
+  const mustContain = (mustContainArg || "").split("|").filter(Boolean);
+  const missing = mustContain.filter((needle) => !String(text).includes(needle));
+  if (missing.length > 0) {
+    return { ok: false, reason: "结果缺少 " + missing.join(", ") + "；实际: " + String(text).slice(0, 300) };
+  }
+  return { ok: true, reason: "" };
+}
+
+// 无 Chrome 自测：确认真 FAIL 字符串会被判失败（v0.9.163 修的那个洞）。
+if (mode === "--self-test") {
+  const cases = [
+    ["FAIL no-share-url: ", "", false],
+    ["FAIL something", "step-x", false],
+    ["step-a,step-b", "step-a|step-b", true],
+    ["step-a,step-b", "", true],
+    ["step-a", "step-b", false],
+    ["", "", true],
+  ];
+  let bad = 0;
+  for (const [text, must, want] of cases) {
+    const got = judgeScriptResult(text, must).ok;
+    if (got !== want) {
+      console.error("cdp-drive self-test: " + JSON.stringify(text) + " must=" + JSON.stringify(must) + " → got " + got + " want " + want);
+      bad++;
+    }
+  }
+  if (bad > 0) process.exit(1);
+  console.log("cdp-drive self-test OK (" + cases.length + " cases)");
+  process.exit(0);
 }
 
 // 多平台查找 Chrome/Chromium：CI（Linux）与其它机器上路径不同。
@@ -262,10 +300,14 @@ if (mode === "script") {
   }
   const result = await evaluate(script);
   const text = typeof result === "string" ? result : JSON.stringify(result);
-  const mustContain = (arg3 || "").split("|").filter(Boolean);
-  const missing = mustContain.filter((needle) => !text.includes(needle));
-  if (missing.length > 0) {
-    console.error("CDP: 结果缺少 " + missing.join(", ") + "；实际: " + text.slice(0, 300));
+  // **脚本返回的 FAIL 字符串必须让整个检查失败**（v0.9.163 修）。
+  // 此前只检查 mustContain：当调用方传空 mustContain（`""`，79 处里 44 处这样）
+  // 时，脚本里 `return 'FAIL ...'` 会被原样打印成 `CDP-PASS script result="FAIL ..."`
+  // 并且 **exit 0** —— 那些 E2E 的失败分支从来没有让 CI 红过。
+  const verdict = judgeScriptResult(text, arg3);
+  if (!verdict.ok) {
+    console.error("CDP: " + verdict.reason);
+    cleanup();
     process.exit(1);
   }
   console.log("CDP-PASS script result=" + JSON.stringify(text.slice(0, 300)));
